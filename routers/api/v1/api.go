@@ -67,6 +67,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	audit_model "gitea.dev/models/audit"
 	auth_model "gitea.dev/models/auth"
@@ -933,6 +934,14 @@ func apiAuth(authMethod auth.Method) func(*context.APIContext) {
 	}
 }
 
+func rateLimit(limiter *common.RateLimiter) func(*context.APIContext) {
+	return func(ctx *context.APIContext) {
+		if !limiter.Check(ctx.Resp, ctx.Req, ctx.Doer, ctx.RemoteAddr()) {
+			ctx.APIError(http.StatusTooManyRequests, "API rate limit exceeded, see the X-RateLimit-Reset header")
+		}
+	}
+}
+
 // verifyAuthWithOptionsAPI checks authentication according to options
 func verifyAuthWithOptionsAPI(options *common.VerifyOptions) func(ctx *context.APIContext) {
 	return func(ctx *context.APIContext) {
@@ -992,8 +1001,8 @@ func checkDeprecatedAuthMethods(ctx *context.APIContext) {
 	}
 }
 
-// Routes registers all v1 APIs routes to web application.
-func Routes() *web.Router {
+// Routes registers all v1 APIs routes to web application, and the MCP endpoint that dispatches through them
+func Routes() (rest, mcp *web.Router) {
 	m := web.NewRouter()
 
 	// redirect HEAD requests to GET if no HEAD handler is defined (RFC 9110 §9.3.2)
@@ -1015,6 +1024,11 @@ func Routes() *web.Router {
 
 	// Get user from session if logged in.
 	m.AfterRouting(apiAuth(buildAuthGroup()))
+	var limiter *common.RateLimiter // shared with MCP so both count against one budget
+	if setting.API.RateLimitPerHour > 0 {
+		limiter = common.NewRateLimiter(setting.API.RateLimitPerHour, time.Hour)
+	}
+	m.AfterRouting(rateLimit(limiter))
 
 	m.AfterRouting(verifyAuthWithOptionsAPI(&common.VerifyOptions{
 		SignInRequired: setting.Service.RequireSignInViewStrict,
@@ -1945,5 +1959,5 @@ func Routes() *web.Router {
 		m.Get("/search/code", tokenRequiresScopes(auth_model.AccessTokenScopeCategoryRepository), reqToken(), reqCodeSearchEnabled(), repo.SearchCode)
 	}, sudo())
 
-	return m
+	return m, mcpRoutes(m, limiter)
 }

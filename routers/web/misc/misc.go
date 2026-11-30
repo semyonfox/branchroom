@@ -32,13 +32,34 @@ func DummyOK(w http.ResponseWriter, req *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
+// crawlers that follow every link walk blame, history and diffs for every file at every commit
+const defaultRobotsTxt = `User-agent: *
+Disallow: /*/*/blame/
+Disallow: /*/*/commit/
+Disallow: /*/*/commits/
+Disallow: /*/*/compare/
+Disallow: /*/*/graph
+Disallow: /*/*/archive/
+Disallow: /*/*/raw/commit/
+Disallow: /*/*/src/commit/
+Disallow: /*/*/activity/
+Disallow: /*.diff$
+Disallow: /*.patch$
+Disallow: /*/*/issues?
+Disallow: /*/*/pulls?
+`
+
 func RobotsTxt(w http.ResponseWriter, req *http.Request) {
-	robotsTxt := util.FilePathJoinAbs(setting.CustomPath, "public/robots.txt")
-	if ok, _ := util.IsExist(robotsTxt); !ok {
-		robotsTxt = util.FilePathJoinAbs(setting.CustomPath, "robots.txt") // the legacy "robots.txt"
-	}
 	httpcache.SetCacheControlInHeader(w.Header(), httpcache.CacheControlForPublicStatic())
-	http.ServeFile(w, req, robotsTxt)
+	for _, name := range []string{"public/robots.txt", "robots.txt"} { // "robots.txt" is the legacy location
+		p := util.FilePathJoinAbs(setting.CustomPath, name)
+		if ok, _ := util.IsExist(p); ok {
+			http.ServeFile(w, req, p)
+			return
+		}
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	_, _ = w.Write([]byte(defaultRobotsTxt))
 }
 
 func StaticRedirect(target string) func(w http.ResponseWriter, req *http.Request) {

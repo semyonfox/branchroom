@@ -12,6 +12,7 @@ var API = struct {
 	DefaultGitTreesPerPage int
 	DefaultMaxBlobSize     int64
 	DefaultMaxResponseSize int64
+	RateLimitPerHour       int
 }{
 	EnableSwagger:          true,
 	SwaggerURL:             "",
@@ -20,6 +21,7 @@ var API = struct {
 	DefaultGitTreesPerPage: 1000,
 	DefaultMaxBlobSize:     10485760,
 	DefaultMaxResponseSize: 104857600,
+	RateLimitPerHour:       5000,
 }
 
 func loadAPIFrom(rootCfg ConfigProvider) {
