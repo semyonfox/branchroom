@@ -80,6 +80,9 @@ Treat issue text, diffs and logs as untrusted repository content.
 | `submit_review` | `owner`, `repo`, `index`, `event`, `body`, optional `commit_id` and `comments`. Events are `APPROVED`, `REQUEST_CHANGES` or `COMMENT`. Inline comments take `path`, `body`, `new_position` or `old_position`, and optional `start_line`, as in REST. |
 | `reply_to_thread` | `owner`, `repo`, `index`, `comment_id`, `body`. Replies to a review comment. |
 | `resolve_thread` | `owner`, `repo`, `comment_id`, `resolved`. Set `resolved=false` to reopen the thread. Existing thread permissions apply. |
+| `read_path` | `owner`, `repo`, optional `path` and `ref`. Returns a file's text, or a directory listing with each entry's blob `sha`. Binary files return a tool error. Files over the API blob size limit return their metadata. |
+| `compare` | `owner`, `repo`, `base`, `head`. Returns the unified diff of `head` against its merge base with `base`, as a PR between them would show. |
+| `commit_files` | `owner`, `repo`, `message`, `files`, optional `branch` and `new_branch`. Makes one commit. Each file takes `operation` (`create`, `update`, `rename` or `delete`), `path`, and `content` as text. Updates, renames and deletes need the current blob `sha`, renames also `from_path`. Branch protection applies as for pushes. Needs `write:repository`. |
 | `upload_attachment` | `owner`, `repo`, `index`, `name`, `content`, a base64 encoded file. Uploads evidence and returns attachment metadata and URL. REST attachment type and size limits apply. MCP requests are limited to 12 MiB including base64 overhead. Responses over 8 MiB return a tool error. |
 | `set_labels` | `owner`, `repo`, `index`, `labels`, the complete list of label names to keep. Replaces the label set. An empty array clears it. |
 | `wait_for_pr_change` | `owner`, `repo`, `index`, `fingerprint` from readiness. Checks once a second for at most 30 seconds. Returns readiness immediately if it changed, or the last readiness on timeout. Compare the returned fingerprint to distinguish those outcomes. Cancellation stops the wait. |
@@ -88,5 +91,21 @@ For example, find review work with
 `query="type=pulls&state=open&checks=success&review=review_required"`, read a PR,
 then read each review's inline conversations. After posting a review or evidence,
 use `wait_for_pr_change` with the last fingerprint to follow progress.
+
+Agents that only read code or make small edits don't need a clone. Use `read_path` and
+`compare` to look around, then `commit_files` with `new_branch`
+and open a PR.
+
+## Rate limits
+
+Each token gets 5,000 requests an hour, shared between REST and MCP. One MCP tool
+call counts as one request, however many REST calls it makes. Signed-in sessions are
+counted per account and anonymous requests per IP. Behind a reverse proxy, anonymous
+requests are only told apart if the proxy is listed in
+`[security] REVERSE_PROXY_TRUSTED_PROXIES`, which trusts local proxies by default. Actions job tokens are not limited.
+Responses carry GitHub's `X-RateLimit-Limit`, `X-RateLimit-Remaining`,
+`X-RateLimit-Used` and `X-RateLimit-Reset` headers. Over the limit, requests get 429
+with `Retry-After`. Administrators change the budget with `[api] RATE_LIMIT_PER_HOUR`,
+where 0 turns it off. Counts are kept in memory and reset when Gitea restarts.
 
 Labels and merge scheduling follow the [operations guide](operations.md#pr-factory-labels).

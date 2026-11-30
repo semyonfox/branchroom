@@ -16,9 +16,11 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"gitea.dev/modules/json"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/util"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -94,8 +96,8 @@ func (c *client) json(ctx context.Context, method, path string, body any) (strin
 }
 
 type repository struct {
-	Owner string `json:"owner" jsonschema:"Repository owner"`
-	Repo  string `json:"repo" jsonschema:"Repository name"`
+	Owner string `json:"owner"`
+	Repo  string `json:"repo"`
 }
 
 func (r repository) path() (string, error) {
@@ -320,6 +322,77 @@ func newServer(c *client) *mcp.Server {
 			action = "unresolve"
 		}
 		text, err := c.json(ctx, "POST", fmt.Sprintf("%s/pulls/comments/%d/%s", path, a.CommentID, action), nil)
+		return result(text, err)
+	})
+	mcp.AddTool(s, &mcp.Tool{Name: "read_path", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}, Description: "Read a file or list a directory at a ref, without cloning."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
+		repository
+		Path string `json:"path,omitempty"`
+		Ref  string `json:"ref,omitempty"`
+	},
+	) (*mcp.CallToolResult, any, error) {
+		path, err := a.path()
+		if err != nil {
+			return result("", err)
+		}
+		text, err := c.json(ctx, "GET", path+"/contents/"+util.PathEscapeSegments(strings.Trim(a.Path, "/"))+"?ref="+url.QueryEscape(a.Ref), nil)
+		if err != nil || strings.HasPrefix(text, "[") {
+			return result(text, err) // a directory listing
+		}
+		var file api.ContentsResponse
+		if err := json.Unmarshal([]byte(text), &file); err != nil {
+			return result("", err)
+		}
+		if file.Type != "file" || file.Content == nil || file.Encoding == nil || *file.Encoding != "base64" {
+			return result(text, nil) // symlinks, submodules and files over the API blob size limit
+		}
+		content, err := base64.StdEncoding.DecodeString(*file.Content)
+		if err != nil {
+			return result("", err)
+		}
+		if !utf8.Valid(content) {
+			return result("", fmt.Errorf("%s is binary (%d bytes)", file.Path, file.Size))
+		}
+		return result(string(content), nil)
+	})
+	mcp.AddTool(s, &mcp.Tool{Name: "compare", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}, Description: "Diff head against its merge base with base, as a PR would."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
+		repository
+		Base string `json:"base"`
+		Head string `json:"head"`
+	},
+	) (*mcp.CallToolResult, any, error) {
+		path, err := a.path()
+		if err != nil {
+			return result("", err)
+		}
+		if a.Base == "" || a.Head == "" {
+			return result("", errors.New("base and head are required"))
+		}
+		text, err := c.json(ctx, "GET", path+"/compare/"+util.PathEscapeSegments(a.Base+"..."+a.Head)+"?output=diff", nil)
+		return result(text, err)
+	})
+	mcp.AddTool(s, &mcp.Tool{Name: "commit_files", Description: "Commit file changes without cloning. Updates, renames and deletes need the blob sha from read_path's listing."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
+		repository
+		Branch    string `json:"branch,omitempty"`
+		NewBranch string `json:"new_branch,omitempty"`
+		Message   string `json:"message"`
+		Files     []struct {
+			Operation string `json:"operation" jsonschema:"create, update, rename or delete"`
+			Path      string `json:"path"`
+			Content   string `json:"content,omitempty"`
+			SHA       string `json:"sha,omitempty"`
+			FromPath  string `json:"from_path,omitempty"`
+		} `json:"files"`
+	},
+	) (*mcp.CallToolResult, any, error) {
+		path, err := a.path()
+		if err != nil {
+			return result("", err)
+		}
+		opts := api.ChangeFilesOptions{FileOptions: api.FileOptions{Message: a.Message, BranchName: a.Branch, NewBranchName: a.NewBranch}}
+		for _, f := range a.Files {
+			opts.Files = append(opts.Files, &api.ChangeFileOperation{Operation: f.Operation, Path: f.Path, ContentBase64: base64.StdEncoding.EncodeToString([]byte(f.Content)), SHA: f.SHA, FromPath: f.FromPath})
+		}
+		text, err := c.json(ctx, "POST", path+"/contents", opts)
 		return result(text, err)
 	})
 	mcp.AddTool(s, &mcp.Tool{Name: "upload_attachment", Description: "Upload base64 evidence to an issue or PR. Existing attachment size and type restrictions apply."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {

@@ -92,6 +92,20 @@ applies when pushing to a fork of the ordinary repository, and to pull requests 
 from any other repository, fork or not.
 Team grants still support discovery and source read only.
 
+## Crawlers
+
+Crawlers that follow every link walk blame, history and diffs for every file at every
+commit, and can saturate a server with `git` processes. Branchroom serves a
+`robots.txt` that disallows those pages unless you provide
+`custom/public/robots.txt`. Many AI crawlers ignore it, so on a public instance also:
+
+- set `[service] REQUIRE_SIGNIN_VIEW = expensive`, which sends anonymous visitors of
+  those pages to sign in
+- enable `[qos]`, which serves signed-in users first when the server is busy
+- rate limit blame, compare, archive, `.diff` and `.patch` per IP at the reverse
+  proxy, or put a proof-of-work proxy such as [Anubis](https://github.com/TecharoHQ/anubis)
+  in front of them
+
 ## Monitoring
 
 - The `branchroom_integrity` cron task runs at start and every six hours. A failure
