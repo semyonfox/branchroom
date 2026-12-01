@@ -36,6 +36,46 @@ prepared before testing too. Disabling the queue stops publication, removes its
 temporary refs and cancels queued intent. It must not silently fall back to
 ordinary auto-merge. Require at least one effective required check when enabling.
 
+## Depth and feedback
+
+Agents and people share one queue, with no skip-ahead. An agent can be landing a
+security fix as easily as a person.
+
+The queue tests several prefixes at once, its depth. Prefix k only lands if all k
+entries in it pass, so with a failure rate p it pays off with chance (1 - p)^k.
+The queue keeps adding prefixes while that chance is at least 25%, capped by the
+free runners. `services/mergequeue` holds this rule:
+
+- failure rate is a moving average of queue removals, so about the last 20 count
+- flake rate is a moving average of all pull request CI runs that failed and then
+  passed on a rerun, so it is learnt before the queue sees any entries
+- a branch stays serial until it has 5 queue outcomes
+- a failed candidate is retried once only when the flake rate is above 1%.
+  Otherwise the retry just delays telling the author
+- when the author group of an entry, agents or people, has a recent failure rate
+  above 10%, the queue also tests the next entry without it. If it fails, that
+  result is already waiting
+
+A clean repository goes deep, a flaky or often-broken one stays shallow, and both
+follow changes within about 20 outcomes. The author hears about a failure from
+the first failed run, before any retry. Removing an entry notifies its author
+straight away. For an agent, its responsible maintainer also gets an inbox item,
+without a separate alert.
+
+`contrib/mergequeue-sim` replays a repository's GitHub Actions history through
+these rules. Each PR keeps its own CI time, so path-filtered workflows and CI
+changes replay as they happened, and a combined run takes as long as its slowest
+entry. How often PRs break once combined can't be read from history, so it is a
+setting, 5% by default.
+
+Across seven months of a busy private repository, the p95 wait to land fell from
+234 minutes serially to 97, and false removals fell from 4 per 100 entries to
+under 1. Retries switched on by themselves when its CI started flaking, and
+stayed off in a second repository apart from one flaky month. In its last month,
+the busy repository's median CI run took 22 minutes, up from 4 two months
+earlier, and even the adaptive queue's p95 was 151 minutes. Past that point CI
+time, not the queue, sets the wait.
+
 ## Reuse, and the missing pieces
 
 Reuse scheduling, cancellation, comments and retained actor credentials from
