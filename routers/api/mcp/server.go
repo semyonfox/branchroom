@@ -111,7 +111,7 @@ func (r repository) path() (string, error) {
 
 type pullInput struct {
 	repository
-	Index int64 `json:"index" jsonschema:"Issue or pull request number"`
+	Index int64 `json:"index"`
 }
 
 func (p pullInput) path(kind string) (string, error) {
@@ -142,7 +142,7 @@ func newServer(c *client) *mcp.Server {
 		return result(text, err)
 	})
 
-	mcp.AddTool(s, &mcp.Tool{Name: "find_work", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}, Description: "Find issues and PRs using REST search filters, including checks and review. Query is a URL query string. Results are paginated."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
+	mcp.AddTool(s, &mcp.Tool{Name: "find_work", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}, Description: "Search issues and PRs, including checks and review state. Query is a REST search URL query string."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
 		Query string `json:"query"`
 	},
 	) (*mcp.CallToolResult, any, error) {
@@ -153,7 +153,7 @@ func newServer(c *client) *mcp.Server {
 		text, err := c.json(ctx, "GET", "/api/v1/repos/issues/search?"+q.Encode(), nil)
 		return result(text, err)
 	})
-	mcp.AddTool(s, &mcp.Tool{Name: "read_pr", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}, Description: "Read a PR, readiness, reviews and their first page of inline threads. Use review_threads to page through longer conversations."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
+	mcp.AddTool(s, &mcp.Tool{Name: "read_pr", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}, Description: "Read a PR, readiness, reviews and the first page of inline threads."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
 		pullInput
 		Page  int `json:"page,omitempty"`
 		Limit int `json:"limit,omitempty"`
@@ -201,7 +201,7 @@ func newServer(c *client) *mcp.Server {
 		text, err := json.Marshal(bundle)
 		return result(string(text), err)
 	})
-	mcp.AddTool(s, &mcp.Tool{Name: "review_threads", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}, Description: "Read inline review comments with resolver and line information. Supply a review ID from read_pr. Paginated."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
+	mcp.AddTool(s, &mcp.Tool{Name: "review_threads", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}, Description: "Page through a review's inline comments, by review ID from read_pr."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
 		pullInput
 		ReviewID int64 `json:"review_id"`
 		Page     int   `json:"page,omitempty"`
@@ -226,7 +226,7 @@ func newServer(c *client) *mcp.Server {
 		text, err := c.json(ctx, "GET", path+".diff", nil)
 		return result(text, err)
 	})
-	mcp.AddTool(s, &mcp.Tool{Name: "get_checks", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}, Description: "Get commit checks, including target URLs. Use the head SHA from readiness."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
+	mcp.AddTool(s, &mcp.Tool{Name: "get_checks", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}, Description: "Get commit checks with target URLs, by the head SHA from readiness."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
 		repository
 		SHA string `json:"sha"`
 	},
@@ -246,7 +246,7 @@ func newServer(c *client) *mcp.Server {
 		text, err := c.json(ctx, "GET", path+"/commits/"+a.SHA+"/status", nil)
 		return result(text, err)
 	})
-	mcp.AddTool(s, &mcp.Tool{Name: "get_job_logs", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}, Description: "Get plain text logs for an Actions job ID. External checks expose their logs through target URLs in get_checks."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
+	mcp.AddTool(s, &mcp.Tool{Name: "get_job_logs", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}, Description: "Get an Actions job's plain text logs."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
 		repository
 		JobID int64 `json:"job_id"`
 	},
@@ -261,6 +261,39 @@ func newServer(c *client) *mcp.Server {
 		text, err := c.json(ctx, "GET", fmt.Sprintf("%s/actions/jobs/%d/logs", path, a.JobID), nil)
 		return result(text, err)
 	})
+	mcp.AddTool(s, &mcp.Tool{Name: "environments", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}, Description: "List deploy environments: rules, value names and missing names. Values are never shown, run a workflow to use them."}, func(ctx context.Context, _ *mcp.CallToolRequest, a repository) (*mcp.CallToolResult, any, error) {
+		path, err := a.path()
+		if err != nil {
+			return result("", err)
+		}
+		text, err := c.json(ctx, "GET", path+"/environments", nil)
+		return result(text, err)
+	})
+	mcp.AddTool(s, &mcp.Tool{Name: "run_workflow", Description: "Dispatch a workflow file, like deploy.yml, at a ref and list its jobs. They use environment values you never see."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
+		repository
+		Workflow string            `json:"workflow"`
+		Ref      string            `json:"ref"`
+		Inputs   map[string]string `json:"inputs,omitempty"`
+	},
+	) (*mcp.CallToolResult, any, error) {
+		path, err := a.path()
+		if err != nil {
+			return result("", err)
+		}
+		if a.Workflow == "" || strings.ContainsAny(a.Workflow, "/\\%?#") {
+			return result("", errors.New("workflow must be a file name"))
+		}
+		text, err := c.json(ctx, "POST", path+"/actions/workflows/"+url.PathEscape(a.Workflow)+"/dispatches?return_run_details=true", api.CreateActionWorkflowDispatch{Ref: a.Ref, Inputs: a.Inputs})
+		if err != nil {
+			return result("", err)
+		}
+		var run api.RunDetails
+		if err := json.Unmarshal([]byte(text), &run); err != nil {
+			return result("", err)
+		}
+		jobs, err := c.json(ctx, "GET", fmt.Sprintf("%s/actions/runs/%d/jobs", path, run.WorkflowRunID), nil)
+		return result(fmt.Sprintf("run %d %s\n%s", run.WorkflowRunID, run.HTMLURL, jobs), err)
+	})
 	mcp.AddTool(s, &mcp.Tool{Name: "comment", Description: "Comment on an issue or PR."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
 		pullInput
 		Body string `json:"body"`
@@ -273,7 +306,7 @@ func newServer(c *client) *mcp.Server {
 		text, err := c.json(ctx, "POST", path+"/comments", api.CreateIssueCommentOption{Body: a.Body})
 		return result(text, err)
 	})
-	mcp.AddTool(s, &mcp.Tool{Name: "submit_review", Description: "Submit a PR review. Event: APPROVED, REQUEST_CHANGES or COMMENT. Optional inline comments use REST review comment fields. With an agent token the review is the agent's own and does not count as the token owner's decision, unless the owner allowed that for this token."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
+	mcp.AddTool(s, &mcp.Tool{Name: "submit_review", Description: "Submit a PR review: APPROVED, REQUEST_CHANGES or COMMENT, with optional inline REST review comments. An agent token's review is the agent's own, not its owner's decision, unless the owner allowed it."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
 		pullInput
 		Event    api.ReviewStateType           `json:"event"`
 		Body     string                        `json:"body"`
@@ -395,7 +428,7 @@ func newServer(c *client) *mcp.Server {
 		text, err := c.json(ctx, "POST", path+"/contents", opts)
 		return result(text, err)
 	})
-	mcp.AddTool(s, &mcp.Tool{Name: "upload_attachment", Description: "Upload base64 evidence to an issue or PR. Existing attachment size and type restrictions apply."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
+	mcp.AddTool(s, &mcp.Tool{Name: "upload_attachment", Description: "Upload base64 evidence to an issue or PR."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
 		pullInput
 		Name    string `json:"name"`
 		Content string `json:"content" jsonschema:"Base64 encoded file"`
@@ -438,7 +471,7 @@ func newServer(c *client) *mcp.Server {
 		}{Labels: a.Labels})
 		return result(text, err)
 	})
-	mcp.AddTool(s, &mcp.Tool{Name: "wait_for_pr_change", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}, Description: "Wait up to 30 seconds for the readiness fingerprint to change. Returns readiness on change or timeout. Cancel the request to stop waiting."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
+	mcp.AddTool(s, &mcp.Tool{Name: "wait_for_pr_change", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}, Description: "Wait up to 30 seconds for the readiness fingerprint to change, then return readiness."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
 		pullInput
 		Fingerprint string `json:"fingerprint"`
 	},

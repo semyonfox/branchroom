@@ -39,6 +39,11 @@ func Cleanup(ctx context.Context) error {
 		return fmt.Errorf("cleanup old ephemeral runners: %w", err)
 	}
 
+	// every CI job that deploys adds a row, so the access log only keeps what a review needs
+	if err := actions_model.DeleteEnvironmentAccessesBefore(ctx, timeutil.TimeStamp(time.Now().AddDate(0, 0, -environmentAccessRetentionDays).Unix())); err != nil {
+		return fmt.Errorf("cleanup environment access log: %w", err)
+	}
+
 	return nil
 }
 

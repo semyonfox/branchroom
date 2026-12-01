@@ -6835,6 +6835,99 @@
         }
       }
     },
+    "/repos/{owner}/{repo}/actions/runs/{run}/pending_deployments": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "List the environments a run waits on for approval",
+        "operationId": "repoListPendingDeployments",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the run",
+            "name": "run",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/PendingDeploymentList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "post": {
+        "consumes": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Approve or reject the deployments a run waits on. Agents can't",
+        "operationId": "repoReviewPendingDeployments",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the run",
+            "name": "run",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/ReviewPendingDeploymentsOption"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
     "/repos/{owner}/{repo}/actions/runs/{run}/rerun": {
       "post": {
         "produces": [
@@ -9651,6 +9744,565 @@
         "responses": {
           "200": {
             "description": "success"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/repos/{owner}/{repo}/environments": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "List a repository's environments",
+        "operationId": "repoListEnvironments",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/EnvironmentList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/repos/{owner}/{repo}/environments/{environment}": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Get an environment and the names of its values",
+        "operationId": "repoGetEnvironment",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the environment",
+            "name": "environment",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/Environment"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "put": {
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Create an environment or change its rules",
+        "operationId": "repoCreateOrUpdateEnvironment",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the environment",
+            "name": "environment",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/CreateOrUpdateEnvironmentOption"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/Environment"
+          },
+          "201": {
+            "$ref": "#/responses/Environment"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "repository"
+        ],
+        "summary": "Delete an environment with its values and history",
+        "operationId": "repoDeleteEnvironment",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the environment",
+            "name": "environment",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/repos/{owner}/{repo}/environments/{environment}/access": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "List the latest 200 times an environment's values were read",
+        "operationId": "repoListEnvironmentAccess",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the environment",
+            "name": "environment",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/EnvironmentAccessList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/repos/{owner}/{repo}/environments/{environment}/revisions": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "List what each revision of an environment changed, without values",
+        "operationId": "repoListEnvironmentRevisions",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the environment",
+            "name": "environment",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/EnvironmentRevisionList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/repos/{owner}/{repo}/environments/{environment}/rollback": {
+      "post": {
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Restore an earlier revision's values as a new revision",
+        "operationId": "repoRollbackEnvironment",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the environment",
+            "name": "environment",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/RollbackEnvironmentOption"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/Environment"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/repos/{owner}/{repo}/environments/{environment}/tokens": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "List the tokens that can read an environment",
+        "operationId": "repoListEnvironmentTokens",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the environment",
+            "name": "environment",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/EnvironmentTokenList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "post": {
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Create a token that can read one environment, for a server or another CI",
+        "operationId": "repoCreateEnvironmentToken",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the environment",
+            "name": "environment",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/CreateEnvironmentTokenOption"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "$ref": "#/responses/EnvironmentToken"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/repos/{owner}/{repo}/environments/{environment}/tokens/{id}": {
+      "delete": {
+        "tags": [
+          "repository"
+        ],
+        "summary": "Revoke an environment token",
+        "operationId": "repoDeleteEnvironmentToken",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the environment",
+            "name": "environment",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "id of the token",
+            "name": "id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/repos/{owner}/{repo}/environments/{environment}/values": {
+      "get": {
+        "produces": [
+          "application/json",
+          "text/plain"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Read an environment's values. Every read is recorded",
+        "operationId": "repoPullEnvironmentValues",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the environment",
+            "name": "environment",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "description": "an earlier revision, the current one when left out",
+            "name": "revision",
+            "in": "query"
+          },
+          {
+            "type": "string",
+            "description": "json, dotenv or shell",
+            "name": "format",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/EnvironmentValues"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "patch": {
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Set and remove values as one new revision",
+        "operationId": "repoChangeEnvironmentValues",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the environment",
+            "name": "environment",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/ChangeEnvironmentValuesOption"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/Environment"
           },
           "default": {
             "$ref": "#/responses/error"
@@ -26394,6 +27046,33 @@
       },
       "x-go-package": "gitea.dev/modules/structs"
     },
+    "ChangeEnvironmentValuesOption": {
+      "description": "ChangeEnvironmentValuesOption sets and removes values in one new revision",
+      "type": "object",
+      "properties": {
+        "remove": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-go-name": "Remove"
+        },
+        "revision": {
+          "description": "when given, the change fails unless the environment is still at this revision",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Revision"
+        },
+        "set": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "x-go-name": "Set"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
     "ChangeFileOperation": {
       "description": "ChangeFileOperation for creating, updating or deleting a file",
       "type": "object",
@@ -27488,6 +28167,26 @@
       },
       "x-go-package": "gitea.dev/modules/structs"
     },
+    "CreateEnvironmentTokenOption": {
+      "description": "CreateEnvironmentTokenOption names a new environment token",
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "expires_in_days": {
+          "description": "0 never expires",
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ExpiresInDays"
+        },
+        "name": {
+          "type": "string",
+          "x-go-name": "Name"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
     "CreateFileOptions": {
       "description": "CreateFileOptions options for creating a file\nNote: `author` and `committer` are optional (if only one is given, it will be used for the other, otherwise the authenticated user will be used)",
       "type": "object",
@@ -27846,6 +28545,29 @@
           "description": "Whether to skip secondary authorization",
           "type": "boolean",
           "x-go-name": "SkipSecondaryAuthorization"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "CreateOrUpdateEnvironmentOption": {
+      "description": "CreateOrUpdateEnvironmentOption sets an environment's rules, leaving out a field keeps it",
+      "type": "object",
+      "properties": {
+        "branches": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-go-name": "Branches"
+        },
+        "pull_access": {
+          "description": "none, read, write or admin",
+          "type": "string",
+          "x-go-name": "PullAccess"
+        },
+        "require_approval": {
+          "type": "boolean",
+          "x-go-name": "RequireApproval"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
@@ -30008,6 +30730,218 @@
           "description": "Whether the email address has been verified",
           "type": "boolean",
           "x-go-name": "Verified"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "Environment": {
+      "description": "Environment is a deploy target with its own encrypted values",
+      "type": "object",
+      "properties": {
+        "branches": {
+          "description": "globs of branches, or full refs like refs/tags/v*, that may deploy here. Empty allows every ref",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-go-name": "Branches"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "Created"
+        },
+        "missing": {
+          "description": "names .branchroom/env.yaml on the default branch lists that the environment lacks",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-go-name": "Missing"
+        },
+        "name": {
+          "type": "string",
+          "x-go-name": "Name"
+        },
+        "pull_access": {
+          "description": "lowest repository access that may read values outside CI: none, read, write or admin",
+          "type": "string",
+          "x-go-name": "PullAccess"
+        },
+        "require_approval": {
+          "description": "jobs deploying here wait until a person approves them",
+          "type": "boolean",
+          "x-go-name": "RequireApproval"
+        },
+        "revision": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Revision"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "Updated"
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/EnvironmentValueName"
+          },
+          "x-go-name": "Values"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "EnvironmentAccess": {
+      "description": "EnvironmentAccess is one time values left the server",
+      "type": "object",
+      "properties": {
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "Created"
+        },
+        "doer": {
+          "$ref": "#/definitions/User"
+        },
+        "kind": {
+          "description": "ci, pull or token",
+          "type": "string",
+          "x-go-name": "Kind"
+        },
+        "revision": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Revision"
+        },
+        "task_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "TaskID"
+        },
+        "token_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "TokenID"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "EnvironmentRevision": {
+      "description": "EnvironmentRevision is what one revision changed, without values",
+      "type": "object",
+      "properties": {
+        "author": {
+          "$ref": "#/definitions/User"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "Created"
+        },
+        "removed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-go-name": "Removed"
+        },
+        "revision": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Revision"
+        },
+        "set": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-go-name": "Set"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "EnvironmentToken": {
+      "description": "EnvironmentToken lets a server or another CI read one environment",
+      "type": "object",
+      "properties": {
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "Created"
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "Expires"
+        },
+        "id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ID"
+        },
+        "last_eight": {
+          "type": "string",
+          "x-go-name": "LastEight"
+        },
+        "last_used_at": {
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "LastUsed"
+        },
+        "name": {
+          "type": "string",
+          "x-go-name": "Name"
+        },
+        "token": {
+          "description": "only returned when the token is created",
+          "type": "string",
+          "x-go-name": "Token"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "EnvironmentValueName": {
+      "description": "EnvironmentValueName is a value's name without the value",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "x-go-name": "Name"
+        },
+        "revision": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Revision"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "Updated"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "EnvironmentValues": {
+      "description": "EnvironmentValues are the decrypted values at one revision",
+      "type": "object",
+      "properties": {
+        "environment": {
+          "type": "string",
+          "x-go-name": "Environment"
+        },
+        "revision": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Revision"
+        },
+        "values": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "x-go-name": "Values"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
@@ -32546,6 +33480,30 @@
       },
       "x-go-package": "gitea.dev/modules/structs"
     },
+    "PendingDeployment": {
+      "description": "PendingDeployment is an environment that jobs of a run wait on for approval",
+      "type": "object",
+      "properties": {
+        "can_decide": {
+          "description": "whether the requester may approve or reject it",
+          "type": "boolean",
+          "x-go-name": "CanDecide"
+        },
+        "environment": {
+          "type": "string",
+          "x-go-name": "Environment"
+        },
+        "job_ids": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "x-go-name": "JobIDs"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
     "Permission": {
       "description": "Permission represents a set of permissions",
       "type": "object",
@@ -34124,6 +35082,48 @@
       },
       "x-go-package": "gitea.dev/modules/structs"
     },
+    "ReviewPendingDeploymentsOption": {
+      "description": "ReviewPendingDeploymentsOption approves or rejects deployments of a run",
+      "type": "object",
+      "required": [
+        "environments",
+        "state"
+      ],
+      "properties": {
+        "comment": {
+          "type": "string",
+          "x-go-name": "Comment"
+        },
+        "environments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-go-name": "Environments"
+        },
+        "state": {
+          "description": "approved or rejected",
+          "type": "string",
+          "x-go-name": "State"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "RollbackEnvironmentOption": {
+      "description": "RollbackEnvironmentOption restores the values of an earlier revision as a new one",
+      "type": "object",
+      "required": [
+        "revision"
+      ],
+      "properties": {
+        "revision": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Revision"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
     "RunDetails": {
       "description": "RunDetails returns workflow_dispatch runid and url",
       "type": "object",
@@ -35596,6 +36596,60 @@
         }
       }
     },
+    "Environment": {
+      "description": "Environment",
+      "schema": {
+        "$ref": "#/definitions/Environment"
+      }
+    },
+    "EnvironmentAccessList": {
+      "description": "EnvironmentAccessList",
+      "schema": {
+        "type": "array",
+        "items": {
+          "$ref": "#/definitions/EnvironmentAccess"
+        }
+      }
+    },
+    "EnvironmentList": {
+      "description": "EnvironmentList",
+      "schema": {
+        "type": "array",
+        "items": {
+          "$ref": "#/definitions/Environment"
+        }
+      }
+    },
+    "EnvironmentRevisionList": {
+      "description": "EnvironmentRevisionList",
+      "schema": {
+        "type": "array",
+        "items": {
+          "$ref": "#/definitions/EnvironmentRevision"
+        }
+      }
+    },
+    "EnvironmentToken": {
+      "description": "EnvironmentToken",
+      "schema": {
+        "$ref": "#/definitions/EnvironmentToken"
+      }
+    },
+    "EnvironmentTokenList": {
+      "description": "EnvironmentTokenList",
+      "schema": {
+        "type": "array",
+        "items": {
+          "$ref": "#/definitions/EnvironmentToken"
+        }
+      }
+    },
+    "EnvironmentValues": {
+      "description": "EnvironmentValues",
+      "schema": {
+        "$ref": "#/definitions/EnvironmentValues"
+      }
+    },
     "FileDeleteResponse": {
       "description": "FileDeleteResponse",
       "schema": {
@@ -35978,6 +37032,15 @@
         "type": "array",
         "items": {
           "$ref": "#/definitions/PathReviewerRule"
+        }
+      }
+    },
+    "PendingDeploymentList": {
+      "description": "PendingDeploymentList",
+      "schema": {
+        "type": "array",
+        "items": {
+          "$ref": "#/definitions/PendingDeployment"
         }
       }
     },

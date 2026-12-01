@@ -203,3 +203,30 @@ func ApproveAllChecks(ctx *context_module.Context) {
 	ctx.Flash.Success(ctx.Tr("actions.approve_all_success"))
 	ctx.JSONOK()
 }
+
+type ViewPendingDeployment struct {
+	Environment string `json:"environment"`
+	CanDecide   bool   `json:"canDecide"`
+}
+
+// DecideDeployment approves or rejects the jobs of a run that wait on an environment
+func DecideDeployment(ctx *context_module.Context) {
+	run := getCurrentRunByPathParam(ctx)
+	if ctx.Written() {
+		return
+	}
+	allowed, err := actions_service.CanDecideDeployment(ctx, ctx.Repo.Repository, ctx.Doer)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	if !allowed {
+		ctx.JSONError(ctx.Tr("actions.deployments.not_allowed"))
+		return
+	}
+	if err := actions_service.DecideDeployment(ctx, run, ctx.PathParam("environment"), ctx.Doer, ctx.PathParam("decision") == "approve", ""); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	ctx.JSONOK()
+}

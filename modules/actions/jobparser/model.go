@@ -112,6 +112,7 @@ type Job struct {
 	RawConcurrency     *model.RawConcurrency `yaml:"concurrency,omitempty"`
 	RawPermissions     yaml.Node             `yaml:"permissions,omitempty"`
 	CacheMode          string                `yaml:"cache-mode,omitempty"`
+	RawEnvironment     yaml.Node             `yaml:"environment,omitempty"`
 }
 
 // GetContinueOnError decodes the continue-on-error field to a bool.
@@ -161,6 +162,23 @@ func (j *Job) RunsOn() []string {
 		runsOn[i] = unescapeExpressions(label)
 	}
 	return runsOn
+}
+
+// EnvironmentName returns the environment a job deploys to, written as a name or as a mapping with a name
+func (j *Job) EnvironmentName() string {
+	node := &j.RawEnvironment
+	if node.Kind == yaml.MappingNode {
+		node = nil
+		for i := 0; i+1 < len(j.RawEnvironment.Content); i += 2 {
+			if j.RawEnvironment.Content[i].Value == "name" {
+				node = j.RawEnvironment.Content[i+1]
+			}
+		}
+	}
+	if node == nil || node.Kind != yaml.ScalarNode {
+		return ""
+	}
+	return strings.TrimSpace(unescapeExpressions(node.Value))
 }
 
 // DisplayName is the name Gitea stores, without the escaping the payload keeps for runners.

@@ -103,6 +103,19 @@
   min-height: 50px; /* reserve the back link and title height so the body does not shift when the run data arrives */
 }
 
+.action-view-deployment {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--color-warning-border);
+  border-radius: 8px;
+  background: var(--color-warning-bg);
+  color: var(--color-warning-text);
+}
+
 .action-view-back {
   display: inline-flex;
   align-items: center;

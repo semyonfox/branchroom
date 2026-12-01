@@ -1293,6 +1293,20 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 			addSettingsRunnersRoutes()
 			addSettingsSecretsRoutes()
 			addSettingsVariablesRoutes()
+			m.Group("/environments", func() {
+				m.Get("", repo_setting.Environments)
+				m.Post("/new", repo_setting.EnvironmentsNewPost)
+				m.Group("/{environment}", func() {
+					m.Get("", repo_setting.Environment)
+					m.Post("/rules", repo_setting.EnvironmentRulesPost)
+					m.Post("/values", repo_setting.EnvironmentValuePost)
+					m.Post("/values/remove", repo_setting.EnvironmentValueRemovePost)
+					m.Post("/rollback", repo_setting.EnvironmentRollbackPost)
+					m.Post("/tokens", repo_setting.EnvironmentTokenPost)
+					m.Post("/tokens/delete", repo_setting.EnvironmentTokenDeletePost)
+					m.Post("/delete", repo_setting.EnvironmentDeletePost)
+				})
+			})
 			m.Group("/general", func() {
 				m.Group("/collaborative_owner", func() {
 					m.Post("/add", repo_setting.AddCollaborativeOwner)
@@ -1616,6 +1630,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 			m.Get("/workflow", actions.ViewWorkflowFile)
 			m.Post("/cancel", reqRepoActionsWriter, actions.Cancel)
 			m.Post("/approve", reqRepoActionsWriter, actions.Approve)
+			m.Post("/deployments/{environment}/{decision:approve|reject}", reqRepoActionsWriter, actions.DecideDeployment)
 			m.Post("/delete", reqRepoActionsWriter, actions.Delete)
 			m.Get("/artifacts/{artifact_name}", actions.ArtifactsDownloadView)
 			m.Delete("/artifacts/{artifact_name}", reqRepoActionsWriter, actions.ArtifactsDeleteView)

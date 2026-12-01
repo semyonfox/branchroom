@@ -137,6 +137,7 @@ func NewMainApp(appVer AppVersion) *cli.Command {
 		cmdCert(),
 		newGenerateCommand(),
 		newDocsCommand(),
+		NewEnvCommand(),
 	}
 
 	// TODO: we should eventually drop the default command,

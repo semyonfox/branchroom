@@ -540,3 +540,42 @@ jobs:
 		})
 	}
 }
+
+func TestParseEnvironmentName(t *testing.T) {
+	const workflow = `on: push
+jobs:
+  literal:
+    environment: production
+    steps: [{run: echo}]
+  mapping:
+    environment:
+      name: ${{ matrix.target }}
+      url: https://example.com
+    strategy:
+      matrix:
+        target: [staging, '${{ vars.EVIL }}']
+    steps: [{run: echo}]
+  from-vars:
+    environment: ${{ vars.TARGET }}
+    steps: [{run: echo}]
+  none:
+    steps: [{run: echo}]
+`
+	parsed, err := Parse([]byte(workflow), WithGitContext(&model.GithubContext{}), WithVars(map[string]string{"TARGET": "dev", "EVIL": "x"}))
+	require.NoError(t, err)
+	names := map[string][]string{}
+	for _, single := range parsed {
+		payload, err := single.Marshal()
+		require.NoError(t, err)
+		stored, job, err := ParseRawSingleWorkflow(payload) // the stored payload must still name the environment
+		require.NoError(t, err)
+		id, _ := stored.Job()
+		names[id] = append(names[id], job.EnvironmentName())
+	}
+	assert.Equal(t, map[string][]string{
+		"literal":   {"production"},
+		"mapping":   {"staging", "x"},
+		"from-vars": {"dev"},
+		"none":      {""},
+	}, names)
+}

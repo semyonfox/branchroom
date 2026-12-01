@@ -15,6 +15,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 
 	"xorm.io/builder"
@@ -92,6 +93,27 @@ func ApproveRuns(ctx context.Context, repo *repo_model.Repository, doer *user_mo
 					}
 					if n > 0 {
 						updatedJobs = append(updatedJobs, job)
+					}
+					continue
+				}
+				_, hold, deny, err := actions_model.CheckJobEnvironment(ctx, job)
+				if err != nil {
+					return err
+				}
+				if hold {
+					continue // approving a fork's run doesn't approve its deployments
+				}
+				if deny != nil {
+					job.Status, job.Stopped = actions_model.StatusFailure, timeutil.TimeStampNow()
+					n, err := actions_model.UpdateRunJob(ctx, job, nil, "status", "stopped")
+					if err != nil {
+						return err
+					}
+					if n > 0 {
+						updatedJobs = append(updatedJobs, job)
+					}
+					if err := upsertJobErrorSummary(ctx, job, "environment", deny); err != nil {
+						return err
 					}
 					continue
 				}

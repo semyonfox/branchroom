@@ -47,6 +47,9 @@ function initRepositoryActionsView() {
     actionsViewUrl: el.getAttribute('data-actions-view-url'),
     locale: {
       approve: el.getAttribute('data-locale-approve'),
+      deploymentWaiting: el.getAttribute('data-locale-deployment-waiting'),
+      deploymentApprove: el.getAttribute('data-locale-deployment-approve'),
+      deploymentReject: el.getAttribute('data-locale-deployment-reject'),
       cancel: el.getAttribute('data-locale-cancel'),
       rerun: el.getAttribute('data-locale-rerun'),
       rerun_all: el.getAttribute('data-locale-rerun-all'),

@@ -91,9 +91,10 @@ M2a–M2c built a sealed development-only encrypted-environment store, an
 environment-reference resolver and a disconnected public-content preflight scanner.
 Nothing outside their own tests called them, so they were removed in November 2026.
 Migration 354 and its two tables stay because migrations cannot be removed, and
-repository deletion clears any rows left in them. Environment materialization remains
-the M2 roadmap item below and needs its own key-management design and security review
-before any of it returns.
+repository deletion clears any rows left in them. Environments now ship in a simpler
+form built on the Actions secret encryption, with revisions, approvals, branch rules,
+read records and environment tokens, see [environments.md](environments.md). The
+separate key management and one-use leases of the M2 design remain future work.
 
 Repository transfer retires every affected scope, revokes its active grants, and
 retires its workspace mappings in the same transaction. Repository deletion fails
