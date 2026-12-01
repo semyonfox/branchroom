@@ -250,6 +250,13 @@ func buildMatrixCombos(jobID string, src *Job, matrixes []model.MatrixCombinatio
 				combo.RawRunsOn = model.RunsOnNode(runsOn, "")
 			}
 		}
+		if gitCtx != nil && src.RawEnvironment.Kind != 0 {
+			combo.RawEnvironment = model.CloneYamlNode(src.RawEnvironment)
+			if err := evaluator.EvaluateYamlNode(&combo.RawEnvironment); err != nil {
+				return nil, fmt.Errorf("evaluate environment for job %q: %w", jobID, err)
+			}
+			replaceScalars(&combo.RawEnvironment, escapeExpressions)
+		}
 		if err := evaluator.EvaluateYamlNode(&combo.RawContinueOnError); err != nil {
 			return nil, fmt.Errorf("evaluate continue-on-error for job %q: %w", jobID, err)
 		}

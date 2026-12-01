@@ -212,6 +212,9 @@ func DeleteRepositoryDirectly(ctx context.Context, repoID int64, ignoreOrgTeams 
 	); err != nil {
 		return fmt.Errorf("deleteBeans: %w", err)
 	}
+	if err := actions_model.DeleteRepoEnvironments(ctx, repoID); err != nil {
+		return fmt.Errorf("delete environments: %w", err)
+	}
 
 	// Delete Labels and related objects
 	if err := issues_model.DeleteLabelsByRepoID(ctx, repoID); err != nil {

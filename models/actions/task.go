@@ -299,6 +299,34 @@ func claimJobForRunner(ctx context.Context, runner *ActionRunner, job *ActionRun
 			cancelled = err == nil && affected == 1
 			return err
 		}
+		// a rerun queues jobs without the scheduler's environment gate, so check again before any value is handed out
+		env, hold, deny, err := CheckJobEnvironment(ctx, job)
+		if err != nil {
+			return err
+		}
+		if env != nil && !hold && deny == nil {
+			// building the task would fail on every poll, fail the job once with the reason instead
+			if _, err := EnvironmentValues(ctx, env, 0); errors.Is(err, ErrEnvironmentUndecryptable) {
+				deny = fmt.Errorf("the values of the %s environment can't be decrypted, SECRET_KEY may have changed. Set them again", env.Name)
+			} else if err != nil {
+				return err
+			}
+		}
+		if hold || deny != nil {
+			cols := []string{"status"}
+			job.Status = StatusBlocked
+			if deny != nil {
+				job.Status, job.Stopped = StatusFailure, timeutil.TimeStampNow()
+				cols = append(cols, "stopped")
+				content := fmt.Sprintf("Error when evaluating `environment` for job `%s`.\n\n```\n%v\n```\n", job.JobID, deny)
+				if err := UpsertActionRunJobSummary(ctx, job.RepoID, job.RunID, job.RunAttemptID, job.ID, 0, JobSummaryContentTypeMarkdown, []byte(content)); err != nil {
+					return err
+				}
+			}
+			affected, err := UpdateRunJob(ctx, job, builder.Eq{"task_id": 0, "status": StatusWaiting}, cols...)
+			cancelled = err == nil && affected == 1 && deny != nil // the caller settles finished jobs
+			return err
+		}
 
 		now := timeutil.TimeStampNow()
 		job.Started = now

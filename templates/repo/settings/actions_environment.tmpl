@@ -1,0 +1,202 @@
+{{$env := .Environment}}
+<h4 class="ui top attached header">
+	<a href="{{.RepoLink}}/settings/actions/environments">{{ctx.Locale.Tr "environments.title"}}</a> / {{$env.Name}}
+	<span class="tw-text-text-light tw-font-normal">{{ctx.Locale.Tr "environments.revision" $env.Revision}}</span>
+</h4>
+<div class="ui attached segment">
+	{{if and (not $env.Branches) (not $env.RequireApproval)}}
+	<div class="ui warning message">{{ctx.Locale.Tr "environments.open"}}</div>
+	{{end}}
+	{{if .ManifestError}}
+	<div class="ui warning message">{{ctx.Locale.Tr "environments.manifest_broken" .ManifestPath}} {{.ManifestError}}</div>
+	{{else if .Missing}}
+	<div class="ui warning message">{{ctx.Locale.Tr "environments.missing" .ManifestPath (StringUtils.Join .Missing ", ")}}</div>
+	{{end}}
+	{{if .Values}}
+	<div class="flex-divided-list items-with-main">
+		{{range .Values}}
+		<div class="item tw-items-center">
+			<div class="item-leading">{{svg "octicon-key" 16}}</div>
+			<div class="item-main">
+				<div class="item-title tw-font-mono">{{.Name}}</div>
+				<div class="item-body">{{ctx.Locale.Tr "environments.values.changed" .Revision (DateUtils.TimeSince .CreatedUnix)}}</div>
+			</div>
+			<div class="item-trailing">
+				<button type="button" class="btn interact-bg show-modal tw-p-2"
+					data-modal="#environment-value-modal"
+					data-modal-environment-value-name.value="{{.Name}}"
+					data-modal-environment-value-name.read-only="true"
+					data-tooltip-content="{{ctx.Locale.Tr "environments.values.replace"}}"
+				>{{svg "octicon-pencil"}}</button>
+				<button type="button" class="btn interact-bg link-action negative tw-p-2"
+					data-url="{{$.EnvironmentLink}}/values/remove?name={{.Name}}"
+					data-modal-confirm="{{ctx.Locale.Tr "environments.values.remove_confirm" .Name}}"
+					data-tooltip-content="{{ctx.Locale.Tr "environments.values.remove"}}"
+				>{{svg "octicon-trash"}}</button>
+			</div>
+		</div>
+		{{end}}
+	</div>
+	{{else}}
+	<p>{{ctx.Locale.Tr "environments.values.none"}}</p>
+	{{end}}
+	<div class="divider"></div>
+	<button type="button" class="ui primary button show-modal"
+		data-modal="#environment-value-modal"
+		data-modal-environment-value-name.value=""
+		data-modal-environment-value-name.read-only="false"
+	>{{ctx.Locale.Tr "environments.values.add"}}</button>
+	<p class="help tw-mt-2">{{ctx.Locale.Tr "environments.values.help"}}</p>
+</div>
+
+<h4 class="ui top attached header">{{ctx.Locale.Tr "environments.rules"}}</h4>
+<div class="ui attached segment">
+	<form class="ui form" method="post" action="{{.EnvironmentLink}}/rules">
+		<div class="field">
+			<div class="ui checkbox">
+				<input type="checkbox" name="require_approval" {{if $env.RequireApproval}}checked{{end}}>
+				<label>{{ctx.Locale.Tr "environments.rules.require_approval"}}</label>
+			</div>
+			<div class="help">{{ctx.Locale.Tr "environments.rules.require_approval_help"}}</div>
+		</div>
+		<div class="field">
+			<label for="environment-branches">{{ctx.Locale.Tr "environments.rules.branches"}}</label>
+			<textarea id="environment-branches" name="branches" rows="3" placeholder="main">{{$env.Branches}}</textarea>
+			<div class="help">{{ctx.Locale.Tr "environments.rules.branches_help"}}</div>
+		</div>
+		<div class="field">
+			<label for="environment-pull-access">{{ctx.Locale.Tr "environments.rules.pull_access"}}</label>
+			<select id="environment-pull-access" name="pull_access" class="ui dropdown">
+				<option value="none" {{if eq $env.PullAccess 0}}selected{{end}}>{{ctx.Locale.Tr "environments.rules.pull_none"}}</option>
+				<option value="read" {{if eq $env.PullAccess 1}}selected{{end}}>{{ctx.Locale.Tr "environments.rules.pull_read"}}</option>
+				<option value="write" {{if eq $env.PullAccess 2}}selected{{end}}>{{ctx.Locale.Tr "environments.rules.pull_write"}}</option>
+				<option value="admin" {{if ge $env.PullAccess 3}}selected{{end}}>{{ctx.Locale.Tr "environments.rules.pull_admin"}}</option>
+			</select>
+		</div>
+		<div class="field">
+			<div class="help">{{ctx.Locale.Tr "environments.rules.agents"}}</div>
+		</div>
+		<button type="submit" class="ui primary button">{{ctx.Locale.Tr "environments.rules.save"}}</button>
+	</form>
+</div>
+
+<h4 class="ui top attached header">{{ctx.Locale.Tr "environments.tokens"}}</h4>
+<div class="ui attached segment">
+	<p class="tw-text-text-light">{{ctx.Locale.Tr "environments.tokens.help"}}</p>
+	{{if .Tokens}}
+	<div class="flex-divided-list items-with-main">
+		{{range .Tokens}}
+		<div class="item tw-items-center">
+			<div class="item-main">
+				<div class="item-title">{{.Name}} <span class="tw-font-mono tw-text-text-light">…{{.TokenLastEight}}</span></div>
+				<div class="item-body">
+					{{if .LastUsedUnix}}{{ctx.Locale.Tr "environments.tokens.last_used" (DateUtils.TimeSince .LastUsedUnix)}}{{else}}{{ctx.Locale.Tr "environments.tokens.never_used"}}{{end}}
+					{{if .ExpiresUnix}} · {{if lt .ExpiresUnix $.Now}}{{ctx.Locale.Tr "environments.tokens.expired"}}{{else}}{{ctx.Locale.Tr "environments.tokens.expires" (DateUtils.AbsoluteShort .ExpiresUnix)}}{{end}}{{end}}
+				</div>
+			</div>
+			<div class="item-trailing">
+				<button type="button" class="ui small basic red button link-action"
+					data-url="{{$.EnvironmentLink}}/tokens/delete?id={{.ID}}"
+					data-modal-confirm="{{ctx.Locale.Tr "environments.tokens.revoke_confirm" .Name}}"
+				>{{ctx.Locale.Tr "environments.tokens.revoke"}}</button>
+			</div>
+		</div>
+		{{end}}
+	</div>
+	<div class="divider"></div>
+	{{end}}
+	<form class="ui form" method="post" action="{{.EnvironmentLink}}/tokens">
+		<div class="two fields">
+			<div class="field">
+				<label for="environment-token-name">{{ctx.Locale.Tr "environments.tokens.name"}}</label>
+				<input id="environment-token-name" name="name" required maxlength="255" placeholder="web server">
+			</div>
+			<div class="field">
+				<label for="environment-token-days">{{ctx.Locale.Tr "environments.tokens.days"}}</label>
+				<input id="environment-token-days" name="expires_in_days" type="number" min="0" value="90">
+			</div>
+		</div>
+		<button type="submit" class="ui button">{{ctx.Locale.Tr "environments.tokens.create"}}</button>
+	</form>
+</div>
+
+<h4 class="ui top attached header">{{ctx.Locale.Tr "environments.history"}}</h4>
+<div class="ui attached segment">
+	{{if .Revisions}}
+	<div class="flex-divided-list items-with-main">
+		{{range .Revisions}}
+		<div class="item tw-items-center">
+			<div class="item-main">
+				<div class="item-title">{{ctx.Locale.Tr "environments.revision" .Revision}}</div>
+				<div class="item-body">
+					{{if .Author}}{{.Author.GetDisplayName}}{{else}}{{ctx.Locale.Tr "environments.someone"}}{{end}} · {{DateUtils.TimeSince .CreatedUnix}}
+					{{if .Set}} · {{ctx.Locale.Tr "environments.history.set" (StringUtils.Join .Set ", ")}}{{end}}
+					{{if .Removed}} · {{ctx.Locale.Tr "environments.history.removed" (StringUtils.Join .Removed ", ")}}{{end}}
+				</div>
+			</div>
+			{{if lt .Revision $env.Revision}}
+			<div class="item-trailing">
+				<button type="button" class="ui small basic button link-action"
+					data-url="{{$.EnvironmentLink}}/rollback?revision={{.Revision}}"
+					data-modal-confirm="{{ctx.Locale.Tr "environments.history.restore_confirm" .Revision}}"
+				>{{ctx.Locale.Tr "environments.history.restore"}}</button>
+			</div>
+			{{end}}
+		</div>
+		{{end}}
+	</div>
+	{{else}}
+	<p>{{ctx.Locale.Tr "environments.history.none"}}</p>
+	{{end}}
+</div>
+
+<h4 class="ui top attached header">{{ctx.Locale.Tr "environments.access"}}</h4>
+<div class="ui attached segment">
+	{{if .Accesses}}
+	<div class="flex-divided-list items-with-main">
+		{{range .Accesses}}
+		<div class="item">
+			<div class="item-main">
+				<div class="item-body">
+					{{if eq .Kind "ci"}}{{ctx.Locale.Tr "environments.access.ci" .TaskID}}{{else if eq .Kind "token"}}{{ctx.Locale.Tr "environments.access.token"}}{{else}}{{ctx.Locale.Tr "environments.access.pull"}}{{end}}
+					{{if .Doer}} · {{.Doer.GetDisplayName}}{{end}}
+					· {{ctx.Locale.Tr "environments.revision" .Revision}} · {{DateUtils.TimeSince .CreatedUnix}}
+				</div>
+			</div>
+		</div>
+		{{end}}
+	</div>
+	{{else}}
+	<p>{{ctx.Locale.Tr "environments.access.none"}}</p>
+	{{end}}
+</div>
+
+<h4 class="ui top attached error header">{{ctx.Locale.Tr "environments.delete"}}</h4>
+<div class="ui attached error segment">
+	<p>{{ctx.Locale.Tr "environments.delete_help"}}</p>
+	<button type="button" class="ui red button link-action"
+		data-url="{{.EnvironmentLink}}/delete"
+		data-modal-confirm="{{ctx.Locale.Tr "environments.delete_confirm" $env.Name}}"
+	>{{ctx.Locale.Tr "environments.delete"}}</button>
+</div>
+
+<dialog class="modal-dialog" id="environment-value-modal">
+	<div class="header">{{ctx.Locale.Tr "environments.values.set"}}</div>
+	<form class="ui form" method="post" action="{{.EnvironmentLink}}/values">
+		<div class="content">
+			<div class="field">
+				<label for="environment-value-name">{{ctx.Locale.Tr "name"}}</label>
+				<input autofocus required id="environment-value-name" name="name"
+					pattern="^(?!GITEA_|GITHUB_)[a-zA-Z_][a-zA-Z0-9_]*$"
+					data-tooltip-content="{{ctx.Locale.Tr "secrets.creation.name_pattern"}}"
+					placeholder="DATABASE_URL">
+			</div>
+			<div class="field">
+				<label for="environment-value-value">{{ctx.Locale.Tr "value"}}</label>
+				<textarea required id="environment-value-value" name="value" maxlength="{{.ValueMaxLength}}"></textarea>
+				<div class="help">{{ctx.Locale.Tr "environments.values.write_only"}}</div>
+			</div>
+		</div>
+		{{template "base/modal_actions_confirm" (dict "ModalButtonTypes" "confirm")}}
+	</form>
+</dialog>

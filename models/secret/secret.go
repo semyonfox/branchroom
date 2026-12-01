@@ -185,7 +185,30 @@ func GetSecretsOfTask(ctx context.Context, task *actions_model.ActionTask) (map[
 		baseSecrets[secret.Name] = v
 	}
 
-	return getScopedSecretsForJob(ctx, task.Job, baseSecrets)
+	scoped, err := getScopedSecretsForJob(ctx, task.Job, baseSecrets)
+	if err != nil {
+		return nil, err
+	}
+	return addEnvironmentValues(ctx, task, scoped)
+}
+
+// addEnvironmentValues gives a job the values of the environment it deploys to, over same-named secrets.
+// like on GitHub they reach the job that names the environment whatever its callers pass down
+func addEnvironmentValues(ctx context.Context, task *actions_model.ActionTask, secrets map[string]string) (map[string]string, error) {
+	env, found, err := actions_model.JobEnvironment(ctx, task.Job)
+	if err != nil || !found {
+		return secrets, err
+	}
+	values, err := actions_model.EnvironmentValues(ctx, env, 0)
+	if err != nil {
+		return nil, err
+	}
+	for name, value := range values {
+		secrets[strings.ToUpper(name)] = value // secrets are matched upper case
+	}
+	return secrets, actions_model.RecordEnvironmentAccess(ctx, &actions_model.ActionEnvironmentAccess{
+		EnvironmentID: env.ID, Revision: env.Revision, Kind: actions_model.EnvironmentAccessCI, DoerID: task.Job.Run.TriggerUserID, TaskID: task.ID,
+	})
 }
 
 // getScopedSecretsForJob walks up the caller chain (ParentJobID) and applies

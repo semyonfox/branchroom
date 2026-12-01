@@ -13,6 +13,7 @@ import (
 	"gitea.dev/models/db"
 	"gitea.dev/modules/actions/jobparser"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 
 	"go.yaml.in/yaml/v4"
@@ -255,6 +256,20 @@ func insertRunJob(ctx context.Context, run *actions_model.ActionRun, runAttempt 
 		return nil, nil, false, fmt.Errorf("evaluate job if: %w", err)
 	}
 	invalidKey := "if"
+	if runJob.Status.IsWaiting() {
+		runJob.Run = run
+		_, hold, deny, err := actions_model.CheckJobEnvironment(ctx, runJob)
+		if err != nil {
+			return nil, nil, false, fmt.Errorf("check job environment: %w", err)
+		}
+		switch {
+		case deny != nil:
+			invalidKey, invalidErr = "environment", deny
+			runJob.Status, runJob.Stopped = actions_model.StatusFailure, timeutil.TimeStampNow()
+		case hold:
+			runJob.Status = actions_model.StatusBlocked
+		}
+	}
 
 	if job.RawConcurrency != nil {
 		rawConcurrency, err := yaml.Marshal(job.RawConcurrency)

@@ -1,0 +1,37 @@
+<h4 class="ui top attached header">
+	{{ctx.Locale.Tr "environments.title"}}
+</h4>
+<div class="ui attached segment">
+	<p class="tw-text-text-light">{{ctx.Locale.Tr "environments.description"}}</p>
+	{{if .Environments}}
+	<div class="flex-divided-list items-with-main">
+		{{range .Environments}}
+		<div class="item tw-items-center">
+			<div class="item-leading">{{svg "octicon-server" 24}}</div>
+			<div class="item-main">
+				<div class="item-title">
+					<a href="{{$.RepoLink}}/settings/actions/environments/{{.Name}}">{{.Name}}</a>
+					{{if .RequireApproval}}<span class="ui small label">{{ctx.Locale.Tr "environments.approval_required"}}</span>{{end}}
+				</div>
+				<div class="item-body">
+					{{ctx.Locale.TrN (index $.ValueCounts .ID) "environments.value_count_1" "environments.value_count_n" (index $.ValueCounts .ID)}}
+					{{if .Branches}} · {{ctx.Locale.Tr "environments.branches_limited"}}{{end}}
+				</div>
+			</div>
+		</div>
+		{{end}}
+	</div>
+	{{else}}
+	<p>{{ctx.Locale.Tr "environments.none"}}</p>
+	{{end}}
+	<div class="divider"></div>
+	<form class="ui form" method="post" action="{{.RepoLink}}/settings/actions/environments/new">
+		<div class="field">
+			<label for="environment-name">{{ctx.Locale.Tr "environments.new"}}</label>
+			<div class="flex-text-block">
+				<input id="environment-name" name="name" required maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9._\-]*" placeholder="production">
+				<button type="submit" class="ui primary button">{{ctx.Locale.Tr "environments.add"}}</button>
+			</div>
+		</div>
+	</form>
+</div>

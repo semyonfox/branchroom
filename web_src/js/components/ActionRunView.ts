@@ -126,6 +126,7 @@ export function createEmptyActionsRun(): ActionsRun {
     status: '' as ActionsStatus, // do not show the status before initialized, otherwise it would show an incorrect "error" icon
     canCancel: false,
     canApprove: false,
+    pendingDeployments: [],
     canRerun: false,
     canRerunFailed: false,
     canDeleteArtifact: false,

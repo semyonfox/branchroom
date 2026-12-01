@@ -1336,6 +1336,27 @@ func Routes() (rest, mcp *web.Router) {
 					m.Post("/{workflow_id}/dispatches", reqRepoWriter(unit.TypeActions), bind(api.CreateActionWorkflowDispatch{}), repo.ActionsDispatchWorkflow)
 				}, context.ReferencesGitRepo(), reqToken(), reqRepoReader(unit.TypeActions))
 
+				m.Group("/environments", func() {
+					m.Get("", repo.ListEnvironments)
+					m.Group("/{environment}", func() {
+						m.Combo("").Get(repo.GetEnvironment).
+							Put(reqAdmin(), bind(api.CreateOrUpdateEnvironmentOption{}), repo.CreateOrUpdateEnvironment).
+							Delete(reqAdmin(), repo.DeleteEnvironment)
+						m.Combo("/values").Get(repo.PullEnvironmentValues).
+							Patch(reqAdmin(), bind(api.ChangeEnvironmentValuesOption{}), repo.ChangeEnvironmentValues)
+						m.Get("/revisions", reqRepoWriter(unit.TypeActions), repo.ListEnvironmentRevisions)
+						m.Post("/rollback", reqAdmin(), bind(api.RollbackEnvironmentOption{}), repo.RollbackEnvironment)
+						m.Get("/access", reqAdmin(), repo.ListEnvironmentAccess)
+						m.Combo("/tokens").Get(reqAdmin(), repo.ListEnvironmentTokens).
+							Post(reqAdmin(), bind(api.CreateEnvironmentTokenOption{}), repo.CreateEnvironmentToken)
+						m.Delete("/tokens/{id}", reqAdmin(), repo.DeleteEnvironmentToken)
+					})
+				}, reqToken(), reqRepoReader(unit.TypeActions))
+				m.Group("/actions/runs/{run}/pending_deployments", func() {
+					m.Get("", repo.ListPendingDeployments)
+					m.Post("", reqRepoWriter(unit.TypeActions), bind(api.ReviewPendingDeploymentsOption{}), repo.ReviewPendingDeployments)
+				}, reqToken(), reqRepoReader(unit.TypeActions))
+
 				m.Group("/actions/jobs", func() {
 					m.Get("/{job_id}", repo.GetWorkflowJob)
 					m.Get("/{job_id}/logs", repo.DownloadActionsRunJobLogs)

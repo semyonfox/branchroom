@@ -18,6 +18,9 @@ defineOptions({
 
 type RepoActionViewLocale = ActionRunSummaryViewLocale & ActionRunJobViewLocale & {
   approve: string,
+  deploymentWaiting: string,
+  deploymentApprove: string,
+  deploymentReject: string,
   cancel: string,
   rerun: string,
   rerun_all: string,
@@ -143,6 +146,11 @@ function approveRun() {
   POST(`${run.value.link}/approve`);
 }
 
+async function decideDeployment(environment: string, decision: 'approve' | 'reject') {
+  await POST(`${run.value.link}/deployments/${encodeURIComponent(environment)}/${decision}`);
+  await store.forceReloadCurrentRun();
+}
+
 async function deleteArtifact(name: string) {
   const artifactLink = buildArtifactLink(name);
   if (!await confirmModal({content: trString(locale.confirmDeleteArtifact, name), confirmButtonColor: 'red'})) return;
@@ -231,6 +239,14 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </div>
+    </div>
+    <div v-for="deployment in run.pendingDeployments" :key="deployment.environment" class="action-view-deployment">
+      <SvgIcon name="octicon-lock" class="tw-shrink-0"/>
+      <span class="tw-flex-1">{{ trString(locale.deploymentWaiting, deployment.environment) }}</span>
+      <template v-if="deployment.canDecide">
+        <button class="ui small compact primary button" @click="decideDeployment(deployment.environment, 'approve')">{{ locale.deploymentApprove }}</button>
+        <button class="ui small compact basic red button" @click="decideDeployment(deployment.environment, 'reject')">{{ locale.deploymentReject }}</button>
+      </template>
     </div>
     <div class="action-view-body">
       <div class="action-view-left">

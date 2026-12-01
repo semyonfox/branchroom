@@ -632,6 +632,17 @@ func (r *jobStatusResolver) resolve(ctx context.Context) (map[int64]actions_mode
 			ret[id] = actions_model.StatusFailure
 			continue
 		}
+		if _, hold, deny, err := actions_model.CheckJobEnvironment(ctx, actionRunJob); err != nil {
+			return nil, fmt.Errorf("check environment of job %d: %w", id, err)
+		} else if deny != nil {
+			if err := upsertJobErrorSummary(ctx, actionRunJob, "environment", deny); err != nil {
+				return nil, err
+			}
+			ret[id] = actions_model.StatusFailure
+			continue
+		} else if hold {
+			continue // a person has to approve the deployment first
+		}
 
 		// update concurrency and check whether the job can run now
 		if err := updateConcurrencyEvaluationForJobWithNeeds(ctx, actionRunJob, r.vars); errors.Is(err, util.ErrInvalidArgument) {

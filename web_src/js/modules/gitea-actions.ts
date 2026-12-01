@@ -12,6 +12,7 @@ export type ActionsRun = {
   status: ActionsStatus,
   canCancel: boolean,
   canApprove: boolean,
+  pendingDeployments: Array<{environment: string, canDecide: boolean}>,
   canRerun: boolean,
   canRerunFailed: boolean,
   canDeleteArtifact: boolean,

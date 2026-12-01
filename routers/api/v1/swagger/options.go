@@ -229,6 +229,21 @@ type swaggerParameterBodies struct {
 	CreateOrUpdateSecretOption api.CreateOrUpdateSecretOption
 
 	// in:body
+	CreateOrUpdateEnvironmentOption api.CreateOrUpdateEnvironmentOption
+
+	// in:body
+	ChangeEnvironmentValuesOption api.ChangeEnvironmentValuesOption
+
+	// in:body
+	RollbackEnvironmentOption api.RollbackEnvironmentOption
+
+	// in:body
+	CreateEnvironmentTokenOption api.CreateEnvironmentTokenOption
+
+	// in:body
+	ReviewPendingDeploymentsOption api.ReviewPendingDeploymentsOption
+
+	// in:body
 	UserBadgeOption api.UserBadgeOption
 
 	// in:body

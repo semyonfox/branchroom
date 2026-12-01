@@ -187,6 +187,7 @@ func NormalRoutes() *web.Router {
 	apiRoutes, mcpRoutes := apiv1.Routes()
 	r.Mount("/api/v1", apiRoutes)
 	r.Mount("/api/mcp", mcpRoutes)
+	r.Mount("/api/env", apiv1.EnvironmentTokenRoutes())
 	r.Mount("/api/internal", private.Routes())
 
 	r.Post("/-/fetch-redirect", common.FetchRedirectDelegate)

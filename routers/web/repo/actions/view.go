@@ -34,6 +34,7 @@ import (
 	"gitea.dev/modules/web"
 	"gitea.dev/modules/web/middleware"
 	"gitea.dev/routers/common"
+	actions_service "gitea.dev/services/actions"
 	context_module "gitea.dev/services/context"
 )
 
@@ -136,26 +137,28 @@ type ViewResponse struct {
 			// ViewLink is the attempt-aware URL for navigation, e.g. "/owner/repo/actions/runs/123" for the latest attempt
 			// or "/owner/repo/actions/runs/123/attempts/2" for a historical attempt.
 			// Use this when the target should reflect the currently-viewed attempt.
-			ViewLink            string            `json:"viewLink"`
-			Index               int64             `json:"index"` // the per-repository run number, displayed as "#N"
-			Title               string            `json:"title"`
-			TitleHTML           template.HTML     `json:"titleHTML"`
-			Status              string            `json:"status"`
-			CanCancel           bool              `json:"canCancel"`
-			CanApprove          bool              `json:"canApprove"` // the run needs an approval and the doer has permission to approve
-			CanRerun            bool              `json:"canRerun"`
-			CanRerunFailed      bool              `json:"canRerunFailed"`
-			CanDeleteArtifact   bool              `json:"canDeleteArtifact"`
-			Done                bool              `json:"done"`
-			WorkflowID          string            `json:"workflowID"`
-			WorkflowLink        string            `json:"workflowLink"`
-			CanViewWorkflowFile bool              `json:"canViewWorkflowFile"`
-			IsSchedule          bool              `json:"isSchedule"`
-			RunAttempt          int64             `json:"runAttempt"`
-			Attempts            []*ViewRunAttempt `json:"attempts"`
-			Jobs                []*ViewJob        `json:"jobs"`
-			Commit              ViewCommit        `json:"commit"`
-			PullRequest         *ViewPullRequest  `json:"pullRequest,omitempty"`
+			ViewLink   string        `json:"viewLink"`
+			Index      int64         `json:"index"` // the per-repository run number, displayed as "#N"
+			Title      string        `json:"title"`
+			TitleHTML  template.HTML `json:"titleHTML"`
+			Status     string        `json:"status"`
+			CanCancel  bool          `json:"canCancel"`
+			CanApprove bool          `json:"canApprove"` // the run needs an approval and the doer has permission to approve
+			// environments whose jobs wait for a person to approve the deployment
+			PendingDeployments  []*ViewPendingDeployment `json:"pendingDeployments"`
+			CanRerun            bool                     `json:"canRerun"`
+			CanRerunFailed      bool                     `json:"canRerunFailed"`
+			CanDeleteArtifact   bool                     `json:"canDeleteArtifact"`
+			Done                bool                     `json:"done"`
+			WorkflowID          string                   `json:"workflowID"`
+			WorkflowLink        string                   `json:"workflowLink"`
+			CanViewWorkflowFile bool                     `json:"canViewWorkflowFile"`
+			IsSchedule          bool                     `json:"isSchedule"`
+			RunAttempt          int64                    `json:"runAttempt"`
+			Attempts            []*ViewRunAttempt        `json:"attempts"`
+			Jobs                []*ViewJob               `json:"jobs"`
+			Commit              ViewCommit               `json:"commit"`
+			PullRequest         *ViewPullRequest         `json:"pullRequest,omitempty"`
 			// Summary view: run duration and trigger time/event
 			Duration     string `json:"duration"`
 			TriggeredAt  int64  `json:"triggeredAt"`  // unix seconds for relative time
@@ -429,6 +432,22 @@ func fillViewRunResponseSummary(ctx *context_module.Context, resp *ViewResponse,
 	// Hide the Cancel button once a cancel is already in cancelling progress
 	resp.State.Run.CanCancel = isLatestAttempt && !resp.State.Run.Done && !effectiveStatus.IsCancelling() && ctx.Repo.Permission.CanWrite(unit.TypeActions)
 	resp.State.Run.CanApprove = isLatestAttempt && run.IsAwaitingApproval() && ctx.Repo.Permission.CanWrite(unit.TypeActions)
+	resp.State.Run.PendingDeployments = []*ViewPendingDeployment{}
+	if isLatestAttempt && !resp.State.Run.Done {
+		pending, err := actions_model.FindPendingDeployments(ctx, run)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		canDecide, err := actions_service.CanDecideDeployment(ctx, ctx.Repo.Repository, ctx.Doer)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		for _, p := range pending {
+			resp.State.Run.PendingDeployments = append(resp.State.Run.PendingDeployments, &ViewPendingDeployment{Environment: p.Environment.Name, CanDecide: canDecide})
+		}
+	}
 	resp.State.Run.CanRerun = isLatestAttempt && resp.State.Run.Done && len(jobs) > 0 && ctx.Repo.Permission.CanWrite(unit.TypeActions)
 	resp.State.Run.CanDeleteArtifact = resp.State.Run.Done && ctx.Repo.Permission.CanWrite(unit.TypeActions)
 	if resp.State.Run.CanRerun {
