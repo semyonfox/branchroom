@@ -74,6 +74,16 @@
 							<button type="button" class="ui small basic button tw-mt-3 tw-hidden" aria-expanded="false" data-show-more="{{ctx.Locale.Tr "repo.release.show_more"}}" data-show-less="{{ctx.Locale.Tr "repo.release.show_less"}}">{{ctx.Locale.Tr "repo.release.show_more"}}</button>
 						</div>
 						<div class="divider"></div>
+						{{if $info.Contributors}}
+							<div class="release-contributors tw-mb-4">
+								<div class="tw-font-semibold tw-mb-2">{{ctx.Locale.Tr "repo.activity.navbar.contributors"}}</div>
+								<div class="flex-text-block tw-flex-wrap">
+									{{range $user := $info.Contributors}}
+										{{template "shared/user/avatarlink" dict "user" $user "size" 32 "tooltip" true}}
+									{{end}}
+								</div>
+							</div>
+						{{end}}
 						{{$showSource := and (not $.DisableDownloadSourceArchives) (not $release.IsDraft) ($.Permission.CanRead ctx.Consts.RepoUnitTypeCode)}}
 						{{if or $release.Attachments $showSource}}
 							<div class="download">
@@ -89,6 +99,7 @@
 													<span>{{$att.Size | FormatByteSizeDecimal}}</span>
 													<span>{{ctx.Locale.TrN $att.DownloadCount "repo.release.download_count_one" "repo.release.download_count_other" (ctx.Locale.PrettyNumber $att.DownloadCount)}}</span>
 													<a class="ui mini basic icon button" download href="{{$att.DownloadURL ctx}}" aria-label="{{ctx.Locale.Tr "repo.release.download_asset" $att.Name}}">{{svg "octicon-download"}}</a>
+													{{if $att.HashSHA256}}<button type="button" class="ui mini basic icon button" data-clipboard-text="sha256:{{$att.HashSHA256}}" aria-label="{{ctx.Locale.Tr "copy_hash"}}: {{$att.Name}}" data-tooltip-content="{{ctx.Locale.Tr "copy_hash"}}">{{svg "octicon-shield-check"}}</button>{{end}}
 													{{$copyURL := printf "%s/releases/download/%s/%s" $.Repository.HTMLURL ($release.TagName | PathEscape) ($att.Name | PathEscape)}}
 													{{if $info.IsLatest}}{{$copyURL = printf "%s/releases/latest/download/%s" $.Repository.HTMLURL ($att.Name | PathEscape)}}{{end}}
 													<button type="button" class="ui mini basic icon button" data-clipboard-text="{{$copyURL}}" aria-label="{{ctx.Locale.Tr "copy_link"}}: {{$att.Name}}" data-tooltip-content="{{ctx.Locale.Tr "copy_link"}}">{{svg "octicon-copy"}}</button>

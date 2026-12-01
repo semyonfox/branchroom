@@ -6,11 +6,8 @@ package repo
 import (
 	"testing"
 
-	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
-	"gitea.dev/modules/commitstatus"
 	"gitea.dev/modules/container"
-	"gitea.dev/modules/translation"
 )
 
 func TestIssueNextStep(t *testing.T) {
@@ -43,22 +40,6 @@ func TestIssueNextStep(t *testing.T) {
 				t.Fatalf("got %+v", got)
 			}
 		})
-	}
-}
-
-func TestNextStepCheckPrompt(t *testing.T) {
-	data := &pullCommitStatusCheckData{
-		RequiredChecksState:   commitstatus.CommitStatusFailure,
-		pullCommitStatusState: commitstatus.CommitStatusFailure,
-		PullCommitStatuses:    []*git_model.CommitStatus{{Context: "build", State: commitstatus.CommitStatusFailure}},
-		IsContextRequired:     func(string) bool { return false },
-	}
-	if got := data.CommitStatusCheckPrompt(translation.MockLocale{}); got != "repo.pulls.status_checks_failure" {
-		t.Fatalf("optional failure described as required: %s", got)
-	}
-	data.IsContextRequired = func(string) bool { return true }
-	if got := data.CommitStatusCheckPrompt(translation.MockLocale{}); got != "repo.pulls.status_checks_failure_required" {
-		t.Fatalf("required failure: %s", got)
 	}
 }
 

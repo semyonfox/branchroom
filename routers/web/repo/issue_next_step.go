@@ -195,11 +195,11 @@ func prepareIssueConversation(ctx *context.Context, issue *issues_model.Issue, m
 		unresolved = conversationUnresolvedCount(comments, reviews)
 
 		if box := pr.MergeBoxData; box != nil {
-			in.Blocked = len(box.infoCommitBlockers.items) > 0 || box.hasOverridableBlockers || (box.requireSigned && !box.willSign) || pr.IsPullRequestBroken
+			in.Blocked = len(box.mergeBlockers) > 0 || box.hasOpenDependencies || pr.IsPullRequestBroken
 			in.CanMerge = box.hasPermToMerge && box.canMergeNow
 			if box.StatusCheckData != nil {
 				summary.Checks = box.StatusCheckData.PullCommitStatuses
-				summary.Pending = len(box.StatusCheckData.MissingRequiredChecks)
+				summary.Pending = box.StatusCheckData.count(statusCheckExpected)
 				for _, status := range summary.Checks {
 					switch {
 					case status.State.IsFailure() || status.State.IsError():

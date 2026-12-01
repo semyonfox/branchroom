@@ -239,7 +239,7 @@ func prepareQueueDecision(ctx *context.Context, issue *issues_model.Issue, bar *
 		if err := pr.LoadHeadRepo(ctx); err != nil {
 			return
 		}
-		styles, err := pull_service.CheckUserAllowedToUpdate(ctx, pr, ctx.Doer)
+		styles, err := pull_service.CheckUserAllowedToUpdate(ctx, pr, ctx.Doer, ctx.Repo.Permission)
 		if err != nil || !(styles.MergeAllowed || styles.RebaseAllowed) {
 			return
 		}

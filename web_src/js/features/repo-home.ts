@@ -1,5 +1,5 @@
 import {stripTags} from '../utils.ts';
-import {hideElem, queryElemChildren, showElem} from '../utils/dom.ts';
+import {queryElemChildren, toggleElem} from '../utils/dom.ts';
 import {POST} from '../modules/fetch.ts';
 import {showErrorToast, type Toast} from '../modules/toast.ts';
 import {fomanticQuery} from '../modules/fomantic/base.ts';
@@ -20,16 +20,20 @@ export function initRepoTopicBar() {
   const topicDropdown = editDiv.querySelector('.ui.dropdown')!;
   let lastErrorToast: Toast | null = null;
 
+  const setEditing = (editing: boolean) => {
+    toggleElem(editDiv, editing);
+    toggleElem(mgrBtn, !editing);
+    toggleElem(viewDiv, !editing && viewDiv.children.length > 0);
+  };
+
   mgrBtn.addEventListener('click', () => {
-    hideElem([viewDiv, mgrBtn]);
-    showElem(editDiv);
+    setEditing(true);
     topicDropdown.querySelector<HTMLInputElement>('input.search')!.focus();
   });
 
   document.querySelector('#cancel_topic_edit')!.addEventListener('click', () => {
     lastErrorToast?.hideToast();
-    hideElem(editDiv);
-    showElem([viewDiv, mgrBtn]);
+    setEditing(false);
     mgrBtn.focus();
   });
 
@@ -59,8 +63,7 @@ export function initRepoTopicBar() {
             viewDiv.append(link);
           }
         }
-        hideElem(editDiv);
-        showElem([viewDiv, mgrBtn]);
+        setEditing(false);
       }
     } else if (response.status === 422) {
       // how to test: input topic like " invalid topic " (with spaces), and select it from the list, then "Save"
@@ -68,7 +71,7 @@ export function initRepoTopicBar() {
       lastErrorToast = showErrorToast(responseData.message, {duration: 5000});
       if (responseData.invalidTopics && responseData.invalidTopics.length > 0) {
         const {invalidTopics} = responseData;
-        const topicLabels = queryElemChildren(topicDropdown, 'a.ui.label');
+        const topicLabels = queryElemChildren(topicDropdown, '.ui.label');
         for (const [index, value] of topics.split(',').entries()) {
           if (invalidTopics.includes(value)) {
             topicLabels[index].classList.remove('green');
@@ -99,7 +102,7 @@ export function initRepoTopicBar() {
         };
         const query = stripTags(this.urlData.query.trim());
         let found_query = false;
-        const current_topics = Array.from(queryElemChildren(topicDropdown, 'a.ui.label.visible'), (el) => el.getAttribute('data-value'));
+        const current_topics = Array.from(queryElemChildren(topicDropdown, '.ui.label.visible'), (el) => el.getAttribute('data-value'));
 
         if (res.topics) {
           let found = false;
