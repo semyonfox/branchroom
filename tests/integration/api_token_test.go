@@ -395,7 +395,8 @@ func TestAPITokenRestrictions(t *testing.T) {
 		t.Run("clone outside allowlist", doGitCloneFail(&cloneURL))
 		stored := unittest.AssertExistsAndLoadBean(t, &auth_model.AccessToken{ID: token.ID})
 		stored.ExpiresUnix = timeutil.TimeStampNow() - 1
-		require.NoError(t, auth_model.UpdateAccessToken(t.Context(), stored))
+		_, err := db.GetEngine(t.Context()).ID(stored.ID).Cols("expires_unix").Update(stored)
+		require.NoError(t, err)
 		MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo1").AddTokenAuth(token.Token), http.StatusUnauthorized)
 		cloneURL.Path = baseURL.Path + "user2/repo2.git"
 		MakeRequest(t, NewRequest(t, "GET", "/user2/repo2.git/info/refs?service=git-upload-pack").AddBasicAuth("user2", token.Token), http.StatusUnauthorized)
@@ -580,7 +581,8 @@ func TestAPITokenRepositoryBoundaries(t *testing.T) {
 			assert.Equal(t, []int64{1}, user_model.GetDoerRepositoryIDs(reloaded))
 			assert.False(t, user_model.DoerTokenAllowsRepositoryID(reloaded, 2))
 			stored.ExpiresUnix = timeutil.TimeStampNow() - 1
-			require.NoError(t, auth_model.UpdateAccessToken(t.Context(), stored))
+			_, err = db.GetEngine(t.Context()).ID(stored.ID).Cols("expires_unix").Update(stored)
+			require.NoError(t, err)
 			_, err = user_model.GetDoerPermissionUser(t.Context(), scheduled.DoerID, scheduled.UserExtDoerData)
 			require.Error(t, err)
 		})
@@ -597,8 +599,10 @@ func TestBranchroomTokenFormats(t *testing.T) {
 	assert.Len(t, legacyToken, 40)
 	stored, err := auth_model.GetAccessTokenByID(t.Context(), token.ID, user.ID)
 	require.NoError(t, err)
+	stored.TokenSalt = "legacysalt"
 	stored.TokenHash = auth_model.HashToken(legacyToken, stored.TokenSalt)
-	require.NoError(t, auth_model.UpdateAccessToken(t.Context(), stored))
+	_, err = db.GetEngine(t.Context()).ID(stored.ID).Cols("token_hash", "token_salt").Update(stored)
+	require.NoError(t, err)
 	MakeRequest(t, NewRequest(t, "GET", "/api/v1/user").AddTokenAuth(legacyToken), http.StatusOK)
 }
 

@@ -1,6 +1,6 @@
 {{$pull := .Issue.PullRequest}}
 {{$args := $pull.GetInstructionsCliArgs}}
-{{$remote := .SystemConfig.Repository.GitGuideRemoteName.Value ctx}}
+{{$remote := ctx.RootData.SystemConfig.Repository.GitGuideRemoteName.Value ctx}}
 {{$headRemote := $remote}}
 {{if and $pull.HeadRepo (ne $pull.HeadRepo.ID $pull.BaseRepo.ID)}}{{$headRemote = $pull.HeadRepo.HTMLURL ctx}}{{end}}
 <div class="item forge-conflict-help" id="pull-conflict-help">

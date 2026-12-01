@@ -83,7 +83,7 @@ func receiveRepositoryUsesObjectFormat(ctx context.Context, restricted git.Repos
 	stdout, _, err := gitcmd.NewCommand("hash-object", "--stdin").
 		WithEnv(environ).
 		WithRepo(restricted).
-		WithStdinBytes(nil).
+		WithStdinBytes("").
 		WithTimeout(receiveGitVerificationTimeout).
 		RunStdString(ctx)
 	if err != nil {

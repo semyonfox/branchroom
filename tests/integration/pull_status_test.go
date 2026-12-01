@@ -24,7 +24,6 @@ import (
 	"gitea.dev/services/pull"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 func TestPullCreate_CommitStatus(t *testing.T) {
@@ -136,12 +135,9 @@ func TestPullCreate_EmptyChangesWithDifferentCommits(t *testing.T) {
 		text := strings.TrimSpace(doc.doc.Find(".merge-section").Text())
 		assert.Contains(t, text, "The changes on this branch are already on the target branch. This will be an empty commit.")
 		assert.Contains(t, text, "This pull request can be merged automatically.")
-		// the merge form is rendered on the server: a dialog per allowed style, unforced and not waiting on checks
-		mergeDialog := doc.doc.Find("#forge-merge-merge")
-		require.Equal(t, 1, mergeDialog.Length())
-		assert.Equal(t, "false", mergeDialog.Find("input[name=force_merge]").AttrOr("value", ""))
-		_, waitsForChecks := mergeDialog.Find("input[name=merge_when_checks_succeed]").Attr("checked")
-		assert.False(t, waitsForChecks)
+		mergeForm := parsePullMergeFormProps(t, doc)
+		assert.True(t, mergeForm.CanMergeNow)
+		assert.Equal(t, "merge", mergeForm.MergeStyles[0].Name)
 	})
 }
 

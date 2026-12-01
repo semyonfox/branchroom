@@ -31,13 +31,14 @@ import (
 	"gitea.dev/modules/globallock"
 	"gitea.dev/modules/graceful"
 	"gitea.dev/modules/log"
-	repo_module "gitea.dev/modules/repository"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
 	branchroom_service "gitea.dev/services/branchroom"
 	git_service "gitea.dev/services/git"
 	issue_service "gitea.dev/services/issue"
 	notify_service "gitea.dev/services/notify"
+
+	"xorm.io/builder"
 )
 
 func getPullWorkingLockKey(prID int64) string {
@@ -237,6 +238,8 @@ func (err ErrPullRequestHasMerged) Error() string {
 		err.ID, err.IssueID, err.HeadRepoID, err.BaseRepoID, err.HeadBranch, err.BaseBranch)
 }
 
+var ErrRetargetQueuedPull = util.ErrorWrapTranslatable(util.ErrUnprocessableContent, "repo.pulls.merge_queue.cannot_change_base")
+
 // ChangeTargetBranch changes the target branch of this pull request, as the given user.
 func ChangeTargetBranch(ctx context.Context, pr *issues_model.PullRequest, doer *user_model.User, targetBranch string) (err error) {
 	releaser, err := globallock.Lock(ctx, getPullWorkingLockKey(pr.ID))
@@ -268,6 +271,19 @@ func ChangeTargetBranch(ctx context.Context, pr *issues_model.PullRequest, doer 
 			BaseRepoID: pr.BaseRepoID,
 			HeadBranch: pr.HeadBranch,
 			BaseBranch: pr.BaseBranch,
+		}
+	}
+
+	if entry, err := pull_model.GetMergeQueueEntryByPullID(ctx, pr.ID); err != nil {
+		return err
+	} else if entry != nil {
+		if err := pr.LoadBaseRepo(ctx); err != nil {
+			return err
+		}
+		if _, err := git.GetBranchCommitID(ctx, pr.BaseRepo, pr.BaseBranch); err == nil {
+			return ErrRetargetQueuedPull
+		} else if !git.IsErrNotExist(err) {
+			return err
 		}
 	}
 
@@ -341,6 +357,9 @@ func ChangeTargetBranch(ctx context.Context, pr *issues_model.PullRequest, doer 
 		if updated == 0 {
 			return util.ErrorWrap(util.ErrInvalidArgument, "pull request status has changed")
 		}
+		if err := DisableAutoMergeIfNotWriter(ctx, doer, pr, "base_changed"); err != nil {
+			return err
+		}
 
 		if err := syncCommitDivergence(ctx, pr); err != nil {
 			return fmt.Errorf("syncCommitDivergence: %w", err)
@@ -386,6 +405,32 @@ func ChangeTargetBranch(ctx context.Context, pr *issues_model.PullRequest, doer 
 	return nil
 }
 
+// RemoveScheduledAutoMerge cancels a previously scheduled pull request
+func RemoveScheduledAutoMerge(ctx context.Context, doer *user_model.User, pull *issues_model.PullRequest, reason string) error {
+	return db.WithTx(ctx, func(ctx context.Context) error {
+		if n, err := pull_model.DeleteScheduledAutoMerge(ctx, pull.ID); err != nil {
+			return err
+		} else if n == 0 {
+			return nil
+		}
+		_, err := issues_model.CreatePullRequestComment(ctx, issues_model.CommentTypePRUnScheduledToAutoMerge, pull, doer, reason)
+		return err
+	})
+}
+
+func DisableAutoMergeIfNotWriter(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest, reason string) error {
+	if exist, err := db.Exist[pull_model.AutoMerge](ctx, builder.Eq{"pull_id": pr.ID}); err != nil || !exist {
+		return err
+	}
+	if err := pr.LoadBaseRepo(ctx); err != nil {
+		return err
+	}
+	if perm, err := access_model.GetDoerRepoPermission(ctx, pr.BaseRepo, doer); err != nil || perm.CanWrite(unit.TypeCode) {
+		return err
+	}
+	return RemoveScheduledAutoMerge(ctx, doer, pr, reason)
+}
+
 type TestPullRequestOptions struct {
 	RepoID      int64
 	Doer        *user_model.User
@@ -394,20 +439,6 @@ type TestPullRequestOptions struct {
 	IsForcePush bool
 	OldCommitID string
 	NewCommitID string
-}
-
-// cancelAutoMergeOnForcePush drops a scheduled auto-merge and leaves the same
-// timeline comment as a manual cancel. automerge imports this package, so the
-// model calls are used directly
-func cancelAutoMergeOnForcePush(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest) error {
-	return db.WithTx(ctx, func(ctx context.Context) error {
-		n, err := pull_model.DeleteScheduledAutoMerge(ctx, pr.ID)
-		if err != nil || n == 0 {
-			return err
-		}
-		_, err = issues_model.CreateAutoMergeComment(ctx, issues_model.CommentTypePRUnScheduledToAutoMerge, pr, doer)
-		return err
-	})
 }
 
 // AddTestPullRequestTask adds new test tasks by given head/base repository and head/base branch,
@@ -453,8 +484,8 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 			// a force-push replaces the commits a reviewer saw, so an armed auto-merge
 			// must not carry over to the new head
 			if opts.IsForcePush {
-				if err := cancelAutoMergeOnForcePush(ctx, opts.Doer, pr); err != nil {
-					log.Error("cancelAutoMergeOnForcePush: %v", err)
+				if err := RemoveScheduledAutoMerge(ctx, opts.Doer, pr, "force_pushed"); err != nil {
+					log.Error("RemoveScheduledAutoMerge: %v", err)
 				}
 			}
 
@@ -612,24 +643,21 @@ func pushCommitToBaseRepo(ctx context.Context, pr *issues_model.PullRequest, hea
 }
 
 // UpdatePullsRefs update all the PRs head file pointers like /refs/pull/1/head so that it will be dependent by other operations
-func UpdatePullsRefs(ctx context.Context, repo *repo_model.Repository, update *repo_module.PushUpdateOptions) {
-	branch := update.RefFullName.BranchName()
+func UpdatePullsRefs(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, branch string, pullRequestID int64) {
 	// GetUnmergedPullRequestsByHeadInfo() only return open and unmerged PR.
 	prs, err := issues_model.GetUnmergedPullRequestsByHeadInfo(ctx, repo.ID, branch)
 	if err != nil {
 		log.Error("Find pull requests [head_repo_id: %d, head_branch: %s]: %v", repo.ID, branch, err)
 	} else {
-		var pusher *user_model.User
 		for _, pr := range prs {
 			log.Trace("Updating PR[%d]: composing new test task", pr.ID)
 			if pr.Flow == issues_model.PullRequestFlowGithub {
-				if pusher == nil {
-					if _, pusher, err = user_model.GetPossibleUserByID(ctx, update.PusherID); err != nil {
-						log.Error("GetPossibleUserByID: %v", err)
-						return
+				if pr.ID != pullRequestID { // "update branch" adds no content of the pusher
+					if err := DisableAutoMergeIfNotWriter(ctx, doer, pr, "pushed_by_non_writer"); err != nil {
+						log.Error("DisableAutoMergeIfNotWriter: %v", err)
 					}
 				}
-				if err := PushToBaseRepo(ctx, pusher, pr); err != nil {
+				if err := PushToBaseRepo(ctx, doer, pr); err != nil {
 					log.Error("PushToBaseRepo: %v", err)
 				}
 			}

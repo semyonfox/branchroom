@@ -15,6 +15,7 @@ import (
 	"gitea.dev/modules/setting"
 	"gitea.dev/services/auth"
 	branchroom_service "gitea.dev/services/branchroom"
+	"gitea.dev/services/mergequeue"
 	"gitea.dev/services/migrations"
 	mirror_service "gitea.dev/services/mirror"
 	packages_cleanup_service "gitea.dev/services/packages/cleanup"
@@ -194,4 +195,9 @@ func initBasicTasks() {
 		registerCleanupBranchroomReceiveSessions()
 	}
 	registerSyncRepoLicenses()
+	RegisterTaskFatal("check_merge_queues", &BaseConfig{
+		Enabled: true, Schedule: "@every 1m",
+	}, func(ctx context.Context, _user *user_model.User, _cfg *BaseConfig) error {
+		return mergequeue.CheckAllQueues(ctx)
+	})
 }

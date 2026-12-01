@@ -22,9 +22,11 @@ const reviewSuggestionAttr = "review-suggestion"
 func Suggestions(rctx *markup.RenderContext, content string) []string {
 	source := giteautil.NormalizeEOL([]byte(content))
 	source, _ = ExtractMetadataBytes(source, &RenderConfig{})
+	sharedRender, release := acquireMarkdownRender(rctx)
+	defer release()
 	pc := newParserContext(rctx)
 	pc.Set(renderConfigKey, &RenderConfig{})
-	doc := SpecializedMarkdown(rctx).Parser().Parse(text.NewReader(source), parser.WithContext(pc))
+	doc := sharedRender.converter.Parser().Parse(text.NewReader(source), parser.WithContext(pc))
 	var suggestions []string
 	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if _, marked := n.AttributeString(reviewSuggestionAttr); entering && marked {

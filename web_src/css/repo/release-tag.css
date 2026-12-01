@@ -66,12 +66,6 @@
   border-radius: var(--border-radius);
 }
 
-#release-list .release-entry .attachment-list > .item {
-  display: flex;
-  padding: 8px;
-  flex-wrap: wrap;
-}
-
 #release-list .release-entry .attachment-list > .item > a {
   min-width: 0;
 }

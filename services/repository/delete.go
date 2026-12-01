@@ -19,6 +19,7 @@ import (
 	packages_model "gitea.dev/models/packages"
 	access_model "gitea.dev/models/perm/access"
 	project_model "gitea.dev/models/project"
+	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
 	secret_model "gitea.dev/models/secret"
 	system_model "gitea.dev/models/system"
@@ -181,6 +182,7 @@ func DeleteRepositoryDirectly(ctx context.Context, repoID int64, ignoreOrgTeams 
 		&git_model.ProtectedBranch{RepoID: repoID},
 		&git_model.BranchroomPathReviewer{RepoID: repoID},
 		&git_model.ProtectedTag{RepoID: repoID},
+		&pull_model.MergeQueueEntry{RepoID: repoID},
 		&repo_model.PushMirror{RepoID: repoID},
 		&repo_model.Release{RepoID: repoID},
 		&repo_model.RepoIndexerStatus{RepoID: repoID},

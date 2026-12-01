@@ -1,13 +1,17 @@
 {{$data := $.MergeBoxData}}
 {{$pull := $.PullRequest}}
-
-	<div class="tw-my-[5px]">
+<dialog class="modal-dialog" id="pull-merge-cmd-modal">
+	<div class="header">{{ctx.Locale.Tr "repo.pulls.cmd_instruction_modal_title"}}<button type="button" class="close-modal"></button></div>
+	<div class="content">
+		{{if $data.ShowMergeInstructions}}
+		<p>{{ctx.Locale.Tr "repo.pulls.cmd_instruction_modal_desc"}}</p>
+		{{end}}
 		<div>
 			<h3 class="tw-m-0">{{ctx.Locale.Tr "repo.pulls.cmd_instruction_checkout_title"}}</h3>
 			{{ctx.Locale.Tr "repo.pulls.cmd_instruction_checkout_desc"}}
 		</div>
 		{{$args := $pull.GetInstructionsCliArgs}}
-		<div class="ui secondary segment tw-font-mono">
+		<div class="ui secondary segment tw-font-mono tw-overflow-x-auto tw-whitespace-nowrap">
 			{{$gitRemoteName := ctx.RootData.SystemConfig.Repository.GitGuideRemoteName.Value ctx}}
 			{{if eq $pull.Flow 0}}
 			<div>git fetch -u {{if ne $pull.HeadRepo.ID $pull.BaseRepo.ID}}{{$pull.HeadRepo.HTMLURL ctx}}{{else}}{{$gitRemoteName}}{{end}} {{$args.HeadBranchArg}}:{{$args.LocalBranchArg}}</div>
@@ -16,7 +20,7 @@
 			{{end}}
 			<div>git checkout {{$args.LocalBranchArg}}</div>
 		</div>
-		{{if and $data.ShowMergeInstructions (not $pull.IsFilesConflicted)}}{{/* none of the merge recipes gets past a conflict, the conflict help above does */}}
+		{{if $data.ShowMergeInstructions}}
 		<div>
 			<h3 class="tw-m-0">{{ctx.Locale.Tr "repo.pulls.cmd_instruction_merge_title"}}</h3>
 			{{ctx.Locale.Tr "repo.pulls.cmd_instruction_merge_desc"}}
@@ -24,41 +28,12 @@
 				<div>{{ctx.Locale.Tr "repo.pulls.cmd_instruction_merge_warning"}}</div>
 			{{end}}
 		</div>
-		<div class="ui secondary segment tw-font-mono">
-			<div data-pull-merge-style="merge">
-<h4>{{ctx.Locale.Tr "repo.pulls.merge_pull_request"}}</h4>
-				<div>git checkout {{$args.BaseBranchArg}}</div>
-				<div>git merge --no-ff {{$args.LocalBranchArg}}</div>
-			</div>
-			<div data-pull-merge-style="rebase">
-<h4>{{ctx.Locale.Tr "repo.pulls.rebase_merge_pull_request"}}</h4>
-				<div>git checkout {{$args.BaseBranchArg}}</div>
-				<div>git merge --ff-only {{$args.LocalBranchArg}}</div>
-			</div>
-			<div data-pull-merge-style="rebase-merge">
-<h4>{{ctx.Locale.Tr "repo.pulls.rebase_merge_commit_pull_request"}}</h4>
-				<div>git checkout {{$args.LocalBranchArg}}</div>
-				<div>git rebase {{$args.BaseBranchArg}}</div>
-				<div>git checkout {{$args.BaseBranchArg}}</div>
-				<div>git merge --no-ff {{$args.LocalBranchArg}}</div>
-			</div>
-			<div data-pull-merge-style="squash">
-<h4>{{ctx.Locale.Tr "repo.pulls.squash_merge_pull_request"}}</h4>
-				<div>git checkout {{$args.BaseBranchArg}}</div>
-				<div>git merge --squash {{$args.LocalBranchArg}}</div>
-			</div>
-			<div data-pull-merge-style="fast-forward-only">
-<h4>{{ctx.Locale.Tr "repo.pulls.fast_forward_only_merge_pull_request"}}</h4>
-				<div>git checkout {{$args.BaseBranchArg}}</div>
-				<div>git merge --ff-only {{$args.LocalBranchArg}}</div>
-			</div>
-			{{if ctx.RootData.IsRepoAdmin}}<div data-pull-merge-style="manually-merged">
-<h4>{{ctx.Locale.Tr "repo.pulls.merge_manually"}}</h4>
-				<div>git checkout {{$args.BaseBranchArg}}</div>
-				<div>git merge {{$args.LocalBranchArg}}</div>
-			</div>
-			{{end}}
-<div>git push {{$gitRemoteName}} {{$args.BaseBranchArg}}</div>
+		<div class="ui secondary segment tw-font-mono tw-overflow-x-auto tw-whitespace-nowrap">
+			<div>git checkout {{$args.BaseBranchArg}}</div>
+			<div>git pull {{$gitRemoteName}} {{$args.BaseBranchArg}}</div>
+			<div>git merge --no-ff {{$args.LocalBranchArg}}</div>
+			<div>git push {{$gitRemoteName}} {{$args.BaseBranchArg}}</div>
 		</div>
 		{{end}}
 	</div>
+</dialog>
