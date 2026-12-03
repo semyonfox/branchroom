@@ -4,7 +4,6 @@
 package branchroom
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	"os"
@@ -28,9 +27,9 @@ import (
 	"gitea.dev/services/audit"
 )
 
-// FindRestrictedSource reports the scope whose restricted store already holds one of commitIDs.
-// Copying a commit object into the ordinary repository is what publishes restricted work, so the object
-// itself is checked rather than branch names. A rewritten or retyped change has new IDs and is not caught.
+// FindRestrictedSource reports the scope whose restricted store holds one of commitIDs where no public ref reaches it.
+// Refs outside refs/heads/branchroom/ are the public mirror taken when the workspace was made, so a public commit the
+// base has since dropped is still reached by them. A rewritten or retyped change has new IDs and is not caught.
 func FindRestrictedSource(ctx context.Context, workspaces []*branchroom_model.Workspace, commitIDs []string) (*branchroom_model.Scope, bool, error) {
 	if len(commitIDs) == 0 {
 		return nil, false, nil
@@ -44,16 +43,39 @@ func FindRestrictedSource(ctx context.Context, workspaces []*branchroom_model.Wo
 		if err != nil {
 			return nil, false, err
 		}
-		stdout, _, runErr := gitcmd.NewCommand("cat-file", "--batch-check").WithRepo(store).WithStdinBytes(stdin).RunStdString(ctx)
+		stdout, _, runErr := gitcmd.NewCommand("cat-file", "--batch-check=%(objectname)").WithRepo(store).WithStdinBytes(stdin).RunStdString(ctx)
 		if runErr != nil {
 			return nil, false, runErr
 		}
-		scanner := bufio.NewScanner(strings.NewReader(stdout))
-		for scanner.Scan() {
-			if !strings.HasSuffix(scanner.Text(), " missing") {
-				scope, err := branchroom_model.GetScopeByID(ctx, workspace.ScopeID)
-				return scope, err == nil, err
+		var present []string
+		for line := range strings.Lines(stdout) {
+			if line = strings.TrimSpace(line); line != "" && !strings.HasSuffix(line, " missing") {
+				present = append(present, line)
 			}
+		}
+		if len(present) == 0 {
+			continue
+		}
+		refs, _, runErr := gitcmd.NewCommand("for-each-ref", "--format=%(objectname) %(refname)", "refs/").WithRepo(store).RunStdString(ctx)
+		if runErr != nil {
+			return nil, false, runErr
+		}
+		// HEAD is left out because it may point at a restricted branch
+		revs := present
+		for line := range strings.Lines(refs) {
+			oid, ref, _ := strings.Cut(strings.TrimSpace(line), " ")
+			if oid != "" && !strings.HasPrefix(ref, "refs/heads/branchroom/") {
+				revs = append(revs, "^"+oid)
+			}
+		}
+		stdout, _, runErr = gitcmd.NewCommand("rev-list", "--max-count=1", "--stdin").
+			WithRepo(store).WithStdinBytes([]byte(strings.Join(revs, "\n") + "\n")).RunStdString(ctx)
+		if runErr != nil {
+			return nil, false, runErr
+		}
+		if strings.TrimSpace(stdout) != "" {
+			scope, err := branchroom_model.GetScopeByID(ctx, workspace.ScopeID)
+			return scope, err == nil, err
 		}
 	}
 	return nil, false, nil
@@ -87,10 +109,8 @@ type RestrictedSource struct {
 	Scope *branchroom_model.Scope
 }
 
-// FindRestrictedSources lists target and the repositories it was forked from whose restricted store holds commits reachable from commitID.
-// The store mirrors the public repository, so commits count only when they are new to the repository holding the workspace.
-// They must also be new to target: a fork can still hold public commits its base has since dropped, and those are in the
-// store too. Anything target already has was checked when it arrived. objectDirs hold the objects of commitID target may lack.
+// FindRestrictedSources lists target and its fork ancestors whose restricted store holds commits reachable from commitID that no public ref reaches.
+// Only commits new to both target and the workspace holder count. objectDirs hold objects of commitID that target may lack.
 func FindRestrictedSources(ctx context.Context, target *repo_model.Repository, commitID string, objectDirs []string) ([]RestrictedSource, error) {
 	env := append(os.Environ(), private.GitAlternativeObjectDirectories+"="+strings.Join(objectDirs, string(filepath.ListSeparator)))
 	newCommits := func(repo *repo_model.Repository) ([]string, error) {
