@@ -18,13 +18,17 @@ Shipped on top of current Gitea:
 - Access tokens can expire and can be limited to selected repositories.
 - Review comments can suggest a change, including a change that spans lines.
 - Release assets download from the repository home, including `/releases/latest/download/<file>`.
-- Agents can use the [native MCP endpoint](docs/branchroom/mcp.md) to work on pull requests. [Agent tokens and push receipts](docs/branchroom/operations.md#agent-tokens-and-push-receipts) identify the agent behind a push.
+- Agents can use the [native MCP endpoint](docs/branchroom/mcp.md) to work on pull requests, and to read, diff and commit files without cloning. [Agent tokens and push receipts](docs/branchroom/operations.md#agent-tokens-and-push-receipts) identify the agent behind a push.
+- Every token gets 5,000 API requests an hour, shared between REST and MCP, with GitHub's `X-RateLimit-*` headers. `[api] RATE_LIMIT_PER_HOUR = 0` turns the limit off. See [rate limits](docs/branchroom/mcp.md#rate-limits) for the full rule.
+- [Environments](docs/branchroom/environments.md) keep deploy values encrypted on the server, out of Git, with approvals and branch rules.
+- Branch protection can [require approvals for matching paths](docs/branchroom/operations.md#path-reviewer-rules), from a team or from CODEOWNERS.
+- A migration can [bring a repository's settings along](docs/branchroom/forge-import.md) from GitHub, GitLab, Bitbucket Cloud, Gitea, Forgejo and Codeberg, and a pull mirror can [switch to primary](docs/branchroom/github-trial-mirror.md) with a way back.
 
 ## Restricted workspaces
 
 Some source has to live outside the ordinary repository. With `[branchroom] ENABLED = true`, Branchroom keeps that source in a separate Git store, with grants, a hash-linked audit trail and a narrow HTTPS clone and push path.
 
-That path is a real boundary, and it is unfinished. There is no SSH, LFS, Actions or restricted pull request for it. Read [the operations runbook](docs/branchroom/operations.md) before pointing it at anything you cannot lose. The threat model and the milestones are in [the implementation plan](docs/branchroom/implementation-plan.md).
+That path is a real boundary, and it is unfinished. There is no SSH, LFS or Actions for it. Instead of pull requests, restricted branches get a [private review](docs/branchroom/operations.md#restricted-reviews), and an approved [publish step](docs/branchroom/operations.md#publish-a-restricted-revision) copies reviewed work to a public branch. Read [the operations runbook](docs/branchroom/operations.md) before pointing it at anything you cannot lose. The threat model and the milestones are in [the implementation plan](docs/branchroom/implementation-plan.md).
 
 ## Try Branchroom
 

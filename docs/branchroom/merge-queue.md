@@ -1,6 +1,14 @@
 # Merge queue design
 
-This proposal covers merge commits on protected branches.
+Gitea's merge queue now ships with Branchroom. Turn on **Require merge queue** in a
+branch protection rule. Each entry is tested on top of the ones ahead of it, and
+**Build concurrency** sets how many build at once. `merge_group` workflows and the
+`enqueued` and `dequeued` pull request events fire as they do on GitHub.
+
+Build concurrency is a fixed number. The depth and retry rules below would pick it
+from CI history instead. They are built in `services/mergequeue`, but only
+`contrib/mergequeue-sim` uses them so far. The rest of this page is the original
+design.
 
 ## What the queue guarantees
 

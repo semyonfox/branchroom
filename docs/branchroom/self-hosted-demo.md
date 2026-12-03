@@ -10,7 +10,10 @@ workspace or real secret-management system.
 The self-hosted preview runs on Linux x86-64 and includes the web assets and SQLite.
 Install Git, then download `branchroom-linux-amd64` and
 `branchroom-linux-amd64.sha256` from the same
-[preview release](https://github.com/semyonfox/branchroom/releases). From the
+[preview release](https://github.com/semyonfox/branchroom/releases). Until the first
+preview is published, build `gitea` with `TAGS=bindata make build`, which needs the
+[build requirements](../build-setup.md), and use it in
+place of `branchroom-linux-amd64`, without the checksum step. From the
 download directory, run these commands as an unprivileged user.
 
 ```sh
@@ -186,10 +189,13 @@ paths. The [operations runbook](operations.md#backup) has the full steps.
   have ordinary code-write permission, active source-read access, and a direct
   `write_source` grant. It accepts only protected Branchroom refs and cannot create
   tags, delete refs, or force a non-fast-forward update.
-- No restricted pull-request or publication workflow. Ordinary pull requests merge
-  public repository branches; restricted work is not promoted into them.
-- No secret storage, release or push-time secret scanner. The earlier development-only
-  environment store and preflight scanner were removed because nothing called them.
+- No restricted pull requests. Restricted branches get a
+  [private review](operations.md#restricted-reviews) instead, and an approved
+  [publish step](operations.md#publish-a-restricted-revision) copies reviewed work to
+  a public branch as one new commit.
+- No secret storage in the workspace. Deploy values belong in
+  [environments](environments.md), and restricted pushes go through the same
+  [secret push protection](operations.md#secret-push-protection) as public ones.
 - Repository deletion keeps the retired scopes, grants, decisions and audit chain.
   There is no retention period or purge for that history.
 
