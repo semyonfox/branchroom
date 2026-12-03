@@ -547,6 +547,28 @@ func TestBranchroomSmartHTTPWriteGateway(t *testing.T) {
 				})
 			}
 
+			t.Run("a fork keeps building on commits the base dropped", func(t *testing.T) {
+				// the base deletes a branch whose only commit the fork and the restricted store still hold
+				const dropped = "refs/heads/sub-home-md-img-check"
+				base := repository.CodeStorageRepo()
+				droppedSHA := branchroomObjectID(t, base, dropped)
+				require.Equal(t, droppedSHA, branchroomObjectID(t, fork, dropped))
+				require.Equal(t, droppedSHA, branchroomObjectID(t, restricted, dropped))
+				_, _, err := gitcmd.NewCommand("update-ref", "-d").AddDynamicArguments(dropped).WithRepo(base).RunStdString(t.Context())
+				require.NoError(t, err)
+				_, _, err = gitcmd.NewCommand("reflog", "expire", "--expire=now", "--all").WithRepo(base).RunStdString(t.Context())
+				require.NoError(t, err)
+				_, _, err = gitcmd.NewCommand("gc", "--prune=now").WithRepo(base).RunStdString(t.Context())
+				require.NoError(t, err)
+				assertGitObjectsMissing(t, base, droppedSHA)
+
+				dir := t.TempDir()
+				require.NoError(t, git.Clone(t.Context(), forkURL.String(), dir, git.CloneRepoOptions{Branch: "sub-home-md-img-check"}))
+				commitBranchroomFakeEnvironment(t, dir, "DROPPED=1\n", "build on a dropped branch")
+				_, stderr, err := gitcmd.NewCommand("push").AddDynamicArguments(forkURL.String(), "HEAD:"+dropped).WithDir(dir).RunStdString(t.Context())
+				require.NoError(t, err, "%s", stderr)
+			})
+
 			t.Run("a fork behind the base syncs and opens pull requests", func(t *testing.T) {
 				// prune the fork to a default branch older than branch2, whose public commits the restricted store mirrors
 				refs, _, err := gitcmd.NewCommand("for-each-ref", "--format=%(refname)").WithRepo(fork).RunStdString(t.Context())
