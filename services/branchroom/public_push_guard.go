@@ -69,7 +69,7 @@ func FindRestrictedSource(ctx context.Context, workspaces []*branchroom_model.Wo
 			}
 		}
 		stdout, _, runErr = gitcmd.NewCommand("rev-list", "--max-count=1", "--stdin").
-			WithRepo(store).WithStdinBytes([]byte(strings.Join(revs, "\n")+"\n")).RunStdString(ctx)
+			WithRepo(store).WithStdinBytes([]byte(strings.Join(revs, "\n") + "\n")).RunStdString(ctx)
 		if runErr != nil {
 			return nil, false, runErr
 		}
