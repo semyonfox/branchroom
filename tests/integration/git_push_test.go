@@ -6,9 +6,12 @@ package integration
 import (
 	"fmt"
 	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	auth_model "gitea.dev/models/auth"
 	branchroom_model "gitea.dev/models/branchroom"
@@ -25,11 +28,152 @@ import (
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
 	repo_service "gitea.dev/services/repository"
+	secret_service "gitea.dev/services/secrets"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestGitPushSecretCoverage(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, u *url.URL) {
+		defer test.MockVariableValue(&setting.SecretScanning.PushProtection, true)()
+		owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+		repo, err := repo_service.CreateRepository(t.Context(), owner, owner, repo_service.CreateRepoOptions{
+			Name: "secret-coverage", DefaultBranch: "master",
+		})
+		require.NoError(t, err)
+		gitPath := t.TempDir()
+		doGitInitTestRepository(gitPath)(t)
+		remote := *u
+		remote.Path = repo.FullName() + ".git"
+		remote.User = url.UserPassword(owner.LowerName, userPassword)
+		doGitAddRemote(gitPath, "origin", &remote)(t)
+		doGitPushTestRepository(gitPath, "origin", "master")(t)
+
+		match := "AKIA" + "Q3EGRKMT2OQ5VY7Z"
+		writeCommit := func(t *testing.T, branch, path, text string) {
+			t.Helper()
+			doGitCheckoutWriteFileCommit(localGitAddCommitOptions{
+				LocalRepoPath: gitPath, CheckoutBranch: branch, TreeFilePath: path, TreeFileContent: text,
+			})(t)
+		}
+		newBranch := func(t *testing.T, name string) {
+			t.Helper()
+			doGitCheckoutBranch(gitPath, "master")(t)
+			doGitCreateBranch(gitPath, name)(t)
+		}
+		assertRejected := func(t *testing.T, reason string, refspecs ...string) {
+			t.Helper()
+			_, stderr, err := gitcmd.NewCommand("push", "origin").AddDynamicArguments(refspecs...).WithDir(gitPath).RunStdString(t.Context())
+			require.Error(t, err, "push should be rejected")
+			assert.Contains(t, stderr, reason)
+		}
+
+		t.Run("Tag", func(t *testing.T) {
+			newBranch(t, "tag-source")
+			writeCommit(t, "tag-source", "app.env", match+"\n")
+			for _, name := range []string{"lightweight", "annotated"} {
+				t.Run(name, func(t *testing.T) {
+					cmd := gitcmd.NewCommand("tag")
+					if name == "annotated" {
+						cmd.AddArguments("-m", "annotated test tag")
+					}
+					require.NoError(t, cmd.AddDynamicArguments(name).WithDir(gitPath).RunWithStderr(t.Context()))
+					ref := git.TagPrefix + name
+					assertRejected(t, "AWS access key in app.env", ref)
+					assert.False(t, git.IsReferenceExist(t.Context(), repo, ref))
+				})
+			}
+			require.NoError(t, gitcmd.NewCommand("tag", "clean-tag", "master").WithDir(gitPath).RunWithStderr(t.Context()))
+			doGitPushTestRepository(gitPath, "origin", "refs/tags/clean-tag")(t)
+		})
+
+		t.Run("AGit", func(t *testing.T) {
+			newBranch(t, "agit-source")
+			writeCommit(t, "agit-source", "app.env", match+"\n")
+			_, stderr, err := gitcmd.NewCommand("push", "origin", "-o", "title=Secret scan fixture", "HEAD:refs/for/master/scan-fixture").
+				WithDir(gitPath).RunStdString(t.Context())
+			require.Error(t, err, "AGit push should be rejected")
+			assert.Contains(t, stderr, "AWS access key in app.env")
+			assert.False(t, git.IsReferenceExist(t.Context(), repo, "refs/pull/1/head"))
+		})
+
+		t.Run("Attributes", func(t *testing.T) {
+			writeCommit(t, "master", ".gitattributes", "*.scan-env -diff\n")
+			doGitPushTestRepository(gitPath, "origin", "master")(t)
+			newBranch(t, "attributes")
+			writeCommit(t, "attributes", "app.scan-env", match+"\n")
+			assertRejected(t, "AWS access key in app.scan-env", "attributes")
+		})
+
+		t.Run("DiffHeader", func(t *testing.T) {
+			newBranch(t, "header")
+			writeCommit(t, "header", "app.env", "++ "+match+"\n")
+			assertRejected(t, "AWS access key in app.env", "header")
+			assert.False(t, git.IsReferenceExist(t.Context(), repo, "refs/heads/header"))
+		})
+
+		t.Run("MergeResolution", func(t *testing.T) {
+			newBranch(t, "merge-left")
+			writeCommit(t, "merge-left", "left", "left side\n")
+			newBranch(t, "merge-right")
+			writeCommit(t, "merge-right", "right", "right side\n")
+			require.NoError(t, gitcmd.NewCommand("merge", "--no-ff", "--no-commit", "merge-left").
+				WithEnv([]string{"GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.com"}).
+				WithDir(gitPath).RunWithStderr(t.Context()))
+			require.NoError(t, os.WriteFile(filepath.Join(gitPath, "resolution.env"), []byte(match+"\n"), 0o644))
+			require.NoError(t, gitAddChangesDeprecated(t.Context(), gitPath, true))
+			signature := git.Signature{Name: "Test", Email: "test@example.com"}
+			require.NoError(t, gitCommitChangesDeprecated(t.Context(), gitPath, gitCommitChangesOptions{
+				Author: &signature, Committer: &signature, Message: "Resolve merge",
+			}))
+			assertRejected(t, "AWS access key in resolution.env", "merge-right")
+			assert.False(t, git.IsReferenceExist(t.Context(), repo, "refs/heads/merge-right"))
+		})
+
+		t.Run("CleanMergeOfExistingContent", func(t *testing.T) {
+			newBranch(t, "old-content")
+			writeCommit(t, "old-content", "old.env", match+"\n")
+			func() {
+				defer test.MockVariableValue(&setting.SecretScanning.PushProtection, false)()
+				doGitPushTestRepository(gitPath, "origin", "old-content")(t)
+			}()
+			newBranch(t, "merge-existing")
+			writeCommit(t, "merge-existing", "other", "other change\n")
+			require.NoError(t, gitcmd.NewCommand("merge", "--no-ff", "--no-edit", "old-content").
+				WithEnv([]string{"GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.com", "GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=test@example.com"}).
+				WithDir(gitPath).RunWithStderr(t.Context()))
+			doGitPushTestRepository(gitPath, "origin", "merge-existing")(t)
+		})
+
+		t.Run("SizeLimit", func(t *testing.T) {
+			defer test.MockVariableValue(&secret_service.PushScanLimits.Bytes, int64(200))()
+			defer test.MockVariableValue(&setting.SecretScanning.AllowBypass, true)()
+			newBranch(t, "scan-budget")
+			writeCommit(t, "scan-budget", "large.txt", strings.Repeat("ordinary fixture text\n", 24))
+			assertRejected(t, "secret scan exceeded its size limit", "scan-budget", "master:refs/heads/budget-peer")
+			assert.False(t, git.IsReferenceExist(t.Context(), repo, "refs/heads/scan-budget"))
+			assert.False(t, git.IsReferenceExist(t.Context(), repo, "refs/heads/budget-peer"))
+			doGitPushTestRepository(gitPath, "origin", "scan-budget", "-o", "secret_scanning.allow=true")(t)
+			notices, err := system_model.Notices(t.Context(), 1, 50)
+			require.NoError(t, err)
+			assert.True(t, slices.ContainsFunc(notices, func(notice *system_model.Notice) bool {
+				return strings.Contains(notice.Description, "branch scan-budget") &&
+					strings.Contains(notice.Description, "secret scan exceeded its size limit")
+			}))
+		})
+
+		t.Run("Deadline", func(t *testing.T) {
+			defer test.MockVariableValue(&secret_service.PushScanLimits.Timeout, time.Duration(0))()
+			defer test.MockVariableValue(&setting.SecretScanning.AllowBypass, false)()
+			newBranch(t, "scan-deadline")
+			writeCommit(t, "scan-deadline", "normal.txt", "a small clean change\n")
+			assertRejected(t, "secret scan ran out of time", "scan-deadline")
+			assert.False(t, git.IsReferenceExist(t.Context(), repo, "refs/heads/scan-deadline"))
+		})
+	})
+}
 
 func TestGitPush(t *testing.T) {
 	onGiteaRun(t, func(t *testing.T, u *url.URL) {

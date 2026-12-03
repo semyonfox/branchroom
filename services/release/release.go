@@ -30,6 +30,7 @@ import (
 	"gitea.dev/services/audit"
 	"gitea.dev/services/context/upload"
 	notify_service "gitea.dev/services/notify"
+	secret_service "gitea.dev/services/secrets"
 )
 
 // ErrInvalidTagName represents a "InvalidTagName" kind of error.
@@ -108,6 +109,15 @@ func createTag(ctx context.Context, gitRepo *git.Repository, doer *user_model.Us
 			commit, err := gitRepo.GetCommit(ctx, target)
 			if err != nil {
 				return err
+			}
+
+			findings, scanErr := secret_service.ScanPush(ctx, rel.Repo, nil, commit.ID.String())
+			if scanErr != nil && !secret_service.IsIncompletePushScan(scanErr) {
+				log.Error("secret scan for tag in %s: %v", rel.Repo.FullName(), scanErr)
+				return errors.New("unable to scan the tag's commits for secrets")
+			}
+			if len(findings) > 0 || scanErr != nil {
+				return util.NewPermissionDeniedErrorf("%s", secret_service.PushProtectionMessage("tag "+rel.TagName, findings, scanErr, false))
 			}
 
 			if len(msg) > 0 {

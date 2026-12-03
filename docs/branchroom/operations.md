@@ -273,24 +273,32 @@ Push protection is off by default. Turn it on with:
 PUSH_PROTECTION = true
 ```
 
-A push is rejected when its new commits add a credential with a recognisable
-format, such as an AWS, GitHub, GitLab, Slack, Stripe, Google, OpenAI, Anthropic
-or npm key, or a private key. Protection also applies to restricted workspace
-pushes and UTF-16 files with a byte-order mark. Commit messages are outside the
-scan. A push is scanned for up to 32 MiB of changes or 30 seconds, and anything
-past that limit is not checked. The rejection names the file, the commit and the start of each match. A pusher who knows a match is not a secret can push again
-with `git push -o secret_scanning.allow=true`. Each push that skips a match this
-way leaves a notice under Site Administration, System Notices, with the pusher,
-repository, branch, commit and the redacted matches. Set `ALLOW_BYPASS = false`
-in the same section to refuse the option.
+Push protection checks new commit content in Git pushes to branches, tags,
+AGit and other commit refs, including restricted workspace pushes. It also checks
+web and API file commits, PR merges and branch updates, merge queue landing and
+tags created in Branchroom. Merge commits are checked for lines added relative
+to every parent. A match names the file and commit and shows a redacted prefix.
 
-On the live host this is turned on. git-sync does not pass the override, so a
-commit GitHub already accepted and this check rejects stays on GitHub. That
-branch stops moving onto Branchroom until someone removes the credential or,
-after looking at the commit, pushes it once with the option above. The sync
-engine opens an issue in the affected repository when Branchroom refuses the
-update. The issue does not include the hook message, which contains the start
-of the match.
+The scan excludes history already on ordinary branches or tags, commit and tag
+messages, non-commit ref targets, LFS payloads and binary files. The binary
+exception is UTF-16 with a byte-order mark, up to 1 MiB per file. Wiki writes,
+pull mirrors, push mirror exports, repository migration and import, PR preview
+refs and merge queue staging are outside push protection. A destination that
+receives a push mirror applies its own policy.
+
+An ordinary hook batch of up to 500 refs, a restricted receive or a direct tag
+creation is rejected if its scan exceeds 32 MiB or 30 seconds. When
+`ALLOW_BYPASS` is enabled, a pusher can review the commits and retry with
+`git push -o secret_scanning.allow=true` to override a match or incomplete scan.
+The override requires a notice under Site Administration, System Notices, with
+the pusher, repository, refs and the reason or redacted matches. Set
+`ALLOW_BYPASS = false` to disable the override.
+
+Push protection is enabled on the live host. git-sync sends no override, so a
+rejected ref stops updating in Branchroom and git-sync opens an issue without
+the hook details. Remove any credentials from the incoming commits. For bulk
+history, use repository migration or review it and push with the override
+where permitted. With `ALLOW_BYPASS = false`, split the push into smaller updates.
 
 ### Custom secret patterns
 

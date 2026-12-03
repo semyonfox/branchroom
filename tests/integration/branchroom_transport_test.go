@@ -37,6 +37,7 @@ import (
 	branchroom_service "gitea.dev/services/branchroom"
 	pull_service "gitea.dev/services/pull"
 	repository_service "gitea.dev/services/repository"
+	secret_service "gitea.dev/services/secrets"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -724,6 +725,39 @@ func TestBranchroomSmartHTTPWriteGateway(t *testing.T) {
 				}
 			}
 			assert.Equal(t, 1, bypassCount)
+		})
+
+		t.Run("restricted incomplete scans require a recorded override", func(t *testing.T) {
+			defer test.MockVariableValue(&setting.SecretScanning.PushProtection, true)()
+			defer test.MockVariableValue(&secret_service.PushScanLimits.Bytes, int64(200))()
+			clone := t.TempDir()
+			require.NoError(t, git.Clone(t.Context(), writerURL.String(), clone, git.CloneRepoOptions{}))
+			commit := commitBranchroomFakeEnvironment(t, clone, strings.Repeat("plain fixture text\n", 24), "add bounded scan fixture")
+			const ref = "refs/heads/branchroom/scan-budget"
+
+			func() {
+				defer test.MockVariableValue(&setting.SecretScanning.AllowBypass, false)()
+				_, stderr, err := gitcmd.NewCommand("push", "-o", "secret_scanning.allow=true", "origin").
+					AddDynamicArguments("HEAD:" + ref).WithDir(clone).RunStdString(t.Context())
+				require.Error(t, err, "restricted push should be rejected")
+				assert.Contains(t, stderr, "secret scan exceeded its size limit")
+				assert.False(t, git.IsReferenceExist(t.Context(), restricted, ref))
+			}()
+
+			defer test.MockVariableValue(&setting.SecretScanning.AllowBypass, true)()
+			require.NoError(t, gitcmd.NewCommand("push", "-o", "secret_scanning.allow=true", "origin").
+				AddDynamicArguments("HEAD:"+ref).WithDir(clone).RunWithStderr(t.Context()))
+			assert.Equal(t, commit, branchroomObjectID(t, restricted, ref))
+			notices, err := system_model.Notices(t.Context(), 1, 50)
+			require.NoError(t, err)
+			var count int
+			for _, notice := range notices {
+				if strings.Contains(notice.Description, "restricted branch branchroom/scan-budget") {
+					count++
+					assert.Contains(t, notice.Description, "secret scan exceeded its size limit")
+				}
+			}
+			assert.Equal(t, 1, count)
 		})
 
 		t.Run("an unsafe restricted root hides private refs", func(t *testing.T) {

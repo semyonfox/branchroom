@@ -39,10 +39,12 @@ func TestPatch(t *testing.T) {
 		"commit:aaa",
 		"--- a/.env",
 		"+++ b/.env",
+		"@@ -1 +1 @@",
 		"-OLD=" + key, // removing a secret is fine
 		"+NEW=" + strings.Repeat(" ", 1024*1024) + key,
 		"commit:bbb",
 		"+++ b/README.md",
+		"@@ -0,0 +1 @@",
 		"+nothing here",
 	}, "\n")
 	findings, err := Patch(strings.NewReader(patch), 5)
@@ -54,7 +56,7 @@ func TestCustomPatterns(t *testing.T) {
 	scanner, err := NewScanner(map[string]string{"internal": `company_[A-Za-z0-9]{32}`, "short": `tiny_[0-9]{2}`})
 	require.NoError(t, err)
 	token := "company_" + strings.Repeat("a1B2", 8)
-	findings, err := scanner.Patch(strings.NewReader("commit:aaa\n+++ b/.env\n+TOKEN="+token+"\n+tiny_12"), 5)
+	findings, err := scanner.Patch(strings.NewReader("commit:aaa\n+++ b/.env\n@@ -0,0 +1,2 @@\n+TOKEN="+token+"\n+tiny_12"), 5)
 	require.NoError(t, err)
 	assert.Equal(t, []Finding{
 		{Commit: "aaa", Path: ".env", Kind: "internal", Redacted: "company_********"},
@@ -90,6 +92,7 @@ diff --git a/text b/text
 index 333..444 100644
 --- a/text
 +++ b/text
+@@ -0,0 +1 @@
 +plain content
 `
 	var reads []string

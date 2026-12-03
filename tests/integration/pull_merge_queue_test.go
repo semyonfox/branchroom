@@ -6,6 +6,7 @@ package integration
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ import (
 	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/commitstatus"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
@@ -29,6 +31,7 @@ import (
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/services/forms"
 	"gitea.dev/services/mergequeue"
+	pull_service "gitea.dev/services/pull"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
@@ -131,6 +134,45 @@ func TestPullMergeQueue(t *testing.T) {
 	assert.Equal(t, entry.GroupHeadSHA, merged)
 	unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID, HasMerged: true})
 	unittest.AssertNotExistsBean(t, &pull_model.MergeQueueEntry{PullID: pr.ID})
+}
+
+func TestPullMergeQueueSecretProtection(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
+		defer test.MockVariableValue(&setting.SecretScanning.PushProtection, true)()
+		ctx := t.Context()
+		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+		pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{BaseRepoID: repo.ID, Index: 3})
+		pr.BaseRepo = repo
+		actor := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: repo.OwnerID})
+		baseSHA, err := git.GetBranchCommitID(ctx, repo, pr.BaseBranch)
+		require.NoError(t, err)
+		headSHA, err := git.GetFullCommitID(ctx, repo, pr.GetGitHeadRefName())
+		require.NoError(t, err)
+
+		gitPath := t.TempDir()
+		require.NoError(t, git.CloneRepoToLocal(ctx, repo, gitPath, git.CloneRepoOptions{Branch: pr.BaseBranch}))
+		doGitCheckoutWriteFileCommit(localGitAddCommitOptions{
+			LocalRepoPath: gitPath, CheckoutBranch: pr.BaseBranch, TreeFilePath: "group.env",
+			TreeFileContent: "AKIA" + "Q3EGRKMT2OQ5VY7Z\n",
+		})(t)
+		groupRef := pull_model.MergeQueueGroupRef(pr.BaseBranch, pr.Index, baseSHA)
+		require.NoError(t, git.FetchRemoteCommitUpdateRef(ctx, repo, gitrepo.RepositoryUnmanaged(gitPath), "HEAD", groupRef))
+		groupSHA, err := git.GetFullCommitID(ctx, repo, groupRef)
+		require.NoError(t, err)
+
+		err = pull_service.MergeQueuePullRequests(ctx, []*pull_service.MergeQueueEntry{{
+			MergeQueueEntry: &pull_model.MergeQueueEntry{
+				PullID: pr.ID, BaseSHA: baseSHA, HeadSHA: headSHA, GroupHeadSHA: groupSHA, GroupRef: groupRef,
+			},
+			PullRequest: pr,
+			Enqueuer:    actor,
+		}})
+		require.ErrorContains(t, err, "AWS access key in group.env")
+		after, err := git.GetBranchCommitID(ctx, repo, pr.BaseBranch)
+		require.NoError(t, err)
+		assert.Equal(t, baseSHA, after)
+		assert.False(t, unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID}).HasMerged)
+	})
 }
 
 func TestPullMergeQueueInvalidationAndBranchProtection(t *testing.T) {

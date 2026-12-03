@@ -15,14 +15,44 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
+	"gitea.dev/modules/git/gitrepo"
+	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/test"
+	"gitea.dev/modules/util"
 	"gitea.dev/services/release"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestCreateTagSecretProtection(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	defer test.MockVariableValue(&setting.SecretScanning.PushProtection, true)()
+	ctx := t.Context()
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: repo.OwnerID})
+	gitPath := t.TempDir()
+	doGitInitTestRepository(gitPath)(t)
+	doGitCheckoutWriteFileCommit(localGitAddCommitOptions{
+		LocalRepoPath: gitPath, CheckoutBranch: "master", TreeFilePath: "app.env",
+		TreeFileContent: "AKIA" + "Q3EGRKMT2OQ5VY7Z\n",
+	})(t)
+	source := gitrepo.RepositoryUnmanaged(gitPath)
+	tip, err := git.GetFullCommitID(ctx, source, "HEAD")
+	require.NoError(t, err)
+	require.NoError(t, git.FetchRemoteTempCommit(ctx, repo, source, tip))
+
+	const tag = "scan-fixture"
+	err = release.CreateNewTag(ctx, owner, repo, tip, tag, "test tag")
+	require.ErrorIs(t, err, util.ErrPermissionDenied)
+	assert.ErrorContains(t, err, "AWS access key in app.env")
+	assert.False(t, git.IsTagExist(ctx, repo, tag))
+	unittest.AssertNotExistsBean(t, &repo_model.Release{RepoID: repo.ID, TagName: tag})
+}
 
 func TestCreateNewTagProtected(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()

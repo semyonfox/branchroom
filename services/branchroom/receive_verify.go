@@ -190,16 +190,30 @@ func verifyClaimedReceive(ctx context.Context, request verifyClaimedReceiveReque
 		if err := branchroom_module.VerifyRestrictedStoreHook(txCtx, setting.Branchroom.RestrictedRepoRootPath, workspace.StoreID); err != nil {
 			return completeReceiveSessionDenied(txCtx, session.ID)
 		}
-		if scanEnabled && (scanErr != nil || scanStoreID != workspace.StoreID) {
+		if scanEnabled && (scanStoreID != workspace.StoreID || scanErr != nil && !secret_service.IsIncompletePushScan(scanErr)) {
 			return completeReceiveSessionDenied(txCtx, session.ID)
 		}
 		if !verifyReceiveCommitUpdates(txCtx, workspace, updates, quarantine) {
 			return completeReceiveSessionDenied(txCtx, session.ID)
 		}
-		if len(findings) > 0 && !bypass {
-			denied, err := completeReceiveSessionDenied(txCtx, session.ID)
-			denied.rejection = private.BranchroomPushProtectionError(secret_service.PushProtectionMessage(target, findings))
-			return denied, err
+		if len(findings) > 0 || scanErr != nil {
+			if !bypass {
+				denied, err := completeReceiveSessionDenied(txCtx, session.ID)
+				denied.rejection = private.BranchroomPushProtectionError(secret_service.PushProtectionMessage(target, findings, scanErr, setting.SecretScanning.AllowBypass))
+				return denied, err
+			}
+			repo, err := repo_model.GetRepositoryByID(txCtx, session.RepoID)
+			if err != nil {
+				return receiveVerification{}, err
+			}
+			actor, err := user_model.GetUserByID(txCtx, session.ActorID)
+			if err != nil {
+				return receiveVerification{}, err
+			}
+			if err := secret_service.RecordPushBypass(txCtx, actor.Name, repo.FullName(), "restricted branch "+target, findings, scanErr); err != nil {
+				log.Error("record restricted secret scan bypass for repository %d: %v", session.RepoID, err)
+				return receiveVerification{}, err
+			}
 		}
 		return completeReceiveSessionAdmitted(txCtx, session.ID)
 	})
@@ -211,15 +225,6 @@ func verifyClaimedReceive(ctx context.Context, request verifyClaimedReceiveReque
 	}
 	if !verified.admitted {
 		return errReceiveDenied
-	}
-	if len(findings) > 0 {
-		repo, repoErr := repo_model.GetRepositoryByID(ctx, initial.RepoID)
-		actor, actorErr := user_model.GetUserByID(ctx, initial.ActorID)
-		if repoErr != nil || actorErr != nil {
-			log.Error("record restricted secret scan bypass for repository %d, actor %d: %v", initial.RepoID, initial.ActorID, errors.Join(repoErr, actorErr))
-		} else {
-			secret_service.RecordPushBypass(ctx, actor.Name, repo.FullName(), "restricted branch "+target, findings)
-		}
 	}
 	return nil
 }
@@ -239,14 +244,16 @@ func scanReceiveSecrets(ctx context.Context, session *branchroom_model.ReceiveSe
 	}
 	oids := make([]string, 0, len(updates))
 	for _, update := range updates {
-		oids = append(oids, update.NewOID)
+		if update.NewOID != update.OldOID {
+			oids = append(oids, update.NewOID)
+		}
 	}
 	findings, err := secret_service.ScanPush(ctx, restricted, receiveQuarantineEnv(quarantine), oids...)
-	if err != nil {
+	if err != nil && !secret_service.IsIncompletePushScan(err) {
 		log.Error("secret scan of a restricted push for repository %d failed: %v", session.RepoID, err)
 		return "", nil, err
 	}
-	return workspace.StoreID, findings, nil
+	return workspace.StoreID, findings, err
 }
 
 // FinalizeReceiveAdmission records the receive outcome after Git exits.

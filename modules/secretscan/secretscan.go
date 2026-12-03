@@ -129,7 +129,7 @@ func (s *Scanner) Patch(r io.Reader, limit int) ([]Finding, error) {
 // On an error it still returns the findings made before it.
 func (s *Scanner) PatchWithBlobs(r io.Reader, limit int, readBlob func(string) ([]byte, error)) ([]Finding, error) {
 	var findings []Finding
-	var commit, path, renameTo, beforeOID, afterOID string
+	var commit, path, renameTo, beforeOIDs, afterOID, addedPrefix string
 	reader := bufio.NewReaderSize(r, 64*1024)
 	for {
 		line, readErr := reader.ReadString('\n')
@@ -140,17 +140,32 @@ func (s *Scanner) PatchWithBlobs(r io.Reader, limit int, readBlob func(string) (
 		switch {
 		case strings.HasPrefix(line, "commit:"):
 			commit = strings.TrimPrefix(line, "commit:")
+			addedPrefix = ""
 		case strings.HasPrefix(line, "diff --git "):
-			renameTo, beforeOID, afterOID = "", "", ""
+			path, renameTo, beforeOIDs, afterOID, addedPrefix = "", "", "", "", ""
+		case strings.HasPrefix(line, "diff --combined "):
+			path = unquotePatchPath(strings.TrimPrefix(line, "diff --combined "))
+			renameTo, beforeOIDs, afterOID, addedPrefix = "", "", "", ""
+		case strings.HasPrefix(line, "@@"):
+			columns, _, _ := strings.Cut(line, " ")
+			addedPrefix = strings.Repeat("+", len(columns)-1)
+		case addedPrefix != "":
+			if added, ok := strings.CutPrefix(line, addedPrefix); ok {
+				if kind, match := s.Line(added); kind != "" {
+					findings = append(findings, Finding{Commit: commit, Path: path, Kind: kind, Redacted: redact(match)})
+				}
+			}
 		case strings.HasPrefix(line, "rename to "), strings.HasPrefix(line, "copy to "):
 			_, renameTo, _ = strings.Cut(line, " to ")
 		case strings.HasPrefix(line, "index "):
 			oids, _, _ := strings.Cut(strings.TrimPrefix(line, "index "), " ")
-			beforeOID, afterOID, _ = strings.Cut(oids, "..")
-		case readBlob != nil && strings.HasPrefix(line, "Binary files ") && strings.HasSuffix(line, " differ"):
-			path := binaryPatchPath(line, renameTo)
+			beforeOIDs, afterOID, _ = strings.Cut(oids, "..")
+		case readBlob != nil && strings.HasPrefix(line, "Binary files") && strings.HasSuffix(line, " differ"):
+			if line != "Binary files differ" {
+				path = binaryPatchPath(line, renameTo)
+			}
 			if path != "" && afterOID != "" && strings.Trim(afterOID, "0") != "" {
-				added, err := s.scanUTF16Change(path, commit, beforeOID, afterOID, limit-len(findings), readBlob)
+				added, err := s.scanUTF16Change(path, commit, beforeOIDs, afterOID, limit-len(findings), readBlob)
 				findings = append(findings, added...)
 				if err != nil {
 					return findings, err
@@ -158,10 +173,6 @@ func (s *Scanner) PatchWithBlobs(r io.Reader, limit int, readBlob func(string) (
 			}
 		case strings.HasPrefix(line, "+++ "):
 			path = strings.TrimPrefix(unquotePatchPath(strings.TrimPrefix(line, "+++ ")), "b/")
-		case strings.HasPrefix(line, "+"):
-			if kind, match := s.Line(line[1:]); kind != "" {
-				findings = append(findings, Finding{Commit: commit, Path: path, Kind: kind, Redacted: redact(match)})
-			}
 		}
 		if len(findings) >= limit || readErr == io.EOF {
 			return findings, nil
@@ -208,21 +219,26 @@ func scanBlobUTF16(blob []byte) string {
 	return string(text)
 }
 
-func (s *Scanner) scanUTF16Change(path, commit, beforeOID, afterOID string, limit int, readBlob func(string) ([]byte, error)) ([]Finding, error) {
+func (s *Scanner) scanUTF16Change(path, commit, beforeOIDs, afterOID string, limit int, readBlob func(string) ([]byte, error)) ([]Finding, error) {
 	after, err := readBlob(afterOID)
 	if err != nil || len(after) == 0 {
 		return nil, err
 	}
 	previous := make(map[string]int)
-	if strings.Trim(beforeOID, "0") != "" {
+	for beforeOID := range strings.SplitSeq(beforeOIDs, ",") {
+		if strings.Trim(beforeOID, "0") == "" {
+			continue
+		}
 		before, err := readBlob(beforeOID)
 		if err != nil {
 			return nil, err
 		}
+		parent := make(map[string]int)
 		for line := range strings.SplitSeq(scanBlobUTF16(before), "\n") {
 			line = strings.TrimSuffix(line, "\r")
 			if _, match := s.Line(line); match != "" {
-				previous[line]++
+				parent[line]++
+				previous[line] = max(previous[line], parent[line])
 			}
 		}
 	}

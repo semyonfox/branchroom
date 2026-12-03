@@ -5,6 +5,7 @@ package private
 
 import (
 	"net/http"
+	"strings"
 
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/private"
@@ -13,28 +14,42 @@ import (
 )
 
 // assertNoPushedSecrets rejects the push when the commits it adds introduce a recognisable credential
-func assertNoPushedSecrets(ctx *preReceiveContext, newCommitID, branchName string) bool {
+func assertNoPushedSecrets(ctx *preReceiveContext) bool {
 	if !setting.SecretScanning.PushProtection {
 		return true
 	}
-	// the scan still runs on a bypass, so only a push that really skips a match
-	// is recorded
-	bypass := ctx.opts.GitPushOptions.Bool(private.GitPushOptionAllowSecrets).Value()
+	var tips, refs []string
+	emptyID := ctx.Repo.GetObjectFormat().EmptyObjectID().String()
+	for i, oid := range ctx.opts.NewCommitIDs {
+		if oid == emptyID || oid == ctx.opts.OldCommitIDs[i] {
+			continue
+		}
+		tips = append(tips, oid)
+		refs = append(refs, ctx.opts.RefFullNames[i].String())
+	}
 
-	findings, err := secret_service.ScanPush(ctx, ctx.Repo.Repository, ctx.env, newCommitID)
-	if err != nil {
-		log.Error("secret scan of %s in %s: %v", newCommitID, ctx.Repo.Repository.FullName(), err)
+	findings, err := secret_service.ScanPush(ctx, ctx.Repo.Repository, ctx.env, tips...)
+	if err != nil && !secret_service.IsIncompletePushScan(err) {
+		log.Error("secret scan of %s: %v", ctx.Repo.Repository.FullName(), err)
 		ctx.PrivateInternalErrorf("Unable to scan the pushed commits for secrets")
 		return false
 	}
-	if len(findings) == 0 {
+	if len(findings) == 0 && err == nil {
 		return true
 	}
-	if bypass && setting.SecretScanning.AllowBypass {
-		secret_service.RecordPushBypass(ctx, ctx.opts.UserName, ctx.Repo.Repository.FullName(), "branch "+branchName, findings)
+	target := strings.Join(refs, ", ")
+	if len(refs) == 1 && strings.HasPrefix(target, "refs/heads/") {
+		target = "branch " + strings.TrimPrefix(target, "refs/heads/")
+	}
+	if setting.SecretScanning.AllowBypass && ctx.opts.GitPushOptions.Bool(private.GitPushOptionAllowSecrets).Value() {
+		if err := secret_service.RecordPushBypass(ctx, ctx.Doer.Name, ctx.Repo.Repository.FullName(), target, findings, err); err != nil {
+			log.Error("record secret scan bypass for %s: %v", ctx.Repo.Repository.FullName(), err)
+			ctx.PrivateInternalErrorf("Unable to record the secret push protection bypass")
+			return false
+		}
 		return true
 	}
 
-	ctx.PrivateUserErrorf(http.StatusForbidden, "%s", secret_service.PushProtectionMessage(branchName, findings))
+	ctx.PrivateUserErrorf(http.StatusForbidden, "%s", secret_service.PushProtectionMessage(target, findings, err, setting.SecretScanning.AllowBypass))
 	return false
 }
