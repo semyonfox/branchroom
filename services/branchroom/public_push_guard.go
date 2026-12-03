@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	audit_model "gitea.dev/models/audit"
@@ -88,9 +89,20 @@ type RestrictedSource struct {
 
 // FindRestrictedSources lists target and the repositories it was forked from whose restricted store holds commits reachable from commitID.
 // The store mirrors the public repository, so commits count only when they are new to the repository holding the workspace.
-// objectDirs hold the objects of commitID that repository may lack.
+// They must also be new to target: a fork can still hold public commits its base has since dropped, and those are in the
+// store too. Anything target already has was checked when it arrived. objectDirs hold the objects of commitID target may lack.
 func FindRestrictedSources(ctx context.Context, target *repo_model.Repository, commitID string, objectDirs []string) ([]RestrictedSource, error) {
+	env := append(os.Environ(), private.GitAlternativeObjectDirectories+"="+strings.Join(objectDirs, string(filepath.ListSeparator)))
+	newCommits := func(repo *repo_model.Repository) ([]string, error) {
+		output, _, err := gitcmd.NewCommand("rev-list").AddDynamicArguments(commitID).AddArguments("--not", "--all").
+			WithEnv(env).WithRepo(repo).RunStdString(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("FindRestrictedSources: list commits new to %s: %w", repo.FullName(), err)
+		}
+		return strings.Fields(output), nil
+	}
 	var sources []RestrictedSource
+	var newToTarget map[string]bool
 	for source := target; source != nil; source = source.BaseRepo {
 		if err := source.GetBaseRepo(ctx); err != nil {
 			return nil, err
@@ -102,13 +114,25 @@ func FindRestrictedSources(ctx context.Context, target *repo_model.Repository, c
 		if len(workspaces) == 0 {
 			continue
 		}
-		env := append(os.Environ(), private.GitAlternativeObjectDirectories+"="+strings.Join(objectDirs, string(filepath.ListSeparator)))
-		output, _, err := gitcmd.NewCommand("rev-list").AddDynamicArguments(commitID).AddArguments("--not", "--all").
-			WithEnv(env).WithRepo(source).RunStdString(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("FindRestrictedSources: list commits new to %s: %w", source.FullName(), err)
+		if newToTarget == nil {
+			commits, err := newCommits(target)
+			if err != nil {
+				return nil, err
+			}
+			if len(commits) == 0 {
+				return nil, nil
+			}
+			newToTarget = make(map[string]bool, len(commits))
+			for _, commit := range commits {
+				newToTarget[commit] = true
+			}
 		}
-		scope, found, err := FindRestrictedSource(ctx, workspaces, strings.Fields(output))
+		commits, err := newCommits(source)
+		if err != nil {
+			return nil, err
+		}
+		commits = slices.DeleteFunc(commits, func(commit string) bool { return !newToTarget[commit] })
+		scope, found, err := FindRestrictedSource(ctx, workspaces, commits)
 		if err != nil {
 			return nil, err
 		}
