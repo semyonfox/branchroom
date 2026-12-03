@@ -169,9 +169,13 @@ nothing they already created.
 
 Suspected disclosure of restricted source:
 
-1. Revoke the affected grants on the Branchroom settings page. Revocation applies to
-   the next request. One push already claimed may finish.
-2. Rotate the clone URL. Old URLs stop working at once.
+1. Revoke the affected grants in **Settings > Branchroom**. Each new request needs
+   an active grant. Remove any remaining access through teams or direct grants.
+   An already authorised clone or fetch request may finish, but each later Git
+   request is checked again. A push the server already claimed may finish.
+   Anyone who already has a clone or other copy keeps that data.
+2. Rotate the clone URL if it was exposed. Revoking a grant leaves the URL valid
+   for people who still have access. Rotation disables the old URL for all new requests.
 3. Export the audit evidence first, because the audit page is a Branchroom route too.
    To shut everything at once, set `[branchroom] ENABLED = false` and restart. Every
    Branchroom route returns 404 and claimed pushes are rejected in the hook.
@@ -184,18 +188,19 @@ Suspected disclosure of restricted source:
    Run the doctor check to confirm the chain is intact.
    Usernames are resolved when exporting. The recorded actor ID remains the identity
    in the hash chain.
-   Permission decisions describe access at request time. Their `expires_unix` equals
-   `created_unix` because the decision cannot be reused. Grant creation and renewal
+   **Request authorised** records a permission decision. The audit trail does not
+   record whether a clone or fetch delivered any data. Permission decisions expire
+   when created because they cannot be reused. Grant creation and renewal
    events carry `not_before_unix` and `expires_unix` in `details`. Grant creation,
    renewal and revocation also store the grantee username or team name at the time
    of the change. Later renames do not change this evidence.
-   Receive outcome events distinguish `receive_accepted` from `receive_rejected`
-   and include ref names and old/new object IDs. `receive_unconfirmed` means Git did not return a complete status report. It
-   does not prove acceptance or rejection. Treat exports as restricted information.
+   **Push accepted** (`receive_accepted`) means Git confirmed the ref updates.
+   **Push rejected** records a rejection. **Push outcome unconfirmed** means Git
+   returned no complete status report and the outcome is unknown. Receive outcome
+   events include ref names and old/new object IDs when available. Treat exports
+   as restricted information.
 5. Retire the workspace if it should no longer be used, then purge it when its source
    is no longer needed. Repository deletion keeps the audit chain.
-
-Revocation cannot recall source that an authorised client already fetched.
 
 ## Production readiness
 
