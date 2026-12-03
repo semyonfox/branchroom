@@ -24,15 +24,18 @@ import (
 )
 
 const (
+	maxPatchBytes     = 32 * 1024 * 1024
+	pushScanTimeout   = 30 * time.Second
 	maxUTF16BlobBytes = 1024 * 1024 // larger binaries are not opened to look for a UTF-16 BOM
 	maxFindings       = 5
+	findingsLimitNote = "Only the first five matches are shown. There may be more."
 )
 
-// PushScanLimits bounds the work performed by one scan. Integration tests use smaller limits.
-var PushScanLimits = struct {
-	Bytes   int64
-	Timeout time.Duration
-}{Bytes: 32 * 1024 * 1024, Timeout: 30 * time.Second}
+// PushScanTestLimits overrides the fixed scan limits in integration tests.
+var PushScanTestLimits struct {
+	Bytes   *int64
+	Timeout *time.Duration
+}
 
 var (
 	errPushScanBytes   = errors.New("the secret scan exceeded its size limit")
@@ -45,13 +48,22 @@ func IsIncompletePushScan(err error) bool {
 }
 
 // ScanPush checks the files added or changed in commits entering the repository.
-func ScanPush(ctx context.Context, repo git.RepositoryFacade, env []string, newCommitIDs ...string) ([]secretscan.Finding, error) {
-	if !setting.SecretScanning.PushProtection || len(newCommitIDs) == 0 {
+func ScanPush(ctx context.Context, repo git.RepositoryFacade, env, newIDs, oldIDs []string) ([]secretscan.Finding, error) {
+	if !setting.SecretScanning.PushProtection || len(newIDs) == 0 {
 		return nil, nil
 	}
-	scanCtx, cancel := context.WithTimeoutCause(ctx, PushScanLimits.Timeout, errPushScanTimeout)
+	patchBytes, timeout := int64(maxPatchBytes), pushScanTimeout
+	if setting.IsInTesting {
+		if PushScanTestLimits.Bytes != nil {
+			patchBytes = *PushScanTestLimits.Bytes
+		}
+		if PushScanTestLimits.Timeout != nil {
+			timeout = *PushScanTestLimits.Timeout
+		}
+	}
+	scanCtx, cancel := context.WithTimeoutCause(ctx, timeout, errPushScanTimeout)
 	defer cancel()
-	findings, err := scanPush(scanCtx, repo, env, newCommitIDs)
+	findings, err := scanPush(scanCtx, repo, env, newIDs, oldIDs, patchBytes)
 	switch {
 	case ctx.Err() != nil:
 		return nil, ctx.Err()
@@ -64,7 +76,7 @@ func ScanPush(ctx context.Context, repo git.RepositoryFacade, env []string, newC
 	}
 }
 
-func scanPush(ctx context.Context, repo git.RepositoryFacade, env, newCommitIDs []string) ([]secretscan.Finding, error) {
+func scanPush(ctx context.Context, repo git.RepositoryFacade, env, newIDs, oldIDs []string, patchBytes int64) ([]secretscan.Finding, error) {
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
@@ -74,20 +86,13 @@ func scanPush(ctx context.Context, repo git.RepositoryFacade, env, newCommitIDs 
 	}
 	defer batch.Close()
 
-	tips := make(map[string]struct{}, len(newCommitIDs))
-	var commits []string
-	for _, oid := range newCommitIDs {
-		info, err := batch.QueryInfo(oid + "^{}")
-		if err != nil {
-			return nil, err
-		}
-		if _, seen := tips[info.ID]; info.Type == string(git.ObjectCommit) && !seen {
-			commits = append(commits, info.ID)
-			tips[info.ID] = struct{}{}
-		}
+	commits, err := peelCommitIDs(batch, newIDs)
+	if err != nil || len(commits) == 0 {
+		return nil, err
 	}
-	if len(commits) == 0 {
-		return nil, nil
+	previous, err := peelCommitIDs(batch, oldIDs)
+	if err != nil {
+		return nil, err
 	}
 
 	// an empty worktree and index prevent Git from loading attributes from the commits
@@ -101,7 +106,7 @@ func scanPush(ctx context.Context, repo git.RepositoryFacade, env, newCommitIDs 
 	}
 	scanEnv := append(slices.Clone(env), "GIT_WORK_TREE="+worktree, "GIT_INDEX_FILE="+filepath.Join(worktree, "index"), "GIT_ATTR_NOSYSTEM=1")
 
-	budget := &patchBudget{remaining: PushScanLimits.Bytes}
+	budget := &patchBudget{remaining: patchBytes}
 	readBlob := func(oid string) ([]byte, error) {
 		info, err := batch.QueryInfo(oid)
 		if err != nil || info.Type != string(git.ObjectBlob) || info.Size < 2 || info.Size > maxUTF16BlobBytes {
@@ -132,9 +137,9 @@ func scanPush(ctx context.Context, repo git.RepositoryFacade, env, newCommitIDs 
 	}
 
 	queuePrefix := strings.TrimPrefix(pull_model.MergeQueueRefPrefix(), git.BranchPrefix)
-	cmd := gitcmd.NewCommand("log", "--patch", "--diff-merges=combined", "--full-index", "--no-abbrev", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--no-ext-diff", "--no-textconv", "--format=commit:%H").
+	cmd := gitcmd.NewCommand("log", "--patch", "--irreversible-delete", "--unified=0", "--diff-merges=combined", "--full-index", "--no-abbrev", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--no-ext-diff", "--no-textconv", "--format=commit:%H").
 		AddConfig("core.attributesFile", os.DevNull).
-		AddDynamicArguments(commits...).AddArguments("--not").
+		AddDynamicArguments(commits...).AddArguments("--not").AddDynamicArguments(previous...).
 		AddOptionFormat("--exclude=%s*", queuePrefix).AddArguments("--branches", "--tags", "--")
 	stdout, closeStdout := cmd.MakeStdoutPipe()
 	defer closeStdout()
@@ -152,6 +157,22 @@ func scanPush(ctx context.Context, repo git.RepositoryFacade, env, newCommitIDs 
 		}).
 		RunWithStderr(ctx)
 	return findings, runErr
+}
+
+func peelCommitIDs(batch git.CatFileBatch, oids []string) ([]string, error) {
+	tips := make(map[string]struct{}, len(oids))
+	var commits []string
+	for _, oid := range oids {
+		info, err := batch.QueryInfo(oid + "^{}")
+		if err != nil {
+			return nil, err
+		}
+		if _, seen := tips[info.ID]; info.Type == string(git.ObjectCommit) && !seen {
+			commits = append(commits, info.ID)
+			tips[info.ID] = struct{}{}
+		}
+	}
+	return commits, nil
 }
 
 type patchBudget struct {
@@ -184,6 +205,9 @@ func PushProtectionMessage(target string, findings []secretscan.Finding, incompl
 	for _, f := range findings {
 		fmt.Fprintf(&msg, "  %s in %s, commit %s: %s\n", f.Kind, f.Path, f.Commit[:min(len(f.Commit), 10)], f.Redacted)
 	}
+	if len(findings) >= maxFindings {
+		msg.WriteString(findingsLimitNote + "\n")
+	}
 	if len(findings) > 0 {
 		msg.WriteString("Remove any real secrets from the commits and revoke them.\n")
 	}
@@ -202,6 +226,9 @@ func RecordPushBypass(ctx context.Context, username, repoName, target string, fi
 	}
 	for _, f := range findings {
 		fmt.Fprintf(&desc, " %s in %s (%s), commit %.10s;", f.Kind, f.Path, f.Redacted, f.Commit)
+	}
+	if len(findings) >= maxFindings {
+		desc.WriteString(" " + findingsLimitNote)
 	}
 	return system_model.CreateNotice(ctx, system_model.NoticeRepository, strings.TrimSuffix(desc.String(), ";"))
 }

@@ -111,7 +111,7 @@ func createTag(ctx context.Context, gitRepo *git.Repository, doer *user_model.Us
 				return err
 			}
 
-			findings, scanErr := secret_service.ScanPush(ctx, rel.Repo, nil, commit.ID.String())
+			findings, scanErr := secret_service.ScanPush(ctx, rel.Repo, nil, []string{commit.ID.String()}, nil)
 			if scanErr != nil && !secret_service.IsIncompletePushScan(scanErr) {
 				log.Error("secret scan for tag in %s: %v", rel.Repo.FullName(), scanErr)
 				return errors.New("unable to scan the tag's commits for secrets")

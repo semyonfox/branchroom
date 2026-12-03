@@ -18,17 +18,21 @@ func assertNoPushedSecrets(ctx *preReceiveContext) bool {
 	if !setting.SecretScanning.PushProtection {
 		return true
 	}
-	var tips, refs []string
+	var tips, previous, refs []string
 	emptyID := ctx.Repo.GetObjectFormat().EmptyObjectID().String()
 	for i, oid := range ctx.opts.NewCommitIDs {
-		if oid == emptyID || oid == ctx.opts.OldCommitIDs[i] {
+		oldID := ctx.opts.OldCommitIDs[i]
+		if oid == emptyID || oid == oldID {
 			continue
 		}
 		tips = append(tips, oid)
+		if oldID != emptyID {
+			previous = append(previous, oldID)
+		}
 		refs = append(refs, ctx.opts.RefFullNames[i].String())
 	}
 
-	findings, err := secret_service.ScanPush(ctx, ctx.Repo.Repository, ctx.env, tips...)
+	findings, err := secret_service.ScanPush(ctx, ctx.Repo.Repository, ctx.env, tips, previous)
 	if err != nil && !secret_service.IsIncompletePushScan(err) {
 		log.Error("secret scan of %s: %v", ctx.Repo.Repository.FullName(), err)
 		ctx.PrivateInternalErrorf("Unable to scan the pushed commits for secrets")

@@ -243,12 +243,16 @@ func scanReceiveSecrets(ctx context.Context, session *branchroom_model.ReceiveSe
 		return "", nil, err
 	}
 	oids := make([]string, 0, len(updates))
+	var previous []string
 	for _, update := range updates {
 		if update.NewOID != update.OldOID {
 			oids = append(oids, update.NewOID)
+			if strings.Trim(update.OldOID, "0") != "" {
+				previous = append(previous, update.OldOID)
+			}
 		}
 	}
-	findings, err := secret_service.ScanPush(ctx, restricted, receiveQuarantineEnv(quarantine), oids...)
+	findings, err := secret_service.ScanPush(ctx, restricted, receiveQuarantineEnv(quarantine), oids, previous)
 	if err != nil && !secret_service.IsIncompletePushScan(err) {
 		log.Error("secret scan of a restricted push for repository %d failed: %v", session.RepoID, err)
 		return "", nil, err

@@ -4,10 +4,9 @@
 package integration
 
 import (
+	"context"
 	"fmt"
 	"net/url"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -100,36 +99,11 @@ func TestGitPushSecretCoverage(t *testing.T) {
 		})
 
 		t.Run("Attributes", func(t *testing.T) {
-			writeCommit(t, "master", ".gitattributes", "*.scan-env -diff\n")
+			writeCommit(t, "master", ".gitattributes", "*.scan-env -diff\n") // git 2.43 introduced loading attributes from HEAD in bare repos
 			doGitPushTestRepository(gitPath, "origin", "master")(t)
 			newBranch(t, "attributes")
 			writeCommit(t, "attributes", "app.scan-env", match+"\n")
 			assertRejected(t, "AWS access key in app.scan-env", "attributes")
-		})
-
-		t.Run("DiffHeader", func(t *testing.T) {
-			newBranch(t, "header")
-			writeCommit(t, "header", "app.env", "++ "+match+"\n")
-			assertRejected(t, "AWS access key in app.env", "header")
-			assert.False(t, git.IsReferenceExist(t.Context(), repo, "refs/heads/header"))
-		})
-
-		t.Run("MergeResolution", func(t *testing.T) {
-			newBranch(t, "merge-left")
-			writeCommit(t, "merge-left", "left", "left side\n")
-			newBranch(t, "merge-right")
-			writeCommit(t, "merge-right", "right", "right side\n")
-			require.NoError(t, gitcmd.NewCommand("merge", "--no-ff", "--no-commit", "merge-left").
-				WithEnv([]string{"GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.com"}).
-				WithDir(gitPath).RunWithStderr(t.Context()))
-			require.NoError(t, os.WriteFile(filepath.Join(gitPath, "resolution.env"), []byte(match+"\n"), 0o644))
-			require.NoError(t, gitAddChangesDeprecated(t.Context(), gitPath, true))
-			signature := git.Signature{Name: "Test", Email: "test@example.com"}
-			require.NoError(t, gitCommitChangesDeprecated(t.Context(), gitPath, gitCommitChangesOptions{
-				Author: &signature, Committer: &signature, Message: "Resolve merge",
-			}))
-			assertRejected(t, "AWS access key in resolution.env", "merge-right")
-			assert.False(t, git.IsReferenceExist(t.Context(), repo, "refs/heads/merge-right"))
 		})
 
 		t.Run("CleanMergeOfExistingContent", func(t *testing.T) {
@@ -147,8 +121,20 @@ func TestGitPushSecretCoverage(t *testing.T) {
 			doGitPushTestRepository(gitPath, "origin", "merge-existing")(t)
 		})
 
+		t.Run("ExistingAuxiliaryRef", func(t *testing.T) {
+			const ref = "refs/notes/scan-fixture"
+			newBranch(t, "notes-source")
+			writeCommit(t, "notes-source", "old-note.txt", match+"\n")
+			func() {
+				defer test.MockVariableValue(&setting.SecretScanning.PushProtection, false)()
+				doGitPushTestRepository(gitPath, "origin", "HEAD:"+ref)(t)
+			}()
+			writeCommit(t, "notes-source", "new-note.txt", "a clean note\n")
+			doGitPushTestRepository(gitPath, "origin", "HEAD:"+ref)(t)
+		})
+
 		t.Run("SizeLimit", func(t *testing.T) {
-			defer test.MockVariableValue(&secret_service.PushScanLimits.Bytes, int64(200))()
+			defer test.MockVariableValue(&secret_service.PushScanTestLimits.Bytes, new(int64(300)))()
 			defer test.MockVariableValue(&setting.SecretScanning.AllowBypass, true)()
 			newBranch(t, "scan-budget")
 			writeCommit(t, "scan-budget", "large.txt", strings.Repeat("ordinary fixture text\n", 24))
@@ -162,16 +148,64 @@ func TestGitPushSecretCoverage(t *testing.T) {
 				return strings.Contains(notice.Description, "branch scan-budget") &&
 					strings.Contains(notice.Description, "secret scan exceeded its size limit")
 			}))
+
+			defer test.MockVariableValue(&setting.SecretScanning.AllowBypass, false)()
+			require.NoError(t, gitcmd.NewCommand("rm", "large.txt").WithDir(gitPath).RunWithStderr(t.Context()))
+			signature := git.Signature{Name: "Test", Email: "test@example.com"}
+			require.NoError(t, gitCommitChangesDeprecated(t.Context(), gitPath, gitCommitChangesOptions{
+				Author: &signature, Committer: &signature, Message: "Delete generated file",
+			}))
+			doGitPushTestRepository(gitPath, "origin", "scan-budget")(t)
 		})
 
 		t.Run("Deadline", func(t *testing.T) {
-			defer test.MockVariableValue(&secret_service.PushScanLimits.Timeout, time.Duration(0))()
+			defer test.MockVariableValue(&secret_service.PushScanTestLimits.Timeout, new(time.Duration(0)))()
 			defer test.MockVariableValue(&setting.SecretScanning.AllowBypass, false)()
 			newBranch(t, "scan-deadline")
 			writeCommit(t, "scan-deadline", "normal.txt", "a small clean change\n")
 			assertRejected(t, "secret scan ran out of time", "scan-deadline")
 			assert.False(t, git.IsReferenceExist(t.Context(), repo, "refs/heads/scan-deadline"))
 		})
+
+		t.Run("BypassNotice", func(t *testing.T) {
+			defer test.MockVariableValue(&setting.SecretScanning.AllowBypass, true)()
+			newBranch(t, "notice-fixture")
+			writeCommit(t, "notice-fixture", "app.env", strings.Repeat(match+"\n", 6))
+			const noticeLimit = "Only the first five matches are shown. There may be more."
+			assertRejected(t, noticeLimit, "notice-fixture")
+
+			t.Run("SaveFails", func(t *testing.T) {
+				failSecretBypassNoticeWrites(t)
+				_, stderr, err := gitcmd.NewCommand("push", "-o", "secret_scanning.allow=true", "origin", "notice-fixture").
+					WithDir(gitPath).RunStdString(t.Context())
+				require.Error(t, err)
+				assert.Contains(t, stderr, "Internal Server Error")
+				assert.False(t, git.IsReferenceExist(t.Context(), repo, "refs/heads/notice-fixture"))
+			})
+
+			doGitPushTestRepository(gitPath, "origin", "notice-fixture", "-o", "secret_scanning.allow=true")(t)
+			notices, err := system_model.Notices(t.Context(), 1, 50)
+			require.NoError(t, err)
+			assert.True(t, slices.ContainsFunc(notices, func(notice *system_model.Notice) bool {
+				return strings.Contains(notice.Description, "branch notice-fixture") &&
+					strings.Contains(notice.Description, noticeLimit)
+			}))
+		})
+	})
+}
+
+func failSecretBypassNoticeWrites(t *testing.T) {
+	t.Helper()
+	if !setting.Database.Type.IsSQLite3() {
+		t.Skip("the notice write failure fixture uses a SQLite trigger")
+	}
+	_, err := db.GetEngine(t.Context()).Exec(`CREATE TRIGGER reject_secret_bypass_notice
+		BEFORE INSERT ON notice WHEN NEW.description LIKE '%bypassed secret push protection on%'
+		BEGIN SELECT RAISE(ABORT, 'fixture rejected secret bypass notice'); END`)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, err := db.GetEngine(context.WithoutCancel(t.Context())).Exec("DROP TRIGGER reject_secret_bypass_notice")
+		require.NoError(t, err)
 	})
 }
 

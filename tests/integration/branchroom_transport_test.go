@@ -709,6 +709,16 @@ func TestBranchroomSmartHTTPWriteGateway(t *testing.T) {
 			require.Error(t, pushErr)
 			assert.Contains(t, stderr, "AWS access key in .env")
 
+			t.Run("notice save fails", func(t *testing.T) {
+				failSecretBypassNoticeWrites(t)
+				_, stderr, err := gitcmd.NewCommand("push", "-o", "secret_scanning.allow=true", "origin").
+					AddDynamicArguments("HEAD:"+firstRef, "HEAD:"+secondRef).WithDir(secretClone).RunStdString(t.Context())
+				require.Error(t, err)
+				assert.Contains(t, stderr, "Branchroom receive denied")
+				assert.False(t, git.IsReferenceExist(t.Context(), restricted, firstRef))
+				assert.False(t, git.IsReferenceExist(t.Context(), restricted, secondRef))
+			})
+
 			pushErr = gitcmd.NewCommand("push", "-o", "secret_scanning.allow=true", "origin").
 				AddDynamicArguments("HEAD:"+firstRef, "HEAD:"+secondRef).WithDir(secretClone).RunWithStderr(t.Context())
 			require.NoError(t, pushErr)
@@ -729,7 +739,7 @@ func TestBranchroomSmartHTTPWriteGateway(t *testing.T) {
 
 		t.Run("restricted incomplete scans require a recorded override", func(t *testing.T) {
 			defer test.MockVariableValue(&setting.SecretScanning.PushProtection, true)()
-			defer test.MockVariableValue(&secret_service.PushScanLimits.Bytes, int64(200))()
+			defer test.MockVariableValue(&secret_service.PushScanTestLimits.Bytes, new(int64(200)))()
 			clone := t.TempDir()
 			require.NoError(t, git.Clone(t.Context(), writerURL.String(), clone, git.CloneRepoOptions{}))
 			commit := commitBranchroomFakeEnvironment(t, clone, strings.Repeat("plain fixture text\n", 24), "add bounded scan fixture")
