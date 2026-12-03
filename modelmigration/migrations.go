@@ -485,6 +485,7 @@ func prepareBranchroomMigrationTasks() []*migration {
 		newMigration(18, "Add repository migration report", v29.AddRepoMigrationReport),
 		newMigration(19, "Bind legacy agent token sponsors to their owners", v29.BindBranchroomTokenSponsors),
 		newMigration(20, "Add Branchroom environments", v29.AddBranchroomEnvironments),
+		newMigration(21, "Add Branchroom restricted reviews", v29.AddBranchroomReviews),
 	}
 }
 

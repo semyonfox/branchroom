@@ -26,7 +26,9 @@ var errWorkspaceReadDenied = errors.New("Branchroom workspace read denied")
 type authorizeWorkspaceReadRequest struct {
 	RepoID       int64
 	WorkspaceKey string
+	RouteKey     string
 	UserID       int64
+	Review       reviewAuditTarget
 }
 
 // AuthorizeWorkspaceGitHTTPReadRequest identifies a smart HTTP read request by
@@ -56,6 +58,7 @@ type workspaceReadIdentity struct {
 	scopeID      int64
 	workspaceKey string
 	routeKey     string
+	review       reviewAuditTarget
 }
 
 func (identity workspaceReadIdentity) matches(workspace *branchroom_model.Workspace) bool {
@@ -69,13 +72,25 @@ func (identity workspaceReadIdentity) matches(workspace *branchroom_model.Worksp
 }
 
 // authorizeWorkspaceRead resolves one ready isolated store only after a fresh
-// direct-user policy decision. It has no route, URL, CLI, or Git transport caller.
+// direct-user policy decision. It is used by in-process callers, including the review service.
 func authorizeWorkspaceRead(ctx context.Context, request authorizeWorkspaceReadRequest) (gitrepo.RepositoryFacade, error) {
 	if !setting.Branchroom.Enabled {
 		return nil, workspaceReadNotFound()
 	}
 	if request.RepoID <= 0 || request.UserID <= 0 {
 		return nil, workspaceReadNotFound()
+	}
+	if request.RouteKey != "" {
+		workspace, err := workspaceForReview(ctx, request.RepoID, request.RouteKey)
+		if err != nil {
+			return nil, err
+		}
+		return authorizeWorkspaceReadByIdentity(ctx, request.RepoID, request.UserID, workspaceReadIdentity{
+			workspaceID: workspace.ID,
+			scopeID:     workspace.ScopeID,
+			routeKey:    request.RouteKey,
+			review:      request.Review,
+		}, branchroom_model.SurfaceWeb)
 	}
 	if !branchroom_model.IsCanonicalUUID(request.WorkspaceKey) || db.InTransaction(ctx) {
 		return nil, workspaceReadNotFound()
@@ -146,7 +161,7 @@ func authorizeWorkspaceReadByIdentity(ctx context.Context, repoID, userID int64,
 			if err := lockRepositoryLifecycle(txCtx, repoID); err != nil {
 				return authorizedWorkspaceRead{}, err
 			}
-		case branchroom_model.SurfaceGitHTTP:
+		case branchroom_model.SurfaceGitHTTP, branchroom_model.SurfaceWeb:
 			if err := lockRepositoryLifecycleForRead(txCtx, repoID); err != nil {
 				return authorizedWorkspaceRead{}, err
 			}
@@ -178,7 +193,7 @@ func authorizeWorkspaceReadByIdentity(ctx context.Context, repoID, userID int64,
 			return authorizedWorkspaceRead{}, err
 		}
 		if scope.RepoID == repoID && scope.Kind == branchroom_model.ScopeKindRepository && scope.State == branchroom_model.ScopeStateActive && (workspace.State != branchroom_model.WorkspaceStateReady || !WorkspaceStoreAvailable(workspace)) {
-			if err := recordWorkspaceReadUnavailable(txCtx, scope, workspace, actor, ceiling, surface); err != nil {
+			if err := recordWorkspaceReadUnavailable(txCtx, scope, workspace, actor, ceiling, surface, identity.review); err != nil {
 				return authorizedWorkspaceRead{}, err
 			}
 			return authorizedWorkspaceRead{denied: true}, nil
@@ -193,6 +208,7 @@ func authorizeWorkspaceReadByIdentity(ctx context.Context, repoID, userID int64,
 			ResourceType: branchroom_model.ResourceTypeWorkspace,
 			ResourceID:   workspaceResourceID(workspace.WorkspaceKey),
 			Surface:      surface,
+			review:       identity.review,
 		})
 		if err != nil {
 			return authorizedWorkspaceRead{}, err
@@ -271,9 +287,10 @@ func authorizeWorkspaceWriteByIdentity(ctx context.Context, repoID, userID int64
 	return restricted, nil
 }
 
-func recordWorkspaceReadUnavailable(ctx context.Context, scope *branchroom_model.Scope, workspace *branchroom_model.Workspace, actor Actor, ceiling RepositoryCeiling, surface branchroom_model.Surface) error {
+func recordWorkspaceReadUnavailable(ctx context.Context, scope *branchroom_model.Scope, workspace *branchroom_model.Workspace, actor Actor, ceiling RepositoryCeiling, surface branchroom_model.Surface, review reviewAuditTarget) error {
 	now := timeutil.TimeStampNow()
 	_, err := branchroom_model.RecordDecisionAndAudit(ctx, scope, &branchroom_model.Decision{
+		Details:         review.details(),
 		ScopeID:         scope.ID,
 		RepoID:          scope.RepoID,
 		ActorType:       actor.Type,

@@ -1,0 +1,40 @@
+{{template "base/head" .}}
+<div role="main" class="page-content repository">
+	{{template "repo/header" .}}
+	<div class="ui container">
+		{{template "base/alert" .}}
+		<h1>{{ctx.Locale.Tr "repo.branchroom.reviews"}}</h1>
+		{{range .ReviewWorkspaces}}
+			{{$workspaceURL := printf "%s/-/branchroom/reviews/workspaces/%s" $.RepoLink .RouteKey}}
+			<section class="ui segment">
+				<h2>{{.Name}}</h2>
+				{{if .Reviews}}
+					<ul class="ui list">
+						{{range .Reviews}}
+							<li><a href="{{$workspaceURL}}/{{.ID}}">{{.Title}}</a></li>
+						{{end}}
+					</ul>
+				{{else}}
+					<p>{{ctx.Locale.Tr "repo.branchroom.review_empty"}}</p>
+				{{end}}
+				{{if .CanWrite}}
+					<details>
+						<summary>{{ctx.Locale.Tr "repo.branchroom.review_create"}}</summary>
+						<form class="ui form tw-mt-3" action="{{$workspaceURL}}" method="post">
+							<div class="required field">
+								<label for="branchroom-review-title-{{.RouteKey}}">{{ctx.Locale.Tr "repo.branchroom.review_title"}}</label>
+								<input id="branchroom-review-title-{{.RouteKey}}" name="title" maxlength="255" required>
+							</div>
+							<div class="required field">
+								<label for="branchroom-review-branch-{{.RouteKey}}">{{ctx.Locale.Tr "repo.branchroom.review_branch"}}</label>
+								<input id="branchroom-review-branch-{{.RouteKey}}" name="branch" placeholder="branchroom/" maxlength="266" required>
+							</div>
+							<button type="submit" class="ui primary button">{{ctx.Locale.Tr "repo.branchroom.review_create"}}</button>
+						</form>
+					</details>
+				{{end}}
+			</section>
+		{{end}}
+	</div>
+</div>
+{{template "base/footer" .}}

@@ -218,7 +218,7 @@ Verified for the supported deployment, with evidence in `review-2026-11.md`:
 Not done, so not supported:
 
 - An independent security review. Required before internet exposure.
-- Restricted pull requests, reviews, CI and publication to the public repository.
+- Restricted CI and publication to the public repository.
 - SSH and LFS for restricted workspaces.
 - An audit viewer, an audit retention period and per-user rate limits.
 - Environment materialization and key management.
@@ -378,6 +378,23 @@ If new changes need review, move back to `pr/needs-review`, remove `land` and
 cancel the scheduled merge. Agents should read readiness again after a new head
 commit and before asking to land. When using MCP `set_labels`, preserve unrelated
 label names because it replaces the full label set.
+
+## Restricted reviews
+
+Open **Restricted reviews** from the Branchroom access page. A current clone
+grant lets you read reviews in that workspace. To let someone start a review,
+add revisions or submit a verdict, select **Can review** when saving their
+access in **Settings → Branchroom**. Review access works with read-only clone
+access. Remove clone access to block the person's next review-page request.
+
+Start a review by naming an existing `branchroom/*` branch. Branchroom compares
+the pinned revision to the workspace's public base. After another push, use
+**Add latest revision** to review the new commit. The previous diff and
+responses stay on the earlier revision. Purging the workspace deletes those
+reviews and retains the scope's audit chain.
+
+Review comments and verdicts are visible inside the workspace only. The public
+pull request list, search, inbox and notifications do not include them.
 
 ## Path reviewer rules
 

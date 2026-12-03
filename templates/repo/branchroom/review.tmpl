@@ -1,0 +1,57 @@
+{{template "base/head" .}}
+{{$view := .ReviewView}}
+{{$reviewURL := .ReviewURL}}
+<div role="main" class="page-content repository">
+	{{template "repo/header" .}}
+	<div class="ui container">
+		{{template "base/alert" .}}
+		<a href="{{.RepoLink}}/-/branchroom/reviews">{{ctx.Locale.Tr "repo.branchroom.reviews"}}</a>
+		<h1 class="tw-wrap-anywhere">{{$view.Review.Title}}</h1>
+		<p class="tw-wrap-anywhere"><code>{{$view.Review.Ref}}</code></p>
+		<p>{{ctx.Locale.Tr (printf "repo.branchroom.review_status_%s" $view.Status)}}</p>
+		{{if $view.CanWrite}}
+			<form action="{{$reviewURL}}/revisions" method="post">
+				<button type="submit" class="ui button">{{ctx.Locale.Tr "repo.branchroom.review_add_revision"}}</button>
+			</form>
+		{{end}}
+		<section class="ui segment">
+			<h2>{{ctx.Locale.Tr "repo.branchroom.review_diff"}}</h2>
+			<p class="tw-break-all">{{ctx.Locale.Tr "repo.branchroom.review_base"}} <code>{{$view.BaseSHA}}</code></p>
+			<nav aria-label="{{ctx.Locale.Tr "repo.branchroom.review_revisions"}}" class="ui horizontal list">
+				{{range $view.Revisions}}
+					<a class="item" href="{{$reviewURL}}/revisions/{{.ID}}" {{if eq .ID $view.Revision.ID}}aria-current="page"{{end}}><code>{{ShortSha .CommitSHA}}</code></a>
+				{{end}}
+			</nav>
+			<p class="tw-break-all"><code>{{$view.Revision.CommitSHA}}</code></p>
+			{{template "repo/branchroom/review_diff" $view}}
+		</section>
+		<section class="ui segment">
+			<h2>{{ctx.Locale.Tr "repo.branchroom.review_conversation"}}</h2>
+			{{range $view.Responses}}
+				{{with index $.ReviewAuthors .AuthorID}}<strong>{{.Name}}</strong> · {{end}}
+				{{ctx.Locale.Tr (printf "repo.branchroom.review_verdict_%s" .Verdict)}} · {{DateUtils.TimeSince .CreatedUnix}}
+				{{if .Body}}<p class="tw-whitespace-pre-wrap tw-break-words">{{.Body}}</p>{{end}}
+			{{else}}
+				<p>{{ctx.Locale.Tr "repo.branchroom.review_no_responses"}}</p>
+			{{end}}
+			{{if $view.CanWrite}}
+				<form class="ui form tw-mt-3" action="{{$reviewURL}}/revisions/{{$view.Revision.ID}}/responses" method="post">
+					<div class="field">
+						<label for="branchroom-review-body">{{ctx.Locale.Tr "repo.branchroom.review_comment"}}</label>
+						<textarea id="branchroom-review-body" name="body" rows="3" maxlength="16384"></textarea>
+					</div>
+					<div class="field">
+						<label for="branchroom-review-verdict">{{ctx.Locale.Tr "repo.branchroom.review_result"}}</label>
+						<select id="branchroom-review-verdict" name="verdict">
+							<option value="comment">{{ctx.Locale.Tr "repo.branchroom.review_verdict_comment"}}</option>
+							<option value="approve">{{ctx.Locale.Tr "repo.branchroom.review_verdict_approve"}}</option>
+							<option value="request_changes">{{ctx.Locale.Tr "repo.branchroom.review_verdict_request_changes"}}</option>
+						</select>
+					</div>
+					<button type="submit" class="ui primary button">{{ctx.Locale.Tr "repo.branchroom.review_submit"}}</button>
+				</form>
+			{{end}}
+		</section>
+	</div>
+</div>
+{{template "base/footer" .}}

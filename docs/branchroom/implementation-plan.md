@@ -855,9 +855,9 @@ OAuth2 JWTs in either Basic credential position and Actions tokens are refused.
 - Exercise self-hosted recovery, restricted backup/restore, and stale-session
   reconciliation before treating the transport as a broader collaboration workflow.
 
-The narrow Git-only self-hosted V1 is direct-user clone and protected push over the
-isolated HTTPS transport only. Out of V1 stay SSH, LFS, normal Git HTTP outside the
-restricted route, API and CLI, archives and raw paths, pull requests, reviews, search,
+The self-hosted V1 supports direct-user clone and protected push over the
+isolated HTTPS transport, plus scoped review on the web. Out of V1 stay SSH, LFS, normal Git HTTP outside the
+restricted route, API and CLI, archives and raw paths, public pull requests, search,
 notifications and webhooks, Actions, runners, artifacts and caches, environment
 materialization and KMS, promotion and retention, hosted and multitenant operation,
 per-role histories, and partial clones.
@@ -870,9 +870,9 @@ Work:
 - Decide v1 behaviour for wikis, repository archives, blame, raw-file URLs, badges,
   releases, packages, dependency metadata, imports, exports, mirrors, forks, and
   attachments. Unsupported operations must reject a restricted workspace clearly.
-- Add a restricted pull-request mapping and make comments, reviews, commit statuses,
-  checks, logs, artifacts, search, feeds, notifications, webhooks, and API
-  pagination inherit its scope.
+- Restricted reviews use the workspace's public base and a pinned source
+  revision. Clone access gates reading, and a direct review grant gates writing.
+  Review history stays on Branchroom's scoped pages.
 - Test direct storage URLs, cache keys, index queries, and backup jobs as
   authorization boundaries, not only web pages.
 
@@ -971,6 +971,8 @@ must be added to this inventory before it is enabled.
 | Web and API                      | `routers/web/` and `routers/api/`                                                  | Lists, counters, pages, raw files, archives, diffs, blame, autocomplete, and pagination hide inaccessible work before response construction.                                                       |
 | Search, feeds, and notifications | Search models, `services/feed/`, and notification handlers                         | An inaccessible workspace contributes no name, count, ID, link, payload, or timing clue.                                                                                                           |
 | Webhooks                         | `services/webhook/`                                                                | Creation, delivery, replay, payload persistence, retry, and diagnostics inherit the scope.                                                                                                         |
+| Restricted review routes         | `routers/web/repo/branchroom_review.go`                                           | A revoked or ungranted reader, impersonated session, or anonymous caller gets the same 404. Creating reviews, adding revisions and submitting responses also require a live direct review grant. |
+| Restricted review secondary views | Branchroom-owned review, revision and response tables                             | The full review cycle leaves ordinary issue, comment, notification, feed and webhook-task rows unchanged. |
 | Actions                          | Actions models, services, and storage                                              | Logs, artifacts, caches, coverage, statuses, runner diagnostics, and job tokens cannot cross the scope.                                                                                            |
 | Object storage and backups       | Storage adapters and deployment jobs                                               | A signed or direct object URL, backup, restore, garbage collector, or cache key cannot bypass the policy or combine stores.                                                                        |
 | Promotion                        | Publication service                                                                | Only the approved patch reaches the public store. Private comments, rejected attempts, earlier commits, logs, and attachments remain restricted.                                                   |

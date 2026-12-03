@@ -183,8 +183,8 @@ func TestDBEvaluatorReadSourceAllowsOnlyDedicatedSurfacesAndDirectUsers(t *testi
 	request.Surface = branchroom_model.SurfaceWeb
 	decision, err = evaluator.Evaluate(ctx, request)
 	require.NoError(t, err)
-	assert.False(t, decision.Allowed)
-	assert.Equal(t, ReasonReadSourceUnavailable, decision.ReasonCode)
+	assert.True(t, decision.Allowed)
+	assert.Equal(t, grant.ID, decision.GrantID)
 
 	request.Surface = branchroom_model.SurfaceGitHTTP
 	request.Actor = Actor{Type: branchroom_model.ActorTypeDeployKey, ID: 5}

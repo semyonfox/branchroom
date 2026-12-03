@@ -137,6 +137,9 @@ func PurgeWorkspace(ctx context.Context, request PurgeWorkspaceRequest) (*branch
 		if err != nil {
 			return err
 		}
+		if err := branchroom_model.DeleteWorkspaceReviews(txCtx, current.ID); err != nil {
+			return err
+		}
 		return transitionLockedWorkspace(txCtx, scope, current, branchroom_model.WorkspaceStatePurged, "", purgedAt, request.Actor, request.Surface, request.RequestID)
 	})
 	if err != nil {
