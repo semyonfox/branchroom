@@ -136,7 +136,11 @@ func CheckReceiveRefPolicyV0(update ReceiveRefUpdate) error {
 	if isZeroOID(update.NewOID) {
 		return ErrRefDeletionDenied
 	}
-	name, ok := strings.CutPrefix(update.Ref, branchroomRefPrefix)
+	return CheckRestrictedBranchRef(update.Ref)
+}
+
+func CheckRestrictedBranchRef(ref string) error {
+	name, ok := strings.CutPrefix(ref, branchroomRefPrefix)
 	if !ok {
 		return ErrRefOutsideNamespace
 	}

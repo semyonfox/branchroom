@@ -1,0 +1,6 @@
+{{if .DiffTruncated}}<p class="ui warning message">{{ctx.Locale.Tr "repo.branchroom.review_diff_truncated"}}</p>{{end}}
+{{if .Diff}}
+	<pre class="tw-overflow-x-auto tw-max-w-full"><code>{{.Diff}}</code></pre>
+{{else}}
+	<p>{{ctx.Locale.Tr "repo.branchroom.review_no_changes"}}</p>
+{{end}}

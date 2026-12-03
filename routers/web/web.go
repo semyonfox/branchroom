@@ -1176,6 +1176,15 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 	m.Get("/{username}/{reponame}/-/branchroom", skipGoGet, repo.BranchroomSourceHandoffHeaders,
 		context.RepoAssignment, reqUnitCodeReader, repo.BranchroomSourceHandoffs)
 
+	m.Group("/{username}/{reponame}/-/branchroom/reviews", func() {
+		m.Get("", repo.BranchroomReviews)
+		m.Post("/workspaces/{workspaceKey}", repo.BranchroomCreateReview)
+		m.Get("/{reviewID}", repo.BranchroomReview)
+		m.Post("/{reviewID}/revisions", repo.BranchroomAddReviewRevision)
+		m.Get("/{reviewID}/revisions/{revisionID}", repo.BranchroomReview)
+		m.Post("/{reviewID}/revisions/{revisionID}/responses", repo.BranchroomSubmitReview)
+	}, skipGoGet, repo.BranchroomSourceHandoffHeaders, repo.RequireBranchroomReviewDoer, context.RepoAssignment)
+
 	m.Group("/{username}/{reponame}/-", func() {
 		m.Get("/mentions-in-repo", repo.GetMentionsInRepo)
 	}, optSignIn, context.RepoAssignment, reqUnitsWithMentions)

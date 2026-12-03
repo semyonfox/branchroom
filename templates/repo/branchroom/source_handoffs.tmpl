@@ -8,6 +8,7 @@
 			<p>{{ctx.Locale.Tr "repo.branchroom.source_handoffs_desc"}}</p>
 			<div class="ui warning message">{{ctx.Locale.Tr "repo.branchroom.source_handoffs_auth"}}</div>
 			<p>{{ctx.Locale.Tr "repo.branchroom.recovery"}}</p>
+			<p><a href="{{.RepoLink}}/-/branchroom/reviews">{{ctx.Locale.Tr "repo.branchroom.reviews"}}</a></p>
 			<div class="ui list">
 				{{range $index, $handoff := .BranchroomSourceHandoffs}}
 					<div class="item">

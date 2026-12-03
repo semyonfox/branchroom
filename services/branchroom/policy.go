@@ -202,7 +202,7 @@ func (e *DBEvaluator) Evaluate(ctx context.Context, request Request) (Decision, 
 			// This checks only the logical key shape. authorizeWorkspaceRead binds it
 			// to a ready persisted workspace before returning a storage facade. The
 			// Git HTTP surface is reachable only through its dedicated authorizer.
-			if (request.Surface != branchroom_model.SurfaceSystem && request.Surface != branchroom_model.SurfaceGitHTTP) || request.Actor.Type != branchroom_model.ActorTypeUser {
+			if (request.Surface != branchroom_model.SurfaceSystem && request.Surface != branchroom_model.SurfaceGitHTTP && request.Surface != branchroom_model.SurfaceWeb) || request.Actor.Type != branchroom_model.ActorTypeUser {
 				return e.record(txCtx, scope, result, request, now, branchroom_model.DecisionResultDeny, ReasonReadSourceUnavailable, 0)
 			}
 			if scope.Kind != branchroom_model.ScopeKindRepository || request.ResourceType != branchroom_model.ResourceTypeWorkspace || !isWorkspaceResourceID(request.ResourceID) {
@@ -211,6 +211,13 @@ func (e *DBEvaluator) Evaluate(ctx context.Context, request Request) (Decision, 
 		case branchroom_model.ActionWriteSource:
 			if request.Surface != branchroom_model.SurfaceGitHTTP || request.Actor.Type != branchroom_model.ActorTypeUser {
 				return e.record(txCtx, scope, result, request, now, branchroom_model.DecisionResultDeny, ReasonWriteSourceUnavailable, 0)
+			}
+			if scope.Kind != branchroom_model.ScopeKindRepository || request.ResourceType != branchroom_model.ResourceTypeWorkspace || !isWorkspaceResourceID(request.ResourceID) {
+				return e.record(txCtx, scope, result, request, now, branchroom_model.DecisionResultDeny, ReasonResourceMismatch, 0)
+			}
+		case branchroom_model.ActionWriteReview:
+			if request.Surface != branchroom_model.SurfaceWeb || request.Actor.Type != branchroom_model.ActorTypeUser {
+				return e.record(txCtx, scope, result, request, now, branchroom_model.DecisionResultDeny, ReasonUnsupportedAction, 0)
 			}
 			if scope.Kind != branchroom_model.ScopeKindRepository || request.ResourceType != branchroom_model.ResourceTypeWorkspace || !isWorkspaceResourceID(request.ResourceID) {
 				return e.record(txCtx, scope, result, request, now, branchroom_model.DecisionResultDeny, ReasonResourceMismatch, 0)
@@ -300,7 +307,7 @@ func findMatchingGrant(ctx context.Context, scope *branchroom_model.Scope, reque
 			if grant.SubjectType != branchroom_model.SubjectTypeUser && grant.SubjectType != branchroom_model.SubjectTypeTeam {
 				continue
 			}
-		case branchroom_model.ActionWriteSource:
+		case branchroom_model.ActionWriteSource, branchroom_model.ActionWriteReview:
 			if grant.SubjectType != branchroom_model.SubjectTypeUser {
 				continue
 			}

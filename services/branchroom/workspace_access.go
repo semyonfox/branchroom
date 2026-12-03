@@ -27,6 +27,8 @@ type authorizeWorkspaceReadRequest struct {
 	RepoID       int64
 	WorkspaceKey string
 	UserID       int64
+	Web          bool
+	Silent       bool
 }
 
 // AuthorizeWorkspaceGitHTTPReadRequest identifies a smart HTTP read request by
@@ -69,7 +71,7 @@ func (identity workspaceReadIdentity) matches(workspace *branchroom_model.Worksp
 }
 
 // authorizeWorkspaceRead resolves one ready isolated store only after a fresh
-// direct-user policy decision. It has no route, URL, CLI, or Git transport caller.
+// direct-user policy decision. It is used by in-process callers, including the review service.
 func authorizeWorkspaceRead(ctx context.Context, request authorizeWorkspaceReadRequest) (gitrepo.RepositoryFacade, error) {
 	if !setting.Branchroom.Enabled {
 		return nil, workspaceReadNotFound()
@@ -77,7 +79,7 @@ func authorizeWorkspaceRead(ctx context.Context, request authorizeWorkspaceReadR
 	if request.RepoID <= 0 || request.UserID <= 0 {
 		return nil, workspaceReadNotFound()
 	}
-	if !branchroom_model.IsCanonicalUUID(request.WorkspaceKey) || db.InTransaction(ctx) {
+	if !branchroom_model.IsCanonicalUUID(request.WorkspaceKey) || (!request.Web && db.InTransaction(ctx)) {
 		return nil, workspaceReadNotFound()
 	}
 
@@ -88,11 +90,15 @@ func authorizeWorkspaceRead(ctx context.Context, request authorizeWorkspaceReadR
 		}
 		return nil, err
 	}
+	surface := branchroom_model.SurfaceSystem
+	if request.Web {
+		surface = branchroom_model.SurfaceWeb
+	}
 	return authorizeWorkspaceReadByIdentity(ctx, request.RepoID, request.UserID, workspaceReadIdentity{
 		workspaceID:  initial.ID,
 		scopeID:      initial.ScopeID,
 		workspaceKey: request.WorkspaceKey,
-	}, branchroom_model.SurfaceSystem)
+	}, surface, request.Silent)
 }
 
 // AuthorizeWorkspaceGitHTTPRead resolves one ready isolated store for a direct
@@ -114,7 +120,7 @@ func AuthorizeWorkspaceGitHTTPRead(ctx context.Context, request AuthorizeWorkspa
 		workspaceID: initial.ID,
 		scopeID:     initial.ScopeID,
 		routeKey:    request.RouteKey,
-	}, branchroom_model.SurfaceGitHTTP)
+	}, branchroom_model.SurfaceGitHTTP, false)
 }
 
 // AuthorizeWorkspaceGitHTTPWrite resolves one ready isolated store for a user
@@ -139,14 +145,14 @@ func AuthorizeWorkspaceGitHTTPWrite(ctx context.Context, request AuthorizeWorksp
 	})
 }
 
-func authorizeWorkspaceReadByIdentity(ctx context.Context, repoID, userID int64, identity workspaceReadIdentity, surface branchroom_model.Surface) (gitrepo.RepositoryFacade, error) {
+func authorizeWorkspaceReadByIdentity(ctx context.Context, repoID, userID int64, identity workspaceReadIdentity, surface branchroom_model.Surface, silent bool) (gitrepo.RepositoryFacade, error) {
 	authorized, err := db.WithTx2(ctx, func(txCtx context.Context) (authorizedWorkspaceRead, error) {
 		switch surface {
 		case branchroom_model.SurfaceSystem:
 			if err := lockRepositoryLifecycle(txCtx, repoID); err != nil {
 				return authorizedWorkspaceRead{}, err
 			}
-		case branchroom_model.SurfaceGitHTTP:
+		case branchroom_model.SurfaceGitHTTP, branchroom_model.SurfaceWeb:
 			if err := lockRepositoryLifecycleForRead(txCtx, repoID); err != nil {
 				return authorizedWorkspaceRead{}, err
 			}
@@ -176,6 +182,17 @@ func authorizeWorkspaceReadByIdentity(ctx context.Context, repoID, userID int64,
 		ceiling, _, err := resolveDirectUserRepositoryCeiling(txCtx, repoID, actor)
 		if err != nil {
 			return authorizedWorkspaceRead{}, err
+		}
+		if silent {
+			if !ceiling.CodeRead || scope.Kind != branchroom_model.ScopeKindRepository || scope.State != branchroom_model.ScopeStateActive ||
+				workspace.State != branchroom_model.WorkspaceStateReady || !WorkspaceStoreAvailable(workspace) {
+				return authorizedWorkspaceRead{denied: true}, nil
+			}
+			grant, _, err := findMatchingGrant(txCtx, scope, Request{Actor: actor, Action: branchroom_model.ActionReadSource}, timeutil.TimeStampNow())
+			if err != nil || grant == nil {
+				return authorizedWorkspaceRead{denied: true}, err
+			}
+			return authorizedWorkspaceRead{storeID: workspace.StoreID}, nil
 		}
 		if scope.RepoID == repoID && scope.Kind == branchroom_model.ScopeKindRepository && scope.State == branchroom_model.ScopeStateActive && (workspace.State != branchroom_model.WorkspaceStateReady || !WorkspaceStoreAvailable(workspace)) {
 			if err := recordWorkspaceReadUnavailable(txCtx, scope, workspace, actor, ceiling, surface); err != nil {

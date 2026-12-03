@@ -82,6 +82,7 @@
 							{{range .People}}
 								{{$access := ctx.Locale.Tr "repo.settings.branchroom.access_discover"}}
 								{{if eq .Level "write_source"}}{{$access = ctx.Locale.Tr "repo.settings.branchroom.access_write"}}{{else if eq .Level "read_source"}}{{$access = ctx.Locale.Tr "repo.settings.branchroom.access_read"}}{{end}}
+								{{if .CanReview}}{{$access = printf "%s · %s" $access (ctx.Locale.Tr "repo.settings.branchroom.access_review")}}{{end}}
 								{{template "repo/settings/branchroom_access_row" (dict "Name" .Name "Access" $access "Grant" . "ModalID" (printf "%d-person-%d" $scope.ID .UserID) "RenewURL" (printf "%s/settings/branchroom/scopes/%d/people/%d/renew" $.RepoLink $scope.ID .UserID) "RevokeURL" (printf "%s/settings/branchroom/scopes/%d/people/%d/revoke" $.RepoLink $scope.ID .UserID) "Expiry" $.BranchroomRenewExpiry)}}
 							{{end}}
 							{{range .TeamGrants}}
@@ -114,6 +115,12 @@
 									<button type="submit" class="ui primary button">{{ctx.Locale.Tr "repo.settings.branchroom.access_give"}}</button>
 								</div>
 							</div>
+							{{if .CanGrantSourceRead}}
+								<label class="flex-text-inline">
+									<input type="checkbox" name="review" value="true">
+									{{ctx.Locale.Tr "repo.settings.branchroom.access_review"}}
+								</label>
+							{{end}}
 							<details class="tw-mt-2">
 								<summary>{{ctx.Locale.Tr "repo.settings.branchroom.access_schedule"}}</summary>
 								<div class="tw-mt-2">{{template "repo/settings/branchroom_time_fields" (dict "prefix" (printf "branchroom-access-%d" .ID))}}</div>
