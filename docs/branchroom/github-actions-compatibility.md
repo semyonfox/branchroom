@@ -2,7 +2,7 @@
 
 Branchroom runs workflows with Gitea Actions and reads `.github/workflows` as it is. Most CI workflows run without edits once a runner and the secrets are in place. This page lists what does not.
 
-It was checked on 16 November 2026 by putting a typical CI workflow through Branchroom's workflow parser and trigger matching. The workflow had push, pull request, schedule, manual and merge queue triggers, a matrix test job with a service container, a deploy job with an environment and a reusable release workflow. No job was run on a runner, so the rows marked "runner" follow from how runners are set up and were not tested.
+It was checked on 16 November 2026 by putting a typical CI workflow through Branchroom's workflow parser and trigger matching. The workflow had push, pull request, schedule, manual and merge queue triggers, a matrix test job with a service container, a deploy job with an environment and a reusable release workflow. No job was run on a runner, so the rows marked "runner" follow from how runners are set up and were not tested. The merge queue rows were updated on 3 December 2026, when Gitea's merge queue arrived.
 
 ## What carries over
 
@@ -20,9 +20,8 @@ It was checked on 16 November 2026 by putting a typical CI workflow through Bran
 | `runs-on: ubuntu-latest` | There are no hosted runners. The job waits until a runner with that label is online. | Register a runner that offers the labels your workflows use. |
 | `secrets.NAME` | Empty until the secret is entered again. Secret values can not be copied from GitHub. | Enter each secret in the repository or organisation settings. |
 | `environment: production` | Works once the environment exists here, with its values, required approval and allowed branches. Environment variables, wait timers and deployment statuses don't exist. An environment nobody created gives the job nothing and holds nothing back. | Create the environment and enter its values, see [Environments](environments.md). |
-| `on: merge_group` | Never fires. There is no merge queue. | Rely on the `pull_request` run and the "branch must be up to date" rule. |
 | `on:` `deployment`, `deployment_status`, `check_run`, `check_suite`, `status`, `repository_dispatch`, `label`, `milestone`, `discussion`, `discussion_comment`, `page_build`, `public`, `watch`, `branch_protection_rule` | Never fire, and nothing warns you. A workflow with only these triggers never runs. | Trigger from `push`, `workflow_dispatch` or `workflow_run`. |
-| `pull_request` with `types:` `ready_for_review`, `converted_to_draft`, `locked`, `unlocked`, `auto_merge_enabled`, `auto_merge_disabled`, `enqueued`, `dequeued` | Those types never fire. The other types work. | Drop them, or use `opened`, `synchronize` and `reopened`. |
+| `pull_request` with `types:` `ready_for_review`, `converted_to_draft`, `locked`, `unlocked`, `auto_merge_enabled`, `auto_merge_disabled` | Those types never fire. The other types work. | Drop them, or use `opened`, `synchronize` and `reopened`. |
 | `release` with `types:` `created`, `released`, `prereleased`, `unpublished`, `deleted` | Those types never fire. | Use `published` or `edited`. |
 | `uses: org/shared/.github/workflows/x.yml@v1` | A reusable workflow in another repository is looked up on this instance, not on GitHub. The job fails if that repository is not here. | Migrate the shared repository under the same owner and name. |
 | `uses: actions/checkout@v4` and other actions | Downloaded from github.com by the runner. Private actions on GitHub can not be fetched. | Give runners access to github.com. Migrate private actions and reference them by full URL. |
