@@ -69,6 +69,9 @@
 
 				{{if and (ne .State "retired") (ne .WorkspaceState "purged")}}
 					{{$hasAccess := or .People .TeamGrants}}
+					{{if $hasAccess}}
+						<p class="help tw-mt-2">{{ctx.Locale.Tr "repo.settings.branchroom.access_revoke_help"}}</p>
+					{{end}}
 					<table class="ui very basic table branchroom-access-table">
 						<thead>
 							<tr>
@@ -196,6 +199,7 @@
 								<form class="ui form" action="{{$.RepoLink}}/settings/branchroom/people/{{$person.ID}}/remove" method="post">
 									<div class="content">
 										<p>{{ctx.Locale.Tr "repo.settings.branchroom.remove_person_confirm" $person.Name}}</p>
+										<p>{{ctx.Locale.Tr "repo.settings.branchroom.access_revoke_help"}}</p>
 										<div class="field"><label><input type="checkbox" name="remove_collaborator" value="true" checked> {{ctx.Locale.Tr "repo.settings.branchroom.remove_collaborator"}}</label></div>
 									</div>
 									{{template "base/modal_actions_confirm" (dict "ModalButtonDangerText" (ctx.Locale.Tr "repo.settings.branchroom.remove_person"))}}

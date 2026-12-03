@@ -119,7 +119,9 @@ func HookPreReceive(ctx *gitea_context.PrivateContext) {
 		}
 	}
 
-	ctx.PlainText(http.StatusOK, "ok")
+	if assertNoPushedSecrets(ourCtx) {
+		ctx.PlainText(http.StatusOK, "ok")
+	}
 }
 
 func preReceiveBranch(ctx *preReceiveContext, oldCommitID, newCommitID string, refFullName git.RefName) {
@@ -166,10 +168,6 @@ func preReceiveBranch(ctx *preReceiveContext, oldCommitID, newCommitID string, r
 	}
 	if isDeletingBranch && branchName == repo.GetPullRequestTargetBranch(ctx) {
 		ctx.PrivateUserErrorf(http.StatusForbidden, "Branch %s is protected from deletion", branchName)
-		return
-	}
-
-	if !isDeletingBranch && !assertNoPushedSecrets(ctx, newCommitID, branchName) {
 		return
 	}
 

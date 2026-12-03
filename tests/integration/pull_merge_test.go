@@ -169,6 +169,34 @@ func TestPullMerge(t *testing.T) {
 	})
 }
 
+func TestPullMergeSecretProtection(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
+		ctx := t.Context()
+		session := loginUser(t, "user1")
+		testRepoFork(t, session, "user2", "repo1", "user1", "repo1", "")
+		func() {
+			defer test.MockVariableValue(&setting.SecretScanning.PushProtection, false)()
+			testEditFile(t, session, "user1", "repo1", "master", "README.md", "TEST=AKIA"+"Q3EGRKMT2OQ5VY7Z\n")
+		}()
+		resp := testPullCreate(t, session, "user1", "repo1", false, "master", "master", "Secret scan fixture")
+		index, err := strconv.ParseInt(path.Base(test.RedirectURL(resp)), 10, 64)
+		require.NoError(t, err)
+		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{OwnerName: "user2", Name: "repo1"})
+		pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{BaseRepoID: repo.ID, Index: index})
+		actor := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "user1"})
+		before, err := git.GetBranchCommitID(ctx, repo, pr.BaseBranch)
+		require.NoError(t, err)
+
+		defer test.MockVariableValue(&setting.SecretScanning.PushProtection, true)()
+		err = pull_service.Merge(ctx, pr.ID, actor, repo_model.MergeStyleMerge, "", "Merge scan fixture", false)
+		require.ErrorContains(t, err, "AWS access key in README.md")
+		after, err := git.GetBranchCommitID(ctx, repo, pr.BaseBranch)
+		require.NoError(t, err)
+		assert.Equal(t, before, after)
+		assert.False(t, unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID}).HasMerged)
+	})
+}
+
 func TestPullRebase(t *testing.T) {
 	onGiteaRun(t, func(t *testing.T, giteaURL *url.URL) {
 		preparePullMergeWebhook(t, 1)

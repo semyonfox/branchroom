@@ -4,6 +4,9 @@ An environment, like `staging` or `production`, holds the values a deploy needs,
 
 Create one under Settings, Actions, Environments, or with `PUT /api/v1/repos/{owner}/{repo}/environments/{name}`.
 
+For teams that need to keep an encrypted dotenv file in Git, see
+[Sharing encrypted dotenv files with SOPS and age](sops-dotenv.md).
+
 ## Using values in CI
 
 A job that names the environment gets its values as secrets, over any repository or organisation secret with the same name.

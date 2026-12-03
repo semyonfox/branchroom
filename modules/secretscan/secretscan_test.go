@@ -39,22 +39,38 @@ func TestPatch(t *testing.T) {
 		"commit:aaa",
 		"--- a/.env",
 		"+++ b/.env",
+		"@@ -1 +1 @@",
 		"-OLD=" + key, // removing a secret is fine
 		"+NEW=" + strings.Repeat(" ", 1024*1024) + key,
 		"commit:bbb",
 		"+++ b/README.md",
+		"@@ -0,0 +1 @@",
 		"+nothing here",
 	}, "\n")
 	findings, err := Patch(strings.NewReader(patch), 5)
 	require.NoError(t, err)
 	assert.Equal(t, []Finding{{Commit: "aaa", Path: ".env", Kind: "AWS access key", Redacted: "AKIAQ3EG********"}}, findings)
+
+	inherited := "AKIA" + "P7DRA5GK4GL3TX7D"
+	for _, tc := range []struct {
+		name, patch string
+	}{
+		{"HeaderLookalike", "--- a/.env\n+++ b/.env\n@@ -0,0 +1 @@\n+++ " + key + "\n"},
+		{"CombinedMergeResolution", "--- a/.env\n+++ b/.env\n@@@ -1 -1 +1,2 @@@\n- left\n -right\n+ " + inherited + "\n++" + key + "\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			findings, err := Patch(strings.NewReader("commit:aaa\n"+tc.patch), 5)
+			require.NoError(t, err)
+			assert.Equal(t, []Finding{{Commit: "aaa", Path: ".env", Kind: "AWS access key", Redacted: "AKIAQ3EG********"}}, findings)
+		})
+	}
 }
 
 func TestCustomPatterns(t *testing.T) {
 	scanner, err := NewScanner(map[string]string{"internal": `company_[A-Za-z0-9]{32}`, "short": `tiny_[0-9]{2}`})
 	require.NoError(t, err)
 	token := "company_" + strings.Repeat("a1B2", 8)
-	findings, err := scanner.Patch(strings.NewReader("commit:aaa\n+++ b/.env\n+TOKEN="+token+"\n+tiny_12"), 5)
+	findings, err := scanner.Patch(strings.NewReader("commit:aaa\n+++ b/.env\n@@ -0,0 +1,2 @@\n+TOKEN="+token+"\n+tiny_12"), 5)
 	require.NoError(t, err)
 	assert.Equal(t, []Finding{
 		{Commit: "aaa", Path: ".env", Kind: "internal", Redacted: "company_********"},
@@ -74,6 +90,10 @@ func TestPatchWithUTF16Blobs(t *testing.T) {
 	require.NoError(t, err)
 	next, err := encoder.Bytes([]byte("UNCHANGED=AKIA" + "Q3EGRKMT2OQ5VY7Z\nADDED=AKIA" + "P7DRA5GK4GL3TX7D\n"))
 	require.NoError(t, err)
+	otherParent, err := encoder.Bytes([]byte("ADDED=AKIA" + "P7DRA5GK4GL3TX7D\n"))
+	require.NoError(t, err)
+	merged, err := encoder.Bytes([]byte("UNCHANGED=AKIA" + "Q3EGRKMT2OQ5VY7Z\nADDED=AKIA" + "P7DRA5GK4GL3TX7D\nMERGED=AKIA" + "K7DRA5GK4GL3TX7D\n"))
+	require.NoError(t, err)
 
 	patch := `commit:aaa
 diff --git a/before b/after
@@ -90,18 +110,24 @@ diff --git a/text b/text
 index 333..444 100644
 --- a/text
 +++ b/text
+@@ -0,0 +1 @@
 +plain content
+diff --combined merged.env
+index 111,555..666
+Binary files differ
 `
 	var reads []string
+	blobs := map[string][]byte{"111": old, "222": next, "555": otherParent, "666": merged}
 	findings, err := new(Scanner).PatchWithBlobs(strings.NewReader(patch), 5, func(oid string) ([]byte, error) {
 		reads = append(reads, oid)
-		return map[string][]byte{"111": old, "222": next}[oid], nil
+		return blobs[oid], nil
 	})
 	require.NoError(t, err)
-	assert.Equal(t, []string{"222", "111", "222"}, reads)
+	assert.Equal(t, []string{"222", "111", "222", "666", "111", "555"}, reads)
 	assert.Equal(t, []Finding{
 		{Commit: "aaa", Path: "after\tfile", Kind: "AWS access key", Redacted: "AKIAP7DR********"},
 		{Commit: "aaa", Path: "new\tfile", Kind: "AWS access key", Redacted: "AKIAQ3EG********"},
 		{Commit: "aaa", Path: "new\tfile", Kind: "AWS access key", Redacted: "AKIAP7DR********"},
+		{Commit: "aaa", Path: "merged.env", Kind: "AWS access key", Redacted: "AKIAK7DR********"},
 	}, findings)
 }

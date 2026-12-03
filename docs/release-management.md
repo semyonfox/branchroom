@@ -2,6 +2,22 @@
 
 This document describes the release cycle, backports, versioning, and the release manager checklist. For everyday contribution workflow, see [CONTRIBUTING.md](../CONTRIBUTING.md).
 
+## Releasing a Branchroom preview
+
+On GitHub Actions, run **Branchroom preview release** on `main` with
+**Build and smoke-test without publishing** selected. Once the dry run passes,
+copy its commit SHA and use it below. Use the next `branchroom-vX.Y.Z` version.
+
+```sh
+git fetch origin main
+commit=PASTE_DRY_RUN_COMMIT_SHA
+git tag -a branchroom-v0.1.0 "$commit" -m "Branchroom preview 0.1.0"
+git push origin refs/tags/branchroom-v0.1.0
+```
+
+Check that GitHub lists the prerelease with the Linux x86-64 binary, its SHA-256
+file and generated notes. See the [preview installation guide](branchroom/self-hosted-demo.md#install-the-preview).
+
 ## Backports and Frontports
 
 ### What is backported?

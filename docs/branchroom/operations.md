@@ -169,9 +169,13 @@ nothing they already created.
 
 Suspected disclosure of restricted source:
 
-1. Revoke the affected grants on the Branchroom settings page. Revocation applies to
-   the next request. One push already claimed may finish.
-2. Rotate the clone URL. Old URLs stop working at once.
+1. Revoke the affected grants in **Settings > Branchroom**. Each new request needs
+   an active grant. Remove any remaining access through teams or direct grants.
+   An already authorised clone or fetch request may finish, but each later Git
+   request is checked again. A push the server already claimed may finish.
+   Anyone who already has a clone or other copy keeps that data.
+2. Rotate the clone URL if it was exposed. Revoking a grant leaves the URL valid
+   for people who still have access. Rotation disables the old URL for all new requests.
 3. Export the audit evidence first, because the audit page is a Branchroom route too.
    To shut everything at once, set `[branchroom] ENABLED = false` and restart. Every
    Branchroom route returns 404 and claimed pushes are rejected in the hook.
@@ -184,18 +188,19 @@ Suspected disclosure of restricted source:
    Run the doctor check to confirm the chain is intact.
    Usernames are resolved when exporting. The recorded actor ID remains the identity
    in the hash chain.
-   Permission decisions describe access at request time. Their `expires_unix` equals
-   `created_unix` because the decision cannot be reused. Grant creation and renewal
+   **Request authorised** records a permission decision. The audit trail does not
+   record whether a clone or fetch delivered any data. Permission decisions expire
+   when created because they cannot be reused. Grant creation and renewal
    events carry `not_before_unix` and `expires_unix` in `details`. Grant creation,
    renewal and revocation also store the grantee username or team name at the time
    of the change. Later renames do not change this evidence.
-   Receive outcome events distinguish `receive_accepted` from `receive_rejected`
-   and include ref names and old/new object IDs. `receive_unconfirmed` means Git did not return a complete status report. It
-   does not prove acceptance or rejection. Treat exports as restricted information.
+   **Push accepted** (`receive_accepted`) means Git confirmed the ref updates.
+   **Push rejected** records a rejection. **Push outcome unconfirmed** means Git
+   returned no complete status report and the outcome is unknown. Receive outcome
+   events include ref names and old/new object IDs when available. Treat exports
+   as restricted information.
 5. Retire the workspace if it should no longer be used, then purge it when its source
    is no longer needed. Repository deletion keeps the audit chain.
-
-Revocation cannot recall source that an authorised client already fetched.
 
 ## Production readiness
 
@@ -273,24 +278,43 @@ Push protection is off by default. Turn it on with:
 PUSH_PROTECTION = true
 ```
 
-A push is rejected when its new commits add a credential with a recognisable
-format, such as an AWS, GitHub, GitLab, Slack, Stripe, Google, OpenAI, Anthropic
-or npm key, or a private key. Protection also applies to restricted workspace
-pushes and UTF-16 files with a byte-order mark. Commit messages are outside the
-scan. A push is scanned for up to 32 MiB of changes or 30 seconds, and anything
-past that limit is not checked. The rejection names the file, the commit and the start of each match. A pusher who knows a match is not a secret can push again
-with `git push -o secret_scanning.allow=true`. Each push that skips a match this
-way leaves a notice under Site Administration, System Notices, with the pusher,
-repository, branch, commit and the redacted matches. Set `ALLOW_BYPASS = false`
-in the same section to refuse the option.
+Push protection checks new commit content in Git pushes to branches, tags,
+AGit and other commit refs, including restricted workspace pushes. It also checks
+web and API file commits, PR merges and branch updates, merge queue landing and
+tags created in Branchroom. Merge commits are checked for lines added relative
+to every parent. A match names the file and commit and shows a redacted prefix.
 
-On the live host this is turned on. git-sync does not pass the override, so a
-commit GitHub already accepted and this check rejects stays on GitHub. That
-branch stops moving onto Branchroom until someone removes the credential or,
-after looking at the commit, pushes it once with the option above. The sync
-engine opens an issue in the affected repository when Branchroom refuses the
-update. The issue does not include the hook message, which contains the start
-of the match.
+The scan excludes history already on ordinary branches or tags or reachable
+from the previous tips of the refs being updated. It also excludes commit and
+tag messages, non-commit ref targets, LFS payloads and binary files. The binary
+exception is UTF-16 with a byte-order mark, up to 1 MiB per file. Wiki writes,
+pull mirrors, push mirror exports, repository migration and import, PR preview
+refs and merge queue staging are outside push protection. A destination that
+receives a push mirror applies its own policy.
+
+An ordinary hook batch of up to 500 refs, a restricted receive or a direct tag
+creation is rejected if its scan exceeds 32 MiB or 30 seconds of wall-clock
+time. Host load affects how much fits in 30 seconds. When
+`ALLOW_BYPASS` is enabled, a pusher can review the commits and retry with
+`git push -o secret_scanning.allow=true` to override a match or incomplete scan.
+The override requires a notice under Site Administration, System Notices, with
+the pusher, repository, refs and the reason or redacted matches. Set
+`ALLOW_BYPASS = false` to disable the override.
+
+For a timeout, retry when the host is less busy. Split large pushes into
+smaller batches of commits where possible. If one commit adds over 32 MiB of
+text, use an allowed override or import the history by migration.
+
+Web merges, Sync Fork and Merge Upstream, web and API file edits, and web and
+API tag creation have no override. If an operation hits a limit, retry a
+timeout or reduce the size of the change. Where ref permissions allow it, an
+operator can prepare the equivalent change locally and push from Git with
+the override enabled. Use migration for bulk imports.
+
+Push protection is enabled on the live host. git-sync sends no override, so a
+rejected ref stops updating in Branchroom and git-sync opens an issue without
+the hook details. Remove any credentials from the incoming commits and
+retry the sync. Use the same recovery options for updates that hit a limit.
 
 ### Custom secret patterns
 
