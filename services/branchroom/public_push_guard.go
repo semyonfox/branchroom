@@ -27,17 +27,14 @@ import (
 	"gitea.dev/services/audit"
 )
 
-// FindRestrictedSource reports the scope where one of commitIDs is reachable only from restricted refs.
-// A rewritten or retyped change has new IDs and is not caught.
+// FindRestrictedSource reports the scope whose restricted store holds one of commitIDs where no public ref reaches it.
+// The store's other refs are the public mirror taken when the workspace was made, so a public commit the base has
+// since dropped is still reached by them. A rewritten or retyped change has new IDs and is not caught.
 func FindRestrictedSource(ctx context.Context, workspaces []*branchroom_model.Workspace, commitIDs []string) (*branchroom_model.Scope, bool, error) {
 	if len(commitIDs) == 0 {
 		return nil, false, nil
 	}
-	commits := make(map[string]bool, len(commitIDs))
-	for _, commitID := range commitIDs {
-		commits[commitID] = true
-	}
-	const restrictedRefs = "refs/heads/branchroom/*"
+	stdin := []byte(strings.Join(commitIDs, "\n") + "\n")
 	for _, workspace := range workspaces {
 		if workspace.State == branchroom_model.WorkspaceStatePurged || workspace.State == branchroom_model.WorkspaceStateProvisioning {
 			continue
@@ -46,17 +43,39 @@ func FindRestrictedSource(ctx context.Context, workspaces []*branchroom_model.Wo
 		if err != nil {
 			return nil, false, err
 		}
-		// the other refs are the public mirror taken when the workspace was created
-		stdout, _, runErr := gitcmd.NewCommand("rev-list", "--glob="+restrictedRefs, "--not", "--exclude="+restrictedRefs, "--all").
-			WithRepo(store).RunStdString(ctx)
+		stdout, _, runErr := gitcmd.NewCommand("cat-file", "--batch-check=%(objectname)").WithRepo(store).WithStdinBytes(stdin).RunStdString(ctx)
 		if runErr != nil {
 			return nil, false, runErr
 		}
-		for commitID := range strings.FieldsSeq(stdout) {
-			if commits[commitID] {
-				scope, err := branchroom_model.GetScopeByID(ctx, workspace.ScopeID)
-				return scope, err == nil, err
+		var present []string
+		for line := range strings.Lines(stdout) {
+			if line = strings.TrimSpace(line); line != "" && !strings.HasSuffix(line, " missing") {
+				present = append(present, line)
 			}
+		}
+		if len(present) == 0 {
+			continue
+		}
+		refs, _, runErr := gitcmd.NewCommand("for-each-ref", "--format=%(objectname) %(refname)", "refs/").WithRepo(store).RunStdString(ctx)
+		if runErr != nil {
+			return nil, false, runErr
+		}
+		// HEAD is left out because it may point at a restricted branch
+		revs := present
+		for line := range strings.Lines(refs) {
+			oid, ref, _ := strings.Cut(strings.TrimSpace(line), " ")
+			if oid != "" && !strings.HasPrefix(ref, "refs/heads/branchroom/") {
+				revs = append(revs, "^"+oid)
+			}
+		}
+		stdout, _, runErr = gitcmd.NewCommand("rev-list", "--max-count=1", "--stdin").
+			WithRepo(store).WithStdinBytes([]byte(strings.Join(revs, "\n")+"\n")).RunStdString(ctx)
+		if runErr != nil {
+			return nil, false, runErr
+		}
+		if strings.TrimSpace(stdout) != "" {
+			scope, err := branchroom_model.GetScopeByID(ctx, workspace.ScopeID)
+			return scope, err == nil, err
 		}
 	}
 	return nil, false, nil
