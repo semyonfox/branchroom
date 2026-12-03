@@ -1178,11 +1178,13 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 
 	m.Group("/{username}/{reponame}/-/branchroom/reviews", func() {
 		m.Get("", repo.BranchroomReviews)
-		m.Post("/workspaces/{workspaceKey}", repo.BranchroomCreateReview)
-		m.Get("/{reviewID}", repo.BranchroomReview)
-		m.Post("/{reviewID}/revisions", repo.BranchroomAddReviewRevision)
-		m.Get("/{reviewID}/revisions/{revisionID}", repo.BranchroomReview)
-		m.Post("/{reviewID}/revisions/{revisionID}/responses", repo.BranchroomSubmitReview)
+		m.Group("/workspaces/{workspaceKey}", func() {
+			m.Post("", repo.BranchroomCreateReview)
+			m.Get("/{reviewID}", repo.BranchroomReview)
+			m.Post("/{reviewID}/revisions", repo.BranchroomAddReviewRevision)
+			m.Get("/{reviewID}/revisions/{revisionID}", repo.BranchroomReview)
+			m.Post("/{reviewID}/revisions/{revisionID}/responses", repo.BranchroomSubmitReview)
+		})
 	}, skipGoGet, repo.BranchroomSourceHandoffHeaders, repo.RequireBranchroomReviewDoer, context.RepoAssignment)
 
 	m.Group("/{username}/{reponame}/-", func() {

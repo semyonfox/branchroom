@@ -57,8 +57,8 @@ type ReviewResponse struct {
 
 func (ReviewResponse) TableName() string { return "branchroom_review_response" }
 
-func GetReview(ctx context.Context, repoID, reviewID int64) (*Review, error) {
-	return getReview(ctx, builder.Eq{"repo_id": repoID, "id": reviewID})
+func GetReview(ctx context.Context, repoID, workspaceID, reviewID int64) (*Review, error) {
+	return getReview(ctx, builder.Eq{"repo_id": repoID, "workspace_id": workspaceID, "id": reviewID})
 }
 
 func GetReviewByRef(ctx context.Context, workspaceID int64, ref string) (*Review, error) {

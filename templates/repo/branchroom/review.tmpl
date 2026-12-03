@@ -1,9 +1,10 @@
 {{template "base/head" .}}
 {{$view := .ReviewView}}
-{{$reviewURL := printf "%s/-/branchroom/reviews/%d" .RepoLink $view.Review.ID}}
+{{$reviewURL := .ReviewURL}}
 <div role="main" class="page-content repository">
 	{{template "repo/header" .}}
 	<div class="ui container">
+		{{template "base/alert" .}}
 		<a href="{{.RepoLink}}/-/branchroom/reviews">{{ctx.Locale.Tr "repo.branchroom.reviews"}}</a>
 		<h1 class="tw-wrap-anywhere">{{$view.Review.Title}}</h1>
 		<p class="tw-wrap-anywhere"><code>{{$view.Review.Ref}}</code></p>

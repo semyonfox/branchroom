@@ -135,6 +135,7 @@ type Request struct {
 	WorkflowCommitSHA string
 	Ref               string
 	RunnerID          int64
+	review            reviewAuditTarget
 }
 
 // Decision is the server-internal result of an evaluation.
@@ -199,9 +200,7 @@ func (e *DBEvaluator) Evaluate(ctx context.Context, request Request) (Decision, 
 				return e.record(txCtx, scope, result, request, now, branchroom_model.DecisionResultDeny, ReasonResourceMismatch, 0)
 			}
 		case branchroom_model.ActionReadSource:
-			// This checks only the logical key shape. authorizeWorkspaceRead binds it
-			// to a ready persisted workspace before returning a storage facade. The
-			// Git HTTP surface is reachable only through its dedicated authorizer.
+			// The system, Git HTTP and review authorizers bind the logical key to a ready workspace.
 			if (request.Surface != branchroom_model.SurfaceSystem && request.Surface != branchroom_model.SurfaceGitHTTP && request.Surface != branchroom_model.SurfaceWeb) || request.Actor.Type != branchroom_model.ActorTypeUser {
 				return e.record(txCtx, scope, result, request, now, branchroom_model.DecisionResultDeny, ReasonReadSourceUnavailable, 0)
 			}
@@ -267,6 +266,7 @@ func (request Request) ordinaryAllowed() bool {
 
 func (e *DBEvaluator) record(ctx context.Context, scope *branchroom_model.Scope, result Decision, request Request, now timeutil.TimeStamp, outcome branchroom_model.DecisionResult, reasonCode string, grantID int64) (Decision, error) {
 	persisted := &branchroom_model.Decision{
+		Details:         request.review.details(),
 		ScopeID:         scope.ID,
 		RepoID:          scope.RepoID,
 		GrantID:         grantID,

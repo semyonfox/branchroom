@@ -26,9 +26,9 @@ var errWorkspaceReadDenied = errors.New("Branchroom workspace read denied")
 type authorizeWorkspaceReadRequest struct {
 	RepoID       int64
 	WorkspaceKey string
+	RouteKey     string
 	UserID       int64
-	Web          bool
-	Silent       bool
+	Review       reviewAuditTarget
 }
 
 // AuthorizeWorkspaceGitHTTPReadRequest identifies a smart HTTP read request by
@@ -58,6 +58,7 @@ type workspaceReadIdentity struct {
 	scopeID      int64
 	workspaceKey string
 	routeKey     string
+	review       reviewAuditTarget
 }
 
 func (identity workspaceReadIdentity) matches(workspace *branchroom_model.Workspace) bool {
@@ -79,7 +80,19 @@ func authorizeWorkspaceRead(ctx context.Context, request authorizeWorkspaceReadR
 	if request.RepoID <= 0 || request.UserID <= 0 {
 		return nil, workspaceReadNotFound()
 	}
-	if !branchroom_model.IsCanonicalUUID(request.WorkspaceKey) || (!request.Web && db.InTransaction(ctx)) {
+	if request.RouteKey != "" {
+		workspace, err := workspaceForReview(ctx, request.RepoID, request.RouteKey)
+		if err != nil {
+			return nil, err
+		}
+		return authorizeWorkspaceReadByIdentity(ctx, request.RepoID, request.UserID, workspaceReadIdentity{
+			workspaceID: workspace.ID,
+			scopeID:     workspace.ScopeID,
+			routeKey:    request.RouteKey,
+			review:      request.Review,
+		}, branchroom_model.SurfaceWeb)
+	}
+	if !branchroom_model.IsCanonicalUUID(request.WorkspaceKey) || db.InTransaction(ctx) {
 		return nil, workspaceReadNotFound()
 	}
 
@@ -90,15 +103,11 @@ func authorizeWorkspaceRead(ctx context.Context, request authorizeWorkspaceReadR
 		}
 		return nil, err
 	}
-	surface := branchroom_model.SurfaceSystem
-	if request.Web {
-		surface = branchroom_model.SurfaceWeb
-	}
 	return authorizeWorkspaceReadByIdentity(ctx, request.RepoID, request.UserID, workspaceReadIdentity{
 		workspaceID:  initial.ID,
 		scopeID:      initial.ScopeID,
 		workspaceKey: request.WorkspaceKey,
-	}, surface, request.Silent)
+	}, branchroom_model.SurfaceSystem)
 }
 
 // AuthorizeWorkspaceGitHTTPRead resolves one ready isolated store for a direct
@@ -120,7 +129,7 @@ func AuthorizeWorkspaceGitHTTPRead(ctx context.Context, request AuthorizeWorkspa
 		workspaceID: initial.ID,
 		scopeID:     initial.ScopeID,
 		routeKey:    request.RouteKey,
-	}, branchroom_model.SurfaceGitHTTP, false)
+	}, branchroom_model.SurfaceGitHTTP)
 }
 
 // AuthorizeWorkspaceGitHTTPWrite resolves one ready isolated store for a user
@@ -145,7 +154,7 @@ func AuthorizeWorkspaceGitHTTPWrite(ctx context.Context, request AuthorizeWorksp
 	})
 }
 
-func authorizeWorkspaceReadByIdentity(ctx context.Context, repoID, userID int64, identity workspaceReadIdentity, surface branchroom_model.Surface, silent bool) (gitrepo.RepositoryFacade, error) {
+func authorizeWorkspaceReadByIdentity(ctx context.Context, repoID, userID int64, identity workspaceReadIdentity, surface branchroom_model.Surface) (gitrepo.RepositoryFacade, error) {
 	authorized, err := db.WithTx2(ctx, func(txCtx context.Context) (authorizedWorkspaceRead, error) {
 		switch surface {
 		case branchroom_model.SurfaceSystem:
@@ -183,19 +192,8 @@ func authorizeWorkspaceReadByIdentity(ctx context.Context, repoID, userID int64,
 		if err != nil {
 			return authorizedWorkspaceRead{}, err
 		}
-		if silent {
-			if !ceiling.CodeRead || scope.Kind != branchroom_model.ScopeKindRepository || scope.State != branchroom_model.ScopeStateActive ||
-				workspace.State != branchroom_model.WorkspaceStateReady || !WorkspaceStoreAvailable(workspace) {
-				return authorizedWorkspaceRead{denied: true}, nil
-			}
-			grant, _, err := findMatchingGrant(txCtx, scope, Request{Actor: actor, Action: branchroom_model.ActionReadSource}, timeutil.TimeStampNow())
-			if err != nil || grant == nil {
-				return authorizedWorkspaceRead{denied: true}, err
-			}
-			return authorizedWorkspaceRead{storeID: workspace.StoreID}, nil
-		}
 		if scope.RepoID == repoID && scope.Kind == branchroom_model.ScopeKindRepository && scope.State == branchroom_model.ScopeStateActive && (workspace.State != branchroom_model.WorkspaceStateReady || !WorkspaceStoreAvailable(workspace)) {
-			if err := recordWorkspaceReadUnavailable(txCtx, scope, workspace, actor, ceiling, surface); err != nil {
+			if err := recordWorkspaceReadUnavailable(txCtx, scope, workspace, actor, ceiling, surface, identity.review); err != nil {
 				return authorizedWorkspaceRead{}, err
 			}
 			return authorizedWorkspaceRead{denied: true}, nil
@@ -210,6 +208,7 @@ func authorizeWorkspaceReadByIdentity(ctx context.Context, repoID, userID int64,
 			ResourceType: branchroom_model.ResourceTypeWorkspace,
 			ResourceID:   workspaceResourceID(workspace.WorkspaceKey),
 			Surface:      surface,
+			review:       identity.review,
 		})
 		if err != nil {
 			return authorizedWorkspaceRead{}, err
@@ -288,9 +287,10 @@ func authorizeWorkspaceWriteByIdentity(ctx context.Context, repoID, userID int64
 	return restricted, nil
 }
 
-func recordWorkspaceReadUnavailable(ctx context.Context, scope *branchroom_model.Scope, workspace *branchroom_model.Workspace, actor Actor, ceiling RepositoryCeiling, surface branchroom_model.Surface) error {
+func recordWorkspaceReadUnavailable(ctx context.Context, scope *branchroom_model.Scope, workspace *branchroom_model.Workspace, actor Actor, ceiling RepositoryCeiling, surface branchroom_model.Surface, review reviewAuditTarget) error {
 	now := timeutil.TimeStampNow()
 	_, err := branchroom_model.RecordDecisionAndAudit(ctx, scope, &branchroom_model.Decision{
+		Details:         review.details(),
 		ScopeID:         scope.ID,
 		RepoID:          scope.RepoID,
 		ActorType:       actor.Type,

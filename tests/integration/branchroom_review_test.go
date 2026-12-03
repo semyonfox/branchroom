@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"path"
 	"strconv"
 	"strings"
 	"testing"
@@ -21,6 +22,7 @@ import (
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
+	"gitea.dev/modules/timeutil"
 	branchroom_service "gitea.dev/services/branchroom"
 
 	"github.com/stretchr/testify/assert"
@@ -92,22 +94,69 @@ func TestBranchroomRestrictedReview(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, auditBefore, auditAfter)
 
+		for _, invalid := range []map[string]string{
+			{"title": "", "branch": "branchroom/review"},
+			{"title": strings.Repeat("x", 256), "branch": "branchroom/review"},
+			{"title": title, "branch": "main"},
+		} {
+			response := reviewer.MakeRequest(t, NewRequestWithValues(t, http.MethodPost, create, invalid), http.StatusSeeOther)
+			assert.Equal(t, list, response.Header().Get("Location"))
+		}
 		page := reviewer.MakeRequest(t, NewRequestWithValues(t, http.MethodPost, create, map[string]string{
 			"title": title, "branch": "branchroom/review",
 		}), http.StatusSeeOther).Header().Get("Location")
-		require.True(t, strings.HasPrefix(page, list+"/"), page)
+		require.True(t, strings.HasPrefix(page, create+"/"), page)
+		countDecisions := func() int64 {
+			count, err := db.GetEngine(t.Context()).Where("scope_id = ?", scope.ID).Count(new(branchroom_model.Decision))
+			require.NoError(t, err)
+			return count
+		}
+		decisionsBefore := countDecisions()
+		unknownKey, err := branchroom_model.NewWorkspaceRouteKey()
+		require.NoError(t, err)
+		for _, wrongRoute := range []string{
+			strings.Replace(page, root, "/user2/utf8", 1),
+			strings.Replace(page, workspace.RouteKey, unknownKey, 1),
+		} {
+			res := reviewer.MakeRequest(t, NewRequest(t, http.MethodGet, wrongRoute), http.StatusNotFound)
+			assert.Equal(t, "Not found", res.Body.String())
+			assertBranchroomSourceHandoffPrivacy(t, res)
+		}
+		assert.Equal(t, decisionsBefore, countDecisions())
+
 		detail := reviewer.MakeRequest(t, NewRequest(t, http.MethodGet, page), http.StatusOK)
+		assertBranchroomSourceHandoffPrivacy(t, detail)
+		assert.Equal(t, decisionsBefore+1, countDecisions())
 		assert.Contains(t, detail.Body.String(), title)
-		assert.Contains(t, detail.Body.String(), "&lt;private-diff-sentinel&gt;")
 		assert.NotContains(t, detail.Body.String(), root+"/src/commit/"+initialSHA)
 		doc := NewHTMLParser(t, detail.Body)
+		assert.Contains(t, doc.Find("pre code").Text(), "\n+<private-diff-sentinel>\n")
 		submit, exists := doc.Find("form[action$='/responses']").Attr("action")
 		require.True(t, exists)
 		firstRevision := strings.TrimSuffix(submit, "/responses")
 
+		assertDecision := func(t *testing.T, action branchroom_model.Action, result branchroom_model.DecisionResult) {
+			t.Helper()
+			decision := new(branchroom_model.Decision)
+			found, err := db.GetEngine(t.Context()).Where("scope_id = ?", scope.ID).Desc("id").Get(decision)
+			require.NoError(t, err)
+			require.True(t, found)
+			assert.Equal(t, action, decision.Action)
+			assert.Equal(t, result, decision.Result)
+			assert.JSONEq(t, fmt.Sprintf(`{"review_id":%s,"revision_id":%s}`, path.Base(page), path.Base(firstRevision)), decision.Details)
+		}
+		assertDecision(t, branchroom_model.ActionReadSource, branchroom_model.DecisionResultAllow)
+
+		invalidComment := reviewer.MakeRequest(t, NewRequestWithValues(t, http.MethodPost, submit, map[string]string{
+			"verdict": "comment", "body": strings.Repeat("\U0001f600", 8193),
+		}), http.StatusSeeOther)
+		assert.Equal(t, firstRevision, invalidComment.Header().Get("Location"))
+		detail = reviewer.MakeRequest(t, NewRequest(t, http.MethodGet, firstRevision), http.StatusOK)
+		assert.Contains(t, detail.Body.String(), "Enter a comment of up to 16,384 characters")
 		reviewer.MakeRequest(t, NewRequestWithValues(t, http.MethodPost, submit, map[string]string{
 			"verdict": "request_changes", "body": comment,
 		}), http.StatusSeeOther)
+		assertDecision(t, branchroom_model.ActionWriteReview, branchroom_model.DecisionResultAllow)
 		detail = reviewer.MakeRequest(t, NewRequest(t, http.MethodGet, firstRevision), http.StatusOK)
 		assert.Contains(t, detail.Body.String(), "Changes requested")
 		assert.Contains(t, detail.Body.String(), "&lt;private comment sentinel&gt;")
@@ -125,6 +174,17 @@ func TestBranchroomRestrictedReview(t *testing.T) {
 		assert.NotContains(t, detail.Body.String(), "second revision")
 		assert.Equal(t, before, counts())
 
+		revisionID, err := strconv.ParseInt(path.Base(firstRevision), 10, 64)
+		require.NoError(t, err)
+		_, err = db.GetEngine(t.Context()).ID(revisionID).Cols("commit_sha").
+			Update(&branchroom_model.ReviewRevision{CommitSHA: strings.Repeat("f", len(initialSHA))})
+		require.NoError(t, err)
+		pruned := reviewer.MakeRequest(t, NewRequest(t, http.MethodGet, firstRevision), http.StatusNotFound)
+		assert.Equal(t, "Not found", pruned.Body.String())
+		_, err = db.GetEngine(t.Context()).ID(revisionID).Cols("commit_sha").
+			Update(&branchroom_model.ReviewRevision{CommitSHA: initialSHA})
+		require.NoError(t, err)
+
 		assertDenied := func(t *testing.T, session *TestSession) {
 			t.Helper()
 			makeRequest := MakeRequest
@@ -135,7 +195,7 @@ func TestBranchroomRestrictedReview(t *testing.T) {
 				{http.MethodGet, list},
 				{http.MethodGet, page},
 				{http.MethodGet, firstRevision},
-				{http.MethodGet, list + "/999999"},
+				{http.MethodGet, create + "/999999"},
 				{http.MethodPost, create},
 				{http.MethodPost, page + "/revisions"},
 				{http.MethodPost, submit},
@@ -163,11 +223,23 @@ func TestBranchroomRestrictedReview(t *testing.T) {
 			owner.MakeRequest(t, NewRequestWithValues(t, http.MethodPost, root+"/settings/branchroom/access", map[string]string{
 				"username": "user4", "scope_id": scopeID, "access": "read_source",
 			}), http.StatusSeeOther)
+			discoverGrant, err := branchroom_model.GetActiveDirectUserGrantAt(t.Context(), scope.ID, 4, branchroom_model.ActionDiscover, timeutil.TimeStampNow())
+			require.NoError(t, err)
+			require.NoError(t, branchroom_service.RevokeRepositoryDiscoveryGrant(t.Context(), branchroom_service.RevokeRepositoryDiscoveryGrantRequest{
+				RepoID: repository.ID, ScopeID: scope.ID, GrantID: discoverGrant.ID, Actor: actor, Surface: branchroom_model.SurfaceSystem,
+			}))
+			reviewer.MakeRequest(t, NewRequest(t, http.MethodGet, list), http.StatusNotFound)
+			reviewer.MakeRequest(t, NewRequest(t, http.MethodGet, root+"/-/branchroom"), http.StatusNotFound)
 			reviewer.MakeRequest(t, NewRequest(t, http.MethodGet, firstRevision), http.StatusOK)
 			reviewer.MakeRequest(t, NewRequestWithValues(t, http.MethodPost, submit, map[string]string{
 				"verdict": "approve",
 			}), http.StatusNotFound)
 			owner.MakeRequest(t, NewRequest(t, http.MethodPost, fmt.Sprintf("%s/settings/branchroom/scopes/%d/people/4/revoke", root, scope.ID)), http.StatusSeeOther)
+			decisionsBefore := countDecisions()
+			res := reviewer.MakeRequest(t, NewRequest(t, http.MethodGet, firstRevision), http.StatusNotFound)
+			assert.Equal(t, "Not found", res.Body.String())
+			assert.Equal(t, decisionsBefore+1, countDecisions())
+			assertDecision(t, branchroom_model.ActionReadSource, branchroom_model.DecisionResultDeny)
 			assertDenied(t, reviewer)
 		})
 		assert.Equal(t, before, counts())
