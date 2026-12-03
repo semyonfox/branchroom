@@ -2,7 +2,7 @@
 
 Branchroom runs workflows with Gitea Actions and reads `.github/workflows` as it is. Most CI workflows run without edits once a runner and the secrets are in place. This page lists what does not.
 
-It was checked on 16 November 2026 by putting a typical CI workflow through Branchroom's workflow parser and trigger matching. The workflow had push, pull request, schedule, manual and merge queue triggers, a matrix test job with a service container, a deploy job with an environment and a reusable release workflow. No job was run on a runner, so the rows marked "runner" follow from how runners are set up and were not tested. The merge queue rows were updated on 3 December 2026, when Gitea's merge queue arrived.
+It was checked on 16 November 2026 by putting a typical CI workflow through Branchroom's workflow parser and trigger matching. The workflow had push, pull request, schedule, manual and merge queue triggers, a matrix test job with a service container, a deploy job with an environment and a reusable release workflow. No job was run on a runner, so the rows marked "runner" follow from how runners are set up and were not tested. Gitea's merge queue reached Branchroom on 1 December 2026, so `merge_group` and the `enqueued` and `dequeued` types were rechecked on 3 December.
 
 ## What carries over
 

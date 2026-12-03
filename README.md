@@ -19,7 +19,7 @@ Shipped on top of current Gitea:
 - Review comments can suggest a change, including a change that spans lines.
 - Release assets download from the repository home, including `/releases/latest/download/<file>`.
 - Agents can use the [native MCP endpoint](docs/branchroom/mcp.md) to work on pull requests, and to read, diff and commit files without cloning. [Agent tokens and push receipts](docs/branchroom/operations.md#agent-tokens-and-push-receipts) identify the agent behind a push.
-- Every token gets 5,000 API requests an hour, shared between REST and MCP, with GitHub's `X-RateLimit-*` headers. `[api] RATE_LIMIT_PER_HOUR = 0` turns the limit off.
+- Every token gets 5,000 API requests an hour, shared between REST and MCP, with GitHub's `X-RateLimit-*` headers. `[api] RATE_LIMIT_PER_HOUR = 0` turns the limit off. See [rate limits](docs/branchroom/mcp.md#rate-limits) for the full rule.
 - [Environments](docs/branchroom/environments.md) keep deploy values encrypted on the server, out of Git, with approvals and branch rules.
 - Branch protection can [require approvals for matching paths](docs/branchroom/operations.md#path-reviewer-rules), from a team or from CODEOWNERS.
 - A migration can [bring a repository's settings along](docs/branchroom/forge-import.md) from GitHub, GitLab, Bitbucket Cloud, Gitea, Forgejo and Codeberg, and a pull mirror can [switch to primary](docs/branchroom/github-trial-mirror.md) with a way back.

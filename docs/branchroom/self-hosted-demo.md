@@ -11,7 +11,8 @@ The self-hosted preview runs on Linux x86-64 and includes the web assets and SQL
 Install Git, then download `branchroom-linux-amd64` and
 `branchroom-linux-amd64.sha256` from the same
 [preview release](https://github.com/semyonfox/branchroom/releases). Until the first
-preview is published, build `gitea` with `TAGS=bindata make build` and use it in
+preview is published, build `gitea` with `TAGS=bindata make build`, which needs the
+[build requirements](../build-setup.md), and use it in
 place of `branchroom-linux-amd64`, without the checksum step. From the
 download directory, run these commands as an unprivileged user.
 
