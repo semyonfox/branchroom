@@ -28,8 +28,8 @@ import (
 )
 
 // FindRestrictedSource reports the scope whose restricted store holds one of commitIDs where no public ref reaches it.
-// The store's other refs are the public mirror taken when the workspace was made, so a public commit the base has
-// since dropped is still reached by them. A rewritten or retyped change has new IDs and is not caught.
+// Refs outside refs/heads/branchroom/ are the public mirror taken when the workspace was made, so a public commit the
+// base has since dropped is still reached by them. A rewritten or retyped change has new IDs and is not caught.
 func FindRestrictedSource(ctx context.Context, workspaces []*branchroom_model.Workspace, commitIDs []string) (*branchroom_model.Scope, bool, error) {
 	if len(commitIDs) == 0 {
 		return nil, false, nil
@@ -109,7 +109,7 @@ type RestrictedSource struct {
 	Scope *branchroom_model.Scope
 }
 
-// FindRestrictedSources lists target and its fork ancestors whose workspace refs contain restricted commits reachable from commitID.
+// FindRestrictedSources lists target and its fork ancestors whose restricted store holds commits reachable from commitID that no public ref reaches.
 // Only commits new to both target and the workspace holder count. objectDirs hold objects of commitID that target may lack.
 func FindRestrictedSources(ctx context.Context, target *repo_model.Repository, commitID string, objectDirs []string) ([]RestrictedSource, error) {
 	env := append(os.Environ(), private.GitAlternativeObjectDirectories+"="+strings.Join(objectDirs, string(filepath.ListSeparator)))
