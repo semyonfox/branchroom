@@ -52,6 +52,25 @@
 				</form>
 			{{end}}
 		</section>
+		{{if $view.CanPublish}}
+			<section class="ui segment">
+				<h2>{{ctx.Locale.Tr "repo.branchroom.publication"}}</h2>
+				{{if $view.Publications}}
+					<ul class="ui list">
+						{{range $view.Publications}}
+							<li><a class="tw-break-anywhere" href="{{$reviewURL}}/revisions/{{$view.Revision.ID}}/publications/{{.ID}}">{{.TargetRef}} · {{ShortSha .TargetSHA}} · {{DateUtils.FullTime .CreatedUnix}}</a></li>
+						{{end}}
+					</ul>
+				{{end}}
+				<form class="ui form" action="{{$reviewURL}}/revisions/{{$view.Revision.ID}}/publications" method="post">
+					<div class="required field">
+						<label for="branchroom-publication-target">{{ctx.Locale.Tr "repo.branchroom.publication_target"}}</label>
+						<input id="branchroom-publication-target" name="target" value="{{.Repository.DefaultBranch}}" maxlength="266" required>
+					</div>
+					<button type="submit" class="ui primary button branchroom-publication-action">{{ctx.Locale.Tr "repo.branchroom.publication_prepare"}}</button>
+				</form>
+			</section>
+		{{end}}
 	</div>
 </div>
 {{template "base/footer" .}}

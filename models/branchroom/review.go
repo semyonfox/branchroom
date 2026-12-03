@@ -108,6 +108,9 @@ func ListReviewResponses(ctx context.Context, revisionID int64) ([]*ReviewRespon
 
 func DeleteWorkspaceReviews(ctx context.Context, workspaceID int64) error {
 	engine := db.GetEngine(ctx)
+	if _, err := engine.Where("revision_id IN (SELECT id FROM branchroom_review_revision WHERE review_id IN (SELECT id FROM branchroom_review WHERE workspace_id = ?))", workspaceID).Delete(new(Publication)); err != nil {
+		return err
+	}
 	if _, err := engine.Where("revision_id IN (SELECT id FROM branchroom_review_revision WHERE review_id IN (SELECT id FROM branchroom_review WHERE workspace_id = ?))", workspaceID).Delete(new(ReviewResponse)); err != nil {
 		return err
 	}

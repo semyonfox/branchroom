@@ -32,6 +32,7 @@ var branchroomRevokeByAction = map[branchroom_model.Action]branchroomGrantRevoke
 	branchroom_model.ActionReadSource:  revokeBranchroomSourceReadGrant,
 	branchroom_model.ActionWriteSource: revokeBranchroomSourceWriteGrant,
 	branchroom_model.ActionWriteReview: revokeBranchroomReviewGrant,
+	branchroom_model.ActionPublish:     revokeBranchroomPublishGrant,
 }
 
 // branchroomPersonAccess is one direct user's highest access level in a scope.
@@ -40,6 +41,7 @@ type branchroomPersonAccess struct {
 	Name        string
 	Level       branchroom_model.Action
 	CanReview   bool
+	CanPublish  bool
 	ExpiresUnix timeutil.TimeStamp
 	ExpiresSoon bool
 }
@@ -54,8 +56,11 @@ func groupBranchroomPeople(data branchroomScopeData, now timeutil.TimeStamp) []b
 				person = &branchroomPersonAccess{UserID: grant.SubjectID, Name: grant.SubjectName, Level: level, ExpiresUnix: grant.ExpiresUnix}
 				byUser[grant.SubjectID] = person
 			}
-			if level == branchroom_model.ActionWriteReview {
+			switch level {
+			case branchroom_model.ActionWriteReview:
 				person.CanReview = true
+			case branchroom_model.ActionPublish:
+				person.CanPublish = true
 			}
 			if slices.Index(branchroomAccessLevels, level) > slices.Index(branchroomAccessLevels, person.Level) {
 				person.Level = level
@@ -69,6 +74,7 @@ func groupBranchroomPeople(data branchroomScopeData, now timeutil.TimeStamp) []b
 	add(branchroom_model.ActionReadSource, data.SourceReadGrants)
 	add(branchroom_model.ActionWriteSource, data.SourceWriteGrants)
 	add(branchroom_model.ActionWriteReview, data.ReviewGrants)
+	add(branchroom_model.ActionPublish, data.PublishGrants)
 
 	people := make([]branchroomPersonAccess, 0, len(byUser))
 	for _, person := range byUser {
@@ -88,7 +94,7 @@ func findBranchroomPersonGrants(ctx *context.Context, scopeID, userID int64) ([]
 		Where("branchroom_scope.repo_id = ? AND branchroom_grant.scope_id = ?", ctx.Repo.Repository.ID, scopeID).
 		And("branchroom_grant.subject_type = ? AND branchroom_grant.subject_id = ?", branchroom_model.SubjectTypeUser, userID).
 		And("branchroom_grant.revoked_unix = 0 AND (branchroom_grant.expires_unix = 0 OR branchroom_grant.expires_unix > ?)", now).
-		In("branchroom_grant.action", append(slices.Clone(branchroomAccessLevels), branchroom_model.ActionWriteReview)).
+		In("branchroom_grant.action", append(slices.Clone(branchroomAccessLevels), branchroom_model.ActionWriteReview, branchroom_model.ActionPublish)).
 		Select("branchroom_grant.*").Find(&grants)
 	if err != nil {
 		return nil, err
@@ -118,7 +124,7 @@ func BranchroomAccessPost(ctx *context.Context) {
 		return
 	}
 	level := slices.Index(branchroomAccessLevels, branchroom_model.Action(form.Access))
-	if level < 0 || (form.Review && level == 0) {
+	if level < 0 || ((form.Review || form.Publish) && level == 0) {
 		ctx.Flash.Error(ctx.Tr("repo.settings.branchroom.access_review_needs_read"))
 		ctx.Redirect(ctx.Repo.RepoLink + "/settings/branchroom")
 		return
@@ -161,6 +167,19 @@ func BranchroomAccessPost(ctx *context.Context) {
 		}
 	}
 
+	if form.Publish {
+		_, err := branchroom_service.CreateRepositoryPublishGrant(ctx, branchroom_service.CreateRepositoryPublishGrantRequest{
+			RepoID: ctx.Repo.Repository.ID, ScopeID: form.ScopeID, Actor: actor, SubjectUsername: form.Username,
+			NotBeforeUnix: notBefore, ExpiresUnix: expires, Surface: branchroom_model.SurfaceWeb,
+		})
+		if err == nil {
+			changed++
+		} else if !errors.Is(err, branchroom_service.ErrPublishGrantAlreadyExists) {
+			branchroomGrantCreateError(ctx, err, "repo.settings.branchroom.grant_create_failed")
+			return
+		}
+	}
+
 	// the discovery grant above already proved the user exists and may hold grants here
 	subject, err := user_model.GetUserByName(ctx, form.Username)
 	if err != nil {
@@ -173,12 +192,19 @@ func BranchroomAccessPost(ctx *context.Context) {
 		return
 	}
 	for _, grant := range grants {
-		if grant.Action == branchroom_model.ActionWriteReview {
+		switch grant.Action {
+		case branchroom_model.ActionWriteReview:
 			if form.Review {
 				continue
 			}
-		} else if slices.Index(branchroomAccessLevels, grant.Action) <= level {
-			continue
+		case branchroom_model.ActionPublish:
+			if form.Publish {
+				continue
+			}
+		default:
+			if slices.Index(branchroomAccessLevels, grant.Action) <= level {
+				continue
+			}
 		}
 		if err := branchroomRevokeByAction[grant.Action](ctx, ctx.Repo.Repository.ID, form.ScopeID, grant.ID, actor); err != nil {
 			ctx.Flash.Error(ctx.Tr("repo.settings.branchroom.access_change_failed"))
@@ -267,6 +293,12 @@ func BranchroomPersonRenewPost(ctx *context.Context) {
 
 func revokeBranchroomReviewGrant(ctx *context.Context, repoID, scopeID, grantID int64, actor branchroom_service.Actor) error {
 	return branchroom_service.RevokeRepositoryReviewGrant(ctx, branchroom_service.RevokeRepositoryReviewGrantRequest{
+		RepoID: repoID, ScopeID: scopeID, GrantID: grantID, Actor: actor, Surface: branchroom_model.SurfaceWeb,
+	})
+}
+
+func revokeBranchroomPublishGrant(ctx *context.Context, repoID, scopeID, grantID int64, actor branchroom_service.Actor) error {
+	return branchroom_service.RevokeRepositoryPublishGrant(ctx, branchroom_service.RevokeRepositoryPublishGrantRequest{
 		RepoID: repoID, ScopeID: scopeID, GrantID: grantID, Actor: actor, Surface: branchroom_model.SurfaceWeb,
 	})
 }

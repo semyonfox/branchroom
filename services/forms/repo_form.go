@@ -198,6 +198,7 @@ type BranchroomAccessForm struct {
 	Username  string `binding:"Required;MaxSize(255)"`
 	Access    string `binding:"Required;In(discover,read_source,write_source)"`
 	Review    bool
+	Publish   bool
 	NotBefore string
 	Expires   string
 }

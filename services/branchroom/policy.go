@@ -214,7 +214,7 @@ func (e *DBEvaluator) Evaluate(ctx context.Context, request Request) (Decision, 
 			if scope.Kind != branchroom_model.ScopeKindRepository || request.ResourceType != branchroom_model.ResourceTypeWorkspace || !isWorkspaceResourceID(request.ResourceID) {
 				return e.record(txCtx, scope, result, request, now, branchroom_model.DecisionResultDeny, ReasonResourceMismatch, 0)
 			}
-		case branchroom_model.ActionWriteReview:
+		case branchroom_model.ActionWriteReview, branchroom_model.ActionPublish:
 			if request.Surface != branchroom_model.SurfaceWeb || request.Actor.Type != branchroom_model.ActorTypeUser {
 				return e.record(txCtx, scope, result, request, now, branchroom_model.DecisionResultDeny, ReasonUnsupportedAction, 0)
 			}
@@ -235,7 +235,7 @@ func (e *DBEvaluator) Evaluate(ctx context.Context, request Request) (Decision, 
 			// A generic policy request has no proof that it is bound to that transport.
 			return e.record(txCtx, scope, result, request, now, branchroom_model.DecisionResultDeny, ReasonWriteSourceUnavailable, 0)
 		}
-		if !request.Ceiling.CodeRead {
+		if !request.ordinaryAllowed() {
 			return e.record(txCtx, scope, result, request, now, branchroom_model.DecisionResultDeny, ReasonOrdinaryPermissionDeny, 0)
 		}
 
@@ -261,7 +261,7 @@ func isWorkspaceResourceID(resourceID string) bool {
 }
 
 func (request Request) ordinaryAllowed() bool {
-	return request.Ceiling.CodeRead
+	return request.Ceiling.CodeRead && (request.Action != branchroom_model.ActionPublish || request.Ceiling.CodeWrite)
 }
 
 func (e *DBEvaluator) record(ctx context.Context, scope *branchroom_model.Scope, result Decision, request Request, now timeutil.TimeStamp, outcome branchroom_model.DecisionResult, reasonCode string, grantID int64) (Decision, error) {
@@ -307,7 +307,7 @@ func findMatchingGrant(ctx context.Context, scope *branchroom_model.Scope, reque
 			if grant.SubjectType != branchroom_model.SubjectTypeUser && grant.SubjectType != branchroom_model.SubjectTypeTeam {
 				continue
 			}
-		case branchroom_model.ActionWriteSource, branchroom_model.ActionWriteReview:
+		case branchroom_model.ActionWriteSource, branchroom_model.ActionWriteReview, branchroom_model.ActionPublish:
 			if grant.SubjectType != branchroom_model.SubjectTypeUser {
 				continue
 			}

@@ -1,0 +1,42 @@
+{{template "base/head" .}}
+{{$view := .PublicationView}}
+{{$proposal := $view.Publication}}
+<div role="main" class="page-content repository">
+	{{template "repo/header" .}}
+	<div class="ui container">
+		{{template "base/alert" .}}
+		<a href="{{.RevisionURL}}">{{$view.Review.Title}}</a>
+		<h1>{{ctx.Locale.Tr "repo.branchroom.publication"}}</h1>
+		<p class="tw-break-anywhere">{{ctx.Locale.Tr "repo.branchroom.publication_target"}} <code>{{$proposal.TargetRef}}</code></p>
+		<p>{{ctx.Locale.Tr (printf "repo.branchroom.publication_state_%s" $view.State)}}</p>
+		<p>{{ctx.Locale.Tr "repo.branchroom.publication_review_status" (ctx.Locale.Tr (printf "repo.branchroom.review_status_%s" $view.ReviewStatus))}}</p>
+		<section class="ui segment">
+			<h2>{{ctx.Locale.Tr "repo.branchroom.publication_diff"}}</h2>
+			<p class="tw-break-all">{{ctx.Locale.Tr "repo.branchroom.publication_source"}} <code>{{$proposal.SourceSHA}}</code></p>
+			<p class="tw-break-all">{{ctx.Locale.Tr "repo.branchroom.review_base"}} <code>{{$proposal.TargetSHA}}</code></p>
+			<p class="tw-break-all">{{ctx.Locale.Tr "repo.branchroom.publication_candidate"}} <code>{{$proposal.CandidateSHA}}</code></p>
+			<pre class="tw-overflow-x-auto tw-max-w-full"><code>{{$view.Diff}}</code></pre>
+		</section>
+		{{if $proposal.ApprovedUnix}}
+			<p>{{ctx.Locale.Tr "repo.branchroom.publication_approver"}} {{with index .PublicationActors $proposal.ApproverID}}{{.Name}}{{else}}#{{$proposal.ApproverID}}{{end}} · {{DateUtils.FullTime $proposal.ApprovedUnix}}</p>
+		{{end}}
+		{{if $proposal.PublishedUnix}}
+			<p>{{ctx.Locale.Tr "repo.branchroom.publication_publisher"}} {{with index .PublicationActors $proposal.PublisherID}}{{.Name}}{{else}}#{{$proposal.PublisherID}}{{end}} · {{DateUtils.FullTime $proposal.PublishedUnix}}</p>
+		{{end}}
+		{{if eq $view.State "draft"}}
+			<form action="{{.PublicationURL}}/approve" method="post">
+				<button type="submit" class="ui primary button branchroom-publication-action">{{ctx.Locale.Tr "repo.branchroom.publication_approve"}}</button>
+			</form>
+		{{else if or (eq $view.State "approved") (eq $view.State "record")}}
+			<form action="{{.PublicationURL}}/publish" method="post">
+				{{if eq $view.State "record"}}
+					<button type="submit" class="ui primary button branchroom-publication-action">{{ctx.Locale.Tr "repo.branchroom.publication_record"}}</button>
+				{{else}}
+					<p>{{ctx.Locale.Tr "repo.branchroom.publication_disclosure"}}</p>
+					<button type="submit" class="ui primary button branchroom-publication-action">{{ctx.Locale.Tr "repo.branchroom.publication_publish"}}</button>
+				{{end}}
+			</form>
+		{{end}}
+	</div>
+</div>
+{{template "base/footer" .}}

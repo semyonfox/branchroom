@@ -38,6 +38,8 @@ var (
 	ErrInvalidSourceWriteGrantTarget = errors.New("invalid Branchroom source-write grant target")
 	ErrReviewGrantAlreadyExists      = errors.New("Branchroom review grant already exists")
 	ErrInvalidReviewGrantTarget      = errors.New("invalid Branchroom review grant target")
+	ErrPublishGrantAlreadyExists     = errors.New("Branchroom publish grant already exists")
+	ErrInvalidPublishGrantTarget     = errors.New("invalid Branchroom publish grant target")
 	// ErrGrantDurationExceeded means an expiry exceeds the instance maximum.
 	ErrGrantDurationExceeded = errors.New("Branchroom grant exceeds the maximum duration")
 	// ErrTeamGrantAlreadyExists means the team already holds an unexpired grant of that action.
@@ -182,6 +184,37 @@ func CreateRepositoryReviewGrant(ctx context.Context, request CreateRepositoryRe
 		ErrInvalidTarget:      ErrInvalidReviewGrantTarget,
 		ErrGrantAlreadyExists: ErrReviewGrantAlreadyExists,
 		AuditReasonCode:       "review_grant_created",
+	})
+}
+
+// CreateRepositoryPublishGrantRequest contains an owner-authorized direct-user publish grant.
+type CreateRepositoryPublishGrantRequest struct {
+	RepoID          int64
+	ScopeID         int64
+	Actor           Actor
+	SubjectUsername string
+	NotBeforeUnix   timeutil.TimeStamp
+	ExpiresUnix     timeutil.TimeStamp
+	Surface         branchroom_model.Surface
+	RequestID       string
+}
+
+// CreateRepositoryPublishGrant records a direct-user publish grant for a ready isolated workspace.
+func CreateRepositoryPublishGrant(ctx context.Context, request CreateRepositoryPublishGrantRequest) (*branchroom_model.Grant, error) {
+	return createRepositorySourceGrant(ctx, createRepositorySourceGrantRequest{
+		RepoID:                request.RepoID,
+		ScopeID:               request.ScopeID,
+		Actor:                 request.Actor,
+		SubjectUsername:       request.SubjectUsername,
+		NotBeforeUnix:         request.NotBeforeUnix,
+		ExpiresUnix:           request.ExpiresUnix,
+		Surface:               request.Surface,
+		RequestID:             request.RequestID,
+		Action:                branchroom_model.ActionPublish,
+		RequestInvalidMessage: "invalid Branchroom publish grant request",
+		ErrInvalidTarget:      ErrInvalidPublishGrantTarget,
+		ErrGrantAlreadyExists: ErrPublishGrantAlreadyExists,
+		AuditReasonCode:       "publish_grant_created",
 	})
 }
 
@@ -543,6 +576,39 @@ func RevokeRepositoryReviewGrant(ctx context.Context, request RevokeRepositoryRe
 	})
 }
 
+// RevokeRepositoryPublishGrantRequest identifies one direct-user publish grant to revoke.
+type RevokeRepositoryPublishGrantRequest struct {
+	RepoID    int64
+	ScopeID   int64
+	GrantID   int64
+	Actor     Actor
+	Surface   branchroom_model.Surface
+	RequestID string
+}
+
+// RevokeRepositoryPublishGrant revokes a direct-user publish grant while retaining its audit history.
+func RevokeRepositoryPublishGrant(ctx context.Context, request RevokeRepositoryPublishGrantRequest) error {
+	if !setting.Branchroom.Enabled {
+		return util.NewNotExistErrorf("Branchroom scope does not exist")
+	}
+	if request.RepoID <= 0 || request.ScopeID <= 0 || request.GrantID <= 0 || request.Actor.Type != branchroom_model.ActorTypeUser || request.Actor.ID <= 0 || !branchroom_model.IsSurfaceValid(request.Surface) {
+		return util.NewInvalidArgumentErrorf("invalid Branchroom publish grant revocation request")
+	}
+
+	return revokeRepositoryDirectUserGrant(ctx, revokeRepositoryDirectUserGrantRequest{
+		RepoID:          request.RepoID,
+		ScopeID:         request.ScopeID,
+		GrantID:         request.GrantID,
+		Actor:           request.Actor,
+		Surface:         request.Surface,
+		RequestID:       request.RequestID,
+		Action:          branchroom_model.ActionPublish,
+		SubjectType:     branchroom_model.SubjectTypeUser,
+		NotExistMessage: "active Branchroom publish grant does not exist",
+		AuditReasonCode: "publish_grant_revoked",
+	})
+}
+
 type revokeRepositoryDirectUserGrantRequest struct {
 	RepoID          int64
 	ScopeID         int64
@@ -755,6 +821,8 @@ func RevokeAllDirectUserGrants(ctx context.Context, userID int64, actor Actor) e
 				reason = "source_write_grant_revoked"
 			case branchroom_model.ActionWriteReview:
 				reason = "review_grant_revoked"
+			case branchroom_model.ActionPublish:
+				reason = "publish_grant_revoked"
 			}
 			if err := revokeRepositoryDirectUserGrant(txCtx, revokeRepositoryDirectUserGrantRequest{
 				RepoID:          access.RepoID,

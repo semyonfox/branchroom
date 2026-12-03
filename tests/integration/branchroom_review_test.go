@@ -20,6 +20,8 @@ import (
 	webhook_model "gitea.dev/models/webhook"
 	"gitea.dev/modules/branchroom"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/git/gitcmd"
+	"gitea.dev/modules/secretscan"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/timeutil"
@@ -252,5 +254,216 @@ func TestBranchroomRestrictedReview(t *testing.T) {
 			require.NoError(t, err)
 			assert.Zero(t, remaining, table)
 		}
+	})
+}
+
+func TestBranchroomPublication(t *testing.T) {
+	defer test.MockVariableValue(&setting.AppURL, "http://127.0.0.1:0/")()
+	onGiteaRun(t, func(t *testing.T, u *url.URL) {
+		restrictedRoot := branchroomTestRoot(t)
+		setting.AppURL = strings.TrimSuffix(u.String(), "/") + "/"
+		defer test.MockVariableValue(&setting.CustomConf, branchroomReceiveHookTestConfig(t, u, restrictedRoot))()
+		defer test.MockVariableValue(&setting.Branchroom, setting.BranchroomConfig{
+			Enabled: true, RestrictedRepoRootPath: restrictedRoot,
+		})()
+
+		repository, err := repo_model.GetRepositoryByID(t.Context(), 1)
+		require.NoError(t, err)
+		public := repository.CodeStorageRepo()
+		require.NoError(t, git.CreateDelegateHooks(t.Context(), public))
+		base, err := git.GetBranchCommitID(t.Context(), public, repository.DefaultBranch)
+		require.NoError(t, err)
+		for _, branch := range []string{"release", "old-target", "blocked-release"} {
+			require.NoError(t, git.UpdateRef(t.Context(), public, git.BranchPrefix+branch, base))
+		}
+		actor := branchroom_service.Actor{Type: branchroom_model.ActorTypeUser, ID: repository.OwnerID}
+		scope, err := branchroom_service.CreateRepositoryScope(t.Context(), branchroom_service.CreateRepositoryScopeRequest{
+			RepoID: repository.ID, Actor: actor, Name: "release workspace", Surface: branchroom_model.SurfaceSystem,
+		})
+		require.NoError(t, err)
+		workspace, err := branchroom_service.CreateRepositoryWorkspace(t.Context(), branchroom_service.CreateRepositoryWorkspaceRequest{
+			RepoID: repository.ID, ScopeID: scope.ID, Actor: actor, PublicBaseSHA: base, Surface: branchroom_model.SurfaceSystem,
+		})
+		require.NoError(t, err)
+		restricted, err := branchroom.RestrictedRepository(workspace.StoreID)
+		require.NoError(t, err)
+		const sourceRef = "refs/heads/branchroom/release"
+		advanceSource := func(parent, content string) string {
+			t.Helper()
+			require.NoError(t, git.ForceFastImport(t.Context(), restricted, []git.FastImportCommit{{
+				Ref: sourceRef, Parent: parent, Files: []git.FastImportFile{{Path: "release.txt", Content: content + "\n"}},
+			}}))
+			return branchroomObjectID(t, restricted, sourceRef)
+		}
+		privateFirst := advanceSource(base, "private draft omitted from release")
+		omittedBlob := branchroomObjectID(t, restricted, sourceRef+":release.txt")
+		source := advanceSource(privateFirst, "public release sentinel")
+
+		const root = "/user2/repo1"
+		owner := loginUser(t, "user2")
+		setAccess := func(publish, review string) {
+			t.Helper()
+			owner.MakeRequest(t, NewRequestWithValues(t, http.MethodPost, root+"/settings/branchroom/access", map[string]string{
+				"username": "user2", "scope_id": strconv.FormatInt(scope.ID, 10), "access": "read_source", "review": review, "publish": publish,
+			}), http.StatusSeeOther)
+		}
+		setAccess("true", "true")
+		create := root + "/-/branchroom/reviews/workspaces/" + workspace.RouteKey
+		review := owner.MakeRequest(t, NewRequestWithValues(t, http.MethodPost, create, map[string]string{
+			"title": "Review for publication", "branch": "branchroom/release",
+		}), http.StatusSeeOther).Header().Get("Location")
+		require.True(t, strings.HasPrefix(review, create+"/"), review)
+		newRevision := func() string {
+			t.Helper()
+			location := owner.MakeRequest(t, NewRequest(t, http.MethodPost, review+"/revisions"), http.StatusSeeOther).Header().Get("Location")
+			require.True(t, strings.HasPrefix(location, review+"/revisions/"), location)
+			return location
+		}
+		revision := newRevision()
+		post := func(location string) {
+			t.Helper()
+			response := owner.MakeRequest(t, NewRequest(t, http.MethodPost, location), http.StatusSeeOther)
+			require.Equal(t, path.Dir(location), response.Header().Get("Location"))
+		}
+		get := func(location string) *HTMLDoc {
+			t.Helper()
+			response := owner.MakeRequest(t, NewRequest(t, http.MethodGet, location), http.StatusOK)
+			assertBranchroomSourceHandoffPrivacy(t, response)
+			return NewHTMLParser(t, response.Body)
+		}
+		prepare := func(revision, target string) string {
+			t.Helper()
+			location := owner.MakeRequest(t, NewRequestWithValues(t, http.MethodPost, revision+"/publications", map[string]string{
+				"target": target,
+			}), http.StatusSeeOther).Header().Get("Location")
+			require.True(t, strings.HasPrefix(location, revision+"/publications/"), location)
+			return location
+		}
+		load := func(location string) *branchroom_model.Publication {
+			t.Helper()
+			id, err := strconv.ParseInt(path.Base(location), 10, 64)
+			require.NoError(t, err)
+			proposal := new(branchroom_model.Publication)
+			found, err := db.GetEngine(t.Context()).ID(id).Get(proposal)
+			require.NoError(t, err)
+			require.True(t, found)
+			return proposal
+		}
+
+		owner.MakeRequest(t, NewRequestWithValues(t, http.MethodPost, revision+"/responses", map[string]string{
+			"verdict": "approve",
+		}), http.StatusSeeOther)
+		release := prepare(revision, "release")
+		preview := get(release)
+		assert.Contains(t, preview.Find("pre code").Text(), "\n+public release sentinel\n")
+		assert.NotContains(t, preview.Find("pre code").Text(), "private draft omitted")
+		assert.Contains(t, preview.Find("main, [role=main]").Text(), "Current review status: Approved")
+		setAccess("true", "")
+		assert.Contains(t, get(release).Find("main, [role=main]").Text(), "Current review status: Awaiting a verdict")
+
+		for _, location := range []string{release, strings.Replace(release, root, "/user2/utf8", 1)} {
+			response := loginUser(t, "user4").MakeRequest(t, NewRequest(t, http.MethodGet, location), http.StatusNotFound)
+			assert.Equal(t, "Not found", response.Body.String())
+			assertBranchroomSourceHandoffPrivacy(t, response)
+		}
+		post(release + "/approve")
+		approval := new(branchroom_model.Decision)
+		found, err := db.GetEngine(t.Context()).Where("scope_id = ? AND reason_code = ?", scope.ID, "publication_approved").Get(approval)
+		require.NoError(t, err)
+		require.True(t, found)
+		proposal := load(release)
+		assert.JSONEq(t, fmt.Sprintf(`{"review_id":%s,"revision_id":%s,"publication_id":%d,"source_sha":%q,"target_sha":%q,"candidate_sha":%q}`,
+			path.Base(review), path.Base(revision), proposal.ID, source, base, proposal.CandidateSHA), approval.Details)
+		assert.Contains(t, get(release).Find("main, [role=main]").Text(), "Approved for publication")
+		post(release + "/publish")
+		releaseRef := "refs/heads/release"
+		published := load(release)
+		require.Positive(t, published.PublishedUnix)
+		assert.Equal(t, published.CandidateSHA, branchroomObjectID(t, public, releaseRef))
+		assert.Equal(t, branchroomObjectID(t, restricted, source+"^{tree}"), branchroomObjectID(t, public, releaseRef+"^{tree}"))
+		parents, _, gitErr := gitcmd.NewCommand("show", "-s", "--format=%P").AddDynamicArguments(releaseRef).WithRepo(public).RunStdString(t.Context())
+		require.Nil(t, gitErr)
+		assert.Equal(t, base, strings.TrimSpace(parents))
+		for _, oid := range []string{privateFirst, source, omittedBlob} {
+			info, _, gitErr := gitcmd.NewCommand("cat-file", "--batch-check").WithStdinBytes(oid + "\n").WithRepo(public).RunStdString(t.Context())
+			require.Nil(t, gitErr)
+			assert.Equal(t, oid+" missing", strings.TrimSpace(info))
+		}
+
+		countPushes := func() int64 {
+			t.Helper()
+			count, err := db.GetEngine(t.Context()).Where("scope_id = ? AND reason_code = ?", scope.ID, "publication_push_started").Count(new(branchroom_model.Decision))
+			require.NoError(t, err)
+			return count
+		}
+		require.EqualValues(t, 1, countPushes())
+		post(release + "/publish")
+		assert.Equal(t, published.PublishedUnix, load(release).PublishedUnix)
+		_, err = db.GetEngine(t.Context()).ID(published.ID).Cols("published_unix").Update(&branchroom_model.Publication{})
+		require.NoError(t, err)
+		require.Zero(t, load(release).PublishedUnix)
+		assert.Contains(t, get(release).Find("main, [role=main]").Text(), "The commit has landed")
+		post(release + "/publish")
+		assert.Positive(t, load(release).PublishedUnix)
+		assert.EqualValues(t, 1, countPushes())
+		assert.Equal(t, published.CandidateSHA, branchroomObjectID(t, public, releaseRef))
+
+		assertStale := func(location, ref, expectedHead string) {
+			t.Helper()
+			post(location + "/publish")
+			assert.Contains(t, get(location).Find("main, [role=main]").Text(), "This preview is out of date")
+			assert.Zero(t, load(location).PublishedUnix)
+			assert.Equal(t, expectedHead, branchroomObjectID(t, public, ref))
+			assert.EqualValues(t, 1, countPushes())
+		}
+		staleTarget := prepare(revision, "old-target")
+		post(staleTarget + "/approve")
+		const movedTarget = "refs/heads/old-target"
+		require.NoError(t, git.ForceFastImport(t.Context(), public, []git.FastImportCommit{{
+			Ref: movedTarget, Parent: base, Files: []git.FastImportFile{{Path: "public-update.txt", Content: "target update\n"}},
+		}}))
+		assertStale(staleTarget, movedTarget, branchroomObjectID(t, public, movedTarget))
+		refused := owner.MakeRequest(t, NewRequestWithValues(t, http.MethodPost, revision+"/publications", map[string]string{
+			"target": "old-target",
+		}), http.StatusSeeOther)
+		require.Equal(t, revision, refused.Header().Get("Location"))
+		assert.Contains(t, get(revision).Find(".ui.message").Text(), "Merge the public target into the restricted branch")
+		staleSource := prepare(revision, "blocked-release")
+		post(staleSource + "/approve")
+		source = advanceSource(source, "public release updated")
+		const blockedTarget = "refs/heads/blocked-release"
+		assertStale(staleSource, blockedTarget, base)
+
+		setAccess("true", "true")
+		revision = newRevision()
+		staleGrant := prepare(revision, "blocked-release")
+		post(staleGrant + "/approve")
+		setAccess("", "true")
+		denied := owner.MakeRequest(t, NewRequest(t, http.MethodPost, staleGrant+"/publish"), http.StatusNotFound)
+		assert.Equal(t, "Not found", denied.Body.String())
+		setAccess("true", "true")
+		assertStale(staleGrant, blockedTarget, base)
+
+		pointer := advanceSource(source, "version https://git-lfs.github.com/spec/v1\noid sha256:"+strings.Repeat("a", 64)+"\nsize 100")
+		revision = newRevision()
+		refused = owner.MakeRequest(t, NewRequestWithValues(t, http.MethodPost, revision+"/publications", map[string]string{
+			"target": "blocked-release",
+		}), http.StatusSeeOther)
+		require.Equal(t, revision, refused.Header().Get("Location"))
+		assert.Contains(t, get(revision).Find(".ui.message").Text(), "contains Git LFS pointers")
+
+		scanner, err := secretscan.NewScanner(map[string]string{"publication fixture": `brfixture_[a-z]{32}`})
+		require.NoError(t, err)
+		defer test.MockVariableValue(&setting.SecretScanning.PushProtection, true)()
+		defer test.MockVariableValue(&setting.SecretScanningScanner, scanner)()
+		advanceSource(pointer, "brfixture_"+strings.Repeat("a", 32))
+		blocked := prepare(newRevision(), "blocked-release")
+		post(blocked + "/approve")
+		post(blocked + "/publish")
+		message := get(blocked).Find("main, [role=main]").Text()
+		assert.Contains(t, message, "Publication blocked by the public push checks")
+		assert.Contains(t, message, "publication fixture")
+		assert.Equal(t, base, branchroomObjectID(t, public, blockedTarget))
+		assert.Zero(t, load(blocked).PublishedUnix)
 	})
 }

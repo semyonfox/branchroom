@@ -104,6 +104,8 @@ type ReviewView struct {
 	Diff          string
 	DiffTruncated bool
 	CanWrite      bool
+	CanPublish    bool
+	Publications  []*branchroom_model.Publication
 }
 
 func ReadReview(ctx context.Context, request ReviewRequest) (*ReviewView, error) {
@@ -145,9 +147,20 @@ func ReadReview(ctx context.Context, request ReviewRequest) (*ReviewView, error)
 	if err != nil {
 		return nil, err
 	}
+	canPublish, err := canPublishReview(ctx, request, workspace.ScopeID)
+	if err != nil {
+		return nil, err
+	}
+	var publications []*branchroom_model.Publication
+	if canPublish {
+		publications, err = branchroom_model.ListPublications(ctx, revision.ID)
+		if err != nil {
+			return nil, err
+		}
+	}
 	return &ReviewView{
 		Review: review, Revision: revision, Revisions: revisions, Responses: responses,
-		Status: reviewStatus(responses), BaseSHA: workspace.PublicBaseSHA, Diff: diff, DiffTruncated: truncated, CanWrite: canWrite,
+		Status: reviewStatus(responses), BaseSHA: workspace.PublicBaseSHA, Diff: diff, DiffTruncated: truncated, CanWrite: canWrite, CanPublish: canPublish, Publications: publications,
 	}, nil
 }
 
