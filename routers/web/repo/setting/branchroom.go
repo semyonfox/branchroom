@@ -52,6 +52,7 @@ type branchroomScopeData struct {
 	SourceReadGrants      []branchroomDirectUserGrantData
 	SourceWriteGrants     []branchroomDirectUserGrantData
 	ReviewGrants          []branchroomDirectUserGrantData
+	PublishGrants         []branchroomDirectUserGrantData
 	TeamGrants            []branchroomTeamGrantData
 	People                []branchroomPersonAccess
 }
@@ -124,6 +125,7 @@ func Branchroom(ctx *context.Context) {
 	sourceReadGrantsByScopeID := make(map[int64][]*branchroom_model.Grant, len(visibleScopes))
 	sourceWriteGrantsByScopeID := make(map[int64][]*branchroom_model.Grant, len(visibleScopes))
 	reviewGrantsByScopeID := make(map[int64][]*branchroom_model.Grant, len(visibleScopes))
+	publishGrantsByScopeID := make(map[int64][]*branchroom_model.Grant, len(visibleScopes))
 	teamGrantsByScopeID := make(map[int64][]*branchroom_model.Grant, len(visibleScopes))
 	userIDs := make([]int64, 0)
 	teamIDs := make([]int64, 0)
@@ -182,6 +184,17 @@ func Branchroom(ctx *context.Context) {
 		for _, grant := range reviewGrants {
 			if grant.SubjectType == branchroom_model.SubjectTypeUser {
 				reviewGrantsByScopeID[scope.ID] = append(reviewGrantsByScopeID[scope.ID], grant)
+				userIDs = append(userIDs, grant.SubjectID)
+			}
+		}
+		publishGrants, err := branchroom_model.FindActiveGrantsAt(ctx, scope.ID, branchroom_model.ActionPublish, now)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		for _, grant := range publishGrants {
+			if grant.SubjectType == branchroom_model.SubjectTypeUser {
+				publishGrantsByScopeID[scope.ID] = append(publishGrantsByScopeID[scope.ID], grant)
 				userIDs = append(userIDs, grant.SubjectID)
 			}
 		}
@@ -279,6 +292,19 @@ func Branchroom(ctx *context.Context) {
 				subjectName = user.Name
 			}
 			data.ReviewGrants = append(data.ReviewGrants, branchroomDirectUserGrantData{
+				ID:          grant.ID,
+				SubjectID:   grant.SubjectID,
+				ExpiresUnix: grant.ExpiresUnix,
+				ExpiresSoon: grant.ExpiresUnix != 0 && grant.ExpiresUnix <= now.AddDuration(7*24*time.Hour),
+				SubjectName: subjectName,
+			})
+		}
+		for _, grant := range publishGrantsByScopeID[scope.ID] {
+			subjectName := string(ctx.Tr("repo.settings.branchroom.deleted_user", grant.SubjectID))
+			if user, ok := users[grant.SubjectID]; ok {
+				subjectName = user.Name
+			}
+			data.PublishGrants = append(data.PublishGrants, branchroomDirectUserGrantData{
 				ID:          grant.ID,
 				SubjectID:   grant.SubjectID,
 				ExpiresUnix: grant.ExpiresUnix,

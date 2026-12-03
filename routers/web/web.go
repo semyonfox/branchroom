@@ -1184,6 +1184,10 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 			m.Post("/{reviewID}/revisions", repo.BranchroomAddReviewRevision)
 			m.Get("/{reviewID}/revisions/{revisionID}", repo.BranchroomReview)
 			m.Post("/{reviewID}/revisions/{revisionID}/responses", repo.BranchroomSubmitReview)
+			m.Post("/{reviewID}/revisions/{revisionID}/publications", repo.BranchroomPreparePublication)
+			m.Get("/{reviewID}/revisions/{revisionID}/publications/{publicationID}", repo.BranchroomPublication)
+			m.Post("/{reviewID}/revisions/{revisionID}/publications/{publicationID}/approve", repo.BranchroomApprovePublication)
+			m.Post("/{reviewID}/revisions/{revisionID}/publications/{publicationID}/publish", repo.BranchroomPublish)
 		})
 	}, skipGoGet, repo.BranchroomSourceHandoffHeaders, repo.RequireBranchroomReviewDoer, context.RepoAssignment)
 

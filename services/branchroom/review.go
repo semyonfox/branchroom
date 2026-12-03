@@ -104,6 +104,8 @@ type ReviewView struct {
 	Diff          string
 	DiffTruncated bool
 	CanWrite      bool
+	CanPublish    bool
+	Publications  []*branchroom_model.Publication
 }
 
 func ReadReview(ctx context.Context, request ReviewRequest) (*ReviewView, error) {
@@ -141,17 +143,32 @@ func ReadReview(ctx context.Context, request ReviewRequest) (*ReviewView, error)
 	if err != nil {
 		return nil, err
 	}
+	status, err := liveReviewStatus(ctx, workspace.ScopeID, responses)
+	if err != nil {
+		return nil, err
+	}
 	canWrite, err := canWriteReview(ctx, workspace.ScopeID, request.UserID)
 	if err != nil {
 		return nil, err
 	}
+	canPublish, err := canPublishReview(ctx, request, workspace.ScopeID)
+	if err != nil {
+		return nil, err
+	}
+	var publications []*branchroom_model.Publication
+	if canPublish {
+		publications, err = branchroom_model.ListPublications(ctx, revision.ID)
+		if err != nil {
+			return nil, err
+		}
+	}
 	return &ReviewView{
 		Review: review, Revision: revision, Revisions: revisions, Responses: responses,
-		Status: reviewStatus(responses), BaseSHA: workspace.PublicBaseSHA, Diff: diff, DiffTruncated: truncated, CanWrite: canWrite,
+		Status: status, BaseSHA: workspace.PublicBaseSHA, Diff: diff, DiffTruncated: truncated, CanWrite: canWrite, CanPublish: canPublish, Publications: publications,
 	}, nil
 }
 
-func reviewStatus(responses []*branchroom_model.ReviewResponse) branchroom_model.ReviewVerdict {
+func liveReviewStatus(ctx context.Context, scopeID int64, responses []*branchroom_model.ReviewResponse) (branchroom_model.ReviewVerdict, error) {
 	verdicts := make(map[int64]branchroom_model.ReviewVerdict)
 	for _, response := range responses {
 		if response.Verdict != branchroom_model.ReviewComment {
@@ -159,13 +176,20 @@ func reviewStatus(responses []*branchroom_model.ReviewResponse) branchroom_model
 		}
 	}
 	status := branchroom_model.ReviewComment
-	for _, verdict := range verdicts {
+	for authorID, verdict := range verdicts {
+		allowed, err := canWriteReview(ctx, scopeID, authorID)
+		if err != nil {
+			return "", err
+		}
+		if !allowed {
+			continue
+		}
 		if verdict == branchroom_model.ReviewRequestChanges {
-			return verdict
+			return verdict, nil
 		}
 		status = verdict
 	}
-	return status
+	return status, nil
 }
 
 func readReviewDiff(ctx context.Context, store gitrepo.RepositoryFacade, workspace *branchroom_model.Workspace, revision *branchroom_model.ReviewRevision) (string, bool, error) {

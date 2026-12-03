@@ -86,6 +86,7 @@
 								{{$access := ctx.Locale.Tr "repo.settings.branchroom.access_discover"}}
 								{{if eq .Level "write_source"}}{{$access = ctx.Locale.Tr "repo.settings.branchroom.access_write"}}{{else if eq .Level "read_source"}}{{$access = ctx.Locale.Tr "repo.settings.branchroom.access_read"}}{{end}}
 								{{if .CanReview}}{{$access = printf "%s · %s" $access (ctx.Locale.Tr "repo.settings.branchroom.access_review")}}{{end}}
+								{{if .CanPublish}}{{$access = printf "%s · %s" $access (ctx.Locale.Tr "repo.settings.branchroom.access_publish")}}{{end}}
 								{{template "repo/settings/branchroom_access_row" (dict "Name" .Name "Access" $access "Grant" . "ModalID" (printf "%d-person-%d" $scope.ID .UserID) "RenewURL" (printf "%s/settings/branchroom/scopes/%d/people/%d/renew" $.RepoLink $scope.ID .UserID) "RevokeURL" (printf "%s/settings/branchroom/scopes/%d/people/%d/revoke" $.RepoLink $scope.ID .UserID) "Expiry" $.BranchroomRenewExpiry)}}
 							{{end}}
 							{{range .TeamGrants}}
@@ -122,6 +123,10 @@
 								<label class="flex-text-inline">
 									<input type="checkbox" name="review" value="true">
 									{{ctx.Locale.Tr "repo.settings.branchroom.access_review"}}
+								</label>
+								<label class="flex-text-inline">
+									<input type="checkbox" name="publish" value="true">
+									{{ctx.Locale.Tr "repo.settings.branchroom.access_publish"}}
 								</label>
 							{{end}}
 							<details class="tw-mt-2">

@@ -888,31 +888,25 @@ restricted ref or object through HTTP, SSH, API, search, or a secondary store.
 
 ### M5: publication and security release flow
 
-Add promotion preview, release approver role, public target checks, advisory flow,
-retention policy, and disclosure regression tests.
+The publication preview belongs to a private review revision. A direct publish
+grant, source read access and repository code write access gate preview,
+approval and publishing. The approver can publish their own approval.
 
-Work:
+- The preview freezes the restricted head and public target. The target must
+  already be an ancestor of the restricted head. Branchroom renders the whole
+  proposed diff and refuses oversized diffs and Git LFS pointers.
+- Approval pins both heads and the proposed commit SHA. A branch-head change
+  or a revoked or expired approving grant requires a new approval.
+- Branchroom constructs a single unsigned commit in a disposable repository
+  from the public target and the approved tree. It pushes as the publisher
+  through the normal public hooks with a lease on the target. A retry records
+  a candidate already on the branch without pushing again.
+- The restricted object store and the private review remain separate. Advisory
+  coordination and post-release retention automation are follow-up work.
 
-- Choose and document one deterministic promotion mechanism. The first candidate is
-  a server-controlled patch application or cherry-pick onto a frozen public target.
-- Freeze the private source SHA, public target SHA, approvals, advisory state, and
-  release time before generating the preview.
-- Apply and validate the candidate result in a disposable public-store checkout.
-  Show the resulting SHA, changed files, conflicts, release notes, and what remains
-  restricted.
-- Separate approval from execution. A normal merge, push, or branch update cannot
-  trigger publication.
-- Apply the retention policy after publication without joining the restricted object
-  store to the public one.
-
-Verification:
-
-- Test an approved promotion, a rejected promotion, a changed public target, a
-  changed private source, an expired approval, and a retry after interruption.
-- Re-run all discovery and known-SHA regression tests after publication.
-
-Exit gate: the preview shows exactly what becomes public. Private pull-request
-history stays private. Only an approved release role can publish.
+Verification covers the exact public tree, absence of restricted commits and
+omitted blobs, stale inputs, revoked approval, public hook rejection and retry
+after the target moved ahead of the publication receipt.
 
 ### M6: agent integration and operational beta
 
@@ -954,7 +948,7 @@ These are product requirements. If one fails, the related feature remains behind
 - Secret-bearing teardown removes workspaces, temporary files, credentials, and caches.
 - Protected public paths reject plaintext secret content and provide a useful next step.
 - Grant revocation blocks new Git access and materialization immediately. Audit history remains intact.
-- Publication preview shows source SHA, target SHA, changed files, result SHA, approvers, release time, and disclosure state.
+- Publication preview shows the full proposed diff, source and target SHAs, candidate SHA, approval, and publication state.
 - Backups and restores preserve scope separation. They never join public and restricted object stores.
 
 ### Acceptance-test inventory
@@ -973,9 +967,10 @@ must be added to this inventory before it is enabled.
 | Webhooks                         | `services/webhook/`                                                                | Creation, delivery, replay, payload persistence, retry, and diagnostics inherit the scope.                                                                                                         |
 | Restricted review routes         | `routers/web/repo/branchroom_review.go`                                           | A revoked or ungranted reader, impersonated session, or anonymous caller gets the same 404. Creating reviews, adding revisions and submitting responses also require a live direct review grant. |
 | Restricted review secondary views | Branchroom-owned review, revision and response tables                             | The full review cycle leaves ordinary issue, comment, notification, feed and webhook-task rows unchanged. |
+| Publication preview and approval | `TestBranchroomPublication` | Restricted routes show the proposed diff and live review status. Changes to either head or revocation of the approving grant make the approval stale. |
+| Publication isolation and retry | `TestBranchroomPublication` | The public branch gets the approved tree without restricted commits or omitted blobs. A duplicate request and a retry after the ref moves do not push again. The public secret scanner can reject the candidate. |
 | Actions                          | Actions models, services, and storage                                              | Logs, artifacts, caches, coverage, statuses, runner diagnostics, and job tokens cannot cross the scope.                                                                                            |
 | Object storage and backups       | Storage adapters and deployment jobs                                               | A signed or direct object URL, backup, restore, garbage collector, or cache key cannot bypass the policy or combine stores.                                                                        |
-| Promotion                        | Publication service                                                                | Only the approved patch reaches the public store. Private comments, rejected attempts, earlier commits, logs, and attachments remain restricted.                                                   |
 
 ## What to take from other platforms
 
