@@ -20,7 +20,7 @@
 		{{if $proposal.ApprovedUnix}}
 			<p>{{ctx.Locale.Tr "repo.branchroom.publication_approver"}} {{with index .PublicationActors $proposal.ApproverID}}{{.Name}}{{else}}#{{$proposal.ApproverID}}{{end}} · {{DateUtils.FullTime $proposal.ApprovedUnix}}</p>
 		{{end}}
-		{{if $proposal.PublishedUnix}}
+		{{if and $proposal.PublishedUnix $proposal.PublisherID}}
 			<p>{{ctx.Locale.Tr "repo.branchroom.publication_publisher"}} {{with index .PublicationActors $proposal.PublisherID}}{{.Name}}{{else}}#{{$proposal.PublisherID}}{{end}} · {{DateUtils.FullTime $proposal.PublishedUnix}}</p>
 		{{end}}
 		{{if eq $view.State "draft"}}

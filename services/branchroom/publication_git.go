@@ -4,11 +4,13 @@
 package branchroom
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +20,8 @@ import (
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/git/gitrepo"
+	"gitea.dev/modules/lfs"
+	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
 )
 
@@ -89,34 +93,30 @@ func publicationPatch(ctx context.Context, restricted gitrepo.RepositoryFacade, 
 	if kind != "tree" || !branchroom_model.IsGitObjectID(tree) {
 		return nil, "", util.NewNotExistErrorf("Branchroom publication tree does not exist")
 	}
-	scan := gitcmd.NewCommand("grep", "-a", "-q", "--all-match",
-		"-e", "^version https://git-lfs[.]github[.]com/spec/v1", "-e", "^oid sha256:", "-e", "^size [0-9]").
-		AddDynamicArguments(publication.SourceSHA).AddArguments("--").WithRepo(restricted).WithTimeout(publicationGitTimeout)
-	if err := scan.RunWithStderr(ctx); err == nil {
-		return nil, "", publicationInputError("lfs")
-	} else if !gitcmd.IsErrorExitCode(err, 1) {
-		return nil, "", fmt.Errorf("publicationPatch: %w", err.Unwrap())
+	// an empty worktree and index also override the bare repository's HEAD fallback on Git 2.34
+	worktree, cleanup, err := setting.AppDataTempDir("git-repo-content").MkdirTempRandom("publication-diff-")
+	if err != nil {
+		return nil, "", err
 	}
-
-	command := gitcmd.NewCommand("diff", "--binary", "--full-index", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color",
-		"--src-prefix=a/", "--dst-prefix=b/", "--no-relative", "--ignore-submodules=none", "--submodule=short").
-		AddDynamicArguments(publication.TargetSHA, publication.SourceSHA).AddArguments("--").WithRepo(restricted).WithTimeout(publicationGitTimeout)
-	reader, closeReader := command.MakeStdoutPipe()
-	defer closeReader()
-	var patch []byte
-	patchErr := command.WithPipelineFunc(func(ctx gitcmd.Context) error {
-		var err error
-		patch, err = io.ReadAll(io.LimitReader(reader, maxReviewDiffBytes+1))
-		if err == nil && len(patch) > maxReviewDiffBytes {
-			return ctx.CancelPipeline(nil)
-		}
-		return err
-	}).RunWithStderr(ctx)
-	if patchErr != nil {
-		return nil, "", fmt.Errorf("publicationPatch: %w", patchErr.Unwrap())
+	defer cleanup()
+	env := append(os.Environ(), "GIT_WORK_TREE="+worktree, "GIT_INDEX_FILE="+filepath.Join(worktree, "index"), "GIT_ATTR_NOSYSTEM=1")
+	diff := func(command *gitcmd.Command) *gitcmd.Command {
+		return command.AddArguments("--no-renames", "--no-ext-diff", "--no-textconv", "--no-color",
+			"--src-prefix=a/", "--dst-prefix=b/", "--no-relative", "--ignore-submodules=none", "--submodule=short").
+			AddConfig("core.attributesFile", os.DevNull).
+			AddDynamicArguments(publication.TargetSHA, publication.SourceSHA).AddArguments("--").
+			WithEnv(env).WithRepo(restricted).WithTimeout(publicationGitTimeout)
 	}
-	if len(patch) > maxReviewDiffBytes {
-		return nil, "", publicationInputError("too_large")
+	changes, err := publicationDiffOutput(ctx, diff(gitcmd.NewCommand("diff", "--raw", "--numstat", "-z", "--no-abbrev")))
+	if err != nil {
+		return nil, "", err
+	}
+	if err := validatePublicationChanges(ctx, restricted, changes); err != nil {
+		return nil, "", err
+	}
+	patch, err := publicationDiffOutput(ctx, diff(gitcmd.NewCommand("diff", "--patch", "--full-index")))
+	if err != nil {
+		return nil, "", err
 	}
 	if len(patch) == 0 {
 		return nil, "", publicationInputError("empty")
@@ -124,12 +124,104 @@ func publicationPatch(ctx context.Context, restricted gitrepo.RepositoryFacade, 
 	return patch, tree, nil
 }
 
+func publicationDiffOutput(ctx context.Context, command *gitcmd.Command) ([]byte, error) {
+	reader, closeReader := command.MakeStdoutPipe()
+	defer closeReader()
+	var output []byte
+	runErr := command.WithPipelineFunc(func(ctx gitcmd.Context) error {
+		var err error
+		output, err = io.ReadAll(io.LimitReader(reader, maxReviewDiffBytes+1))
+		if err == nil && len(output) > maxReviewDiffBytes {
+			return ctx.CancelPipeline(nil)
+		}
+		return err
+	}).RunWithStderr(ctx)
+	if runErr != nil {
+		return nil, fmt.Errorf("publicationDiffOutput: %w", runErr.Unwrap())
+	}
+	if len(output) > maxReviewDiffBytes {
+		return nil, publicationInputError("too_large")
+	}
+	return output, nil
+}
+
+func validatePublicationChanges(ctx context.Context, restricted gitrepo.RepositoryFacade, changes []byte) error {
+	if len(changes) == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, publicationGitTimeout)
+	defer cancel()
+	batch, err := git.NewBatch(ctx, restricted)
+	if err != nil {
+		return err
+	}
+	defer batch.Close()
+	var binaryPaths []string
+	for len(changes) > 0 {
+		record, next, ok := bytes.Cut(changes, []byte{0})
+		if !ok {
+			return errors.New("validatePublicationChanges: missing record terminator")
+		}
+		changes = next
+		if bytes.HasPrefix(record, []byte(":")) {
+			fields := strings.Fields(string(record))
+			path, next, ok := bytes.Cut(changes, []byte{0})
+			if len(fields) != 5 || !ok {
+				return errors.New("validatePublicationChanges: malformed raw diff record")
+			}
+			changes = next
+			switch fields[1] {
+			case "160000":
+				return util.ErrorWrapTranslatable(util.ErrInvalidArgument, "repo.branchroom.publication_gitlink", strconv.QuoteToGraphic(string(path)))
+			case "000000":
+				continue
+			}
+			if err := rejectPublicationLFSPointer(batch, fields[3], string(path)); err != nil {
+				return err
+			}
+		} else if path, binary := bytes.CutPrefix(record, []byte("-\t-\t")); binary {
+			binaryPaths = append(binaryPaths, strconv.QuoteToGraphic(string(path)))
+		}
+	}
+	if len(binaryPaths) != 0 {
+		return util.ErrorWrapTranslatable(util.ErrInvalidArgument, "repo.branchroom.publication_binary", strings.Join(binaryPaths, ", "))
+	}
+	return nil
+}
+
+func rejectPublicationLFSPointer(batch git.CatFileBatch, oid, path string) error {
+	object, err := batch.QueryInfo(oid)
+	if err != nil {
+		return err
+	}
+	if object.Type != string(git.ObjectBlob) {
+		return errors.New("rejectPublicationLFSPointer: changed file is missing")
+	}
+	if object.Size == 0 || object.Size > lfs.MetaFileMaxSize {
+		return nil
+	}
+	_, reader, err := batch.QueryContent(oid)
+	if err != nil {
+		return err
+	}
+	data := make([]byte, int(object.Size)+1)
+	if _, err := io.ReadFull(reader, data); err != nil {
+		return err
+	}
+	data = data[:object.Size]
+	version, _, _ := bytes.Cut(data, []byte{'\n'})
+	if string(bytes.TrimSpace(version)) == lfs.MetaFileIdentifier &&
+		bytes.Contains(data, []byte("\n"+lfs.MetaFileOidPrefix)) && bytes.Contains(data, []byte("\nsize ")) {
+		return util.ErrorWrapTranslatable(util.ErrInvalidArgument, "repo.branchroom.publication_lfs", strconv.QuoteToGraphic(path))
+	}
+	return nil
+}
+
 func buildPublicationCandidate(ctx context.Context, repository *repo_model.Repository, restricted gitrepo.RepositoryFacade, publication *branchroom_model.Publication, patch []byte, expectedTree string) (string, string, func(), error) {
-	path, err := os.MkdirTemp("", "branchroom-publication-")
+	path, cleanup, err := setting.AppDataTempDir("git-repo-content").MkdirTempRandom("publication-")
 	if err != nil {
 		return "", "", nil, err
 	}
-	cleanup := func() { _ = os.RemoveAll(path) }
 	keep := false
 	defer func() {
 		if !keep {
@@ -139,7 +231,7 @@ func buildPublicationCandidate(ctx context.Context, repository *repo_model.Repos
 	temp := gitrepo.RepositoryUnmanaged(path)
 	init := gitcmd.NewCommand("init", "--bare", "--template=").
 		AddOptionValues("--object-format", repository.ObjectFormatName).WithDir(path)
-	fetch := gitcmd.NewCommand("fetch", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules").
+	fetch := gitcmd.NewCommand("fetch", "--depth=1", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules").
 		AddDashesAndList(gitrepo.RepoLocalPath(repository.CodeStorageRepo()), publication.TargetSHA).WithRepo(temp)
 	index := gitcmd.NewCommand("read-tree").AddDynamicArguments(publication.TargetSHA).WithRepo(temp)
 	apply := gitcmd.NewCommand("apply", "--cached", "--whitespace=nowarn", "-").WithStdinBytes(patch).WithRepo(temp)

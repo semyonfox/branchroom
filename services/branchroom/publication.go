@@ -15,6 +15,7 @@ import (
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitrepo"
 	"gitea.dev/modules/globallock"
+	"gitea.dev/modules/graceful"
 	"gitea.dev/modules/json"
 	repo_module "gitea.dev/modules/repository"
 	"gitea.dev/modules/timeutil"
@@ -118,6 +119,17 @@ func (review *publicationReview) write(ctx context.Context, change func(context.
 	return denial
 }
 
+func (review *publicationReview) requireWritableTarget(ctx context.Context) error {
+	repository, err := repo_model.GetRepositoryByID(ctx, review.request.RepoID)
+	if err != nil {
+		return err
+	}
+	if !repository.CanContentChange() {
+		return publicationInputError("read_only")
+	}
+	return nil
+}
+
 func PreparePublication(ctx context.Context, request ReviewRequest, branch string) (int64, error) {
 	review, err := getPublicationReview(ctx, request)
 	if err != nil {
@@ -125,6 +137,9 @@ func PreparePublication(ctx context.Context, request ReviewRequest, branch strin
 	}
 	restricted, _, err := review.authorize(ctx)
 	if err != nil {
+		return 0, err
+	}
+	if err := review.requireWritableTarget(ctx); err != nil {
 		return 0, err
 	}
 	targetRef, err := publicPublicationRef(ctx, branch)
@@ -157,8 +172,15 @@ func PreparePublication(ctx context.Context, request ReviewRequest, branch strin
 	defer cleanup()
 	publication.CandidateSHA = candidate
 	err = review.write(ctx, func(txCtx context.Context, restricted gitrepo.RepositoryFacade, decision Decision) error {
-		if err := review.requireCurrentInputs(txCtx, restricted, publication); err != nil {
+		if err := review.requireWritableTarget(txCtx); err != nil {
 			return err
+		}
+		state, _, err := review.state(txCtx, decision.Scope, restricted, publication)
+		if err != nil {
+			return err
+		}
+		if state != "draft" {
+			return publicationInputError("stale")
 		}
 		if err := db.Insert(txCtx, publication); err != nil {
 			return err
@@ -185,7 +207,7 @@ func ReadPublication(ctx context.Context, request ReviewRequest, publicationID i
 	if err != nil {
 		return nil, err
 	}
-	state, err := review.state(ctx, decision.Scope, restricted, publication)
+	state, err := review.inspect(ctx, decision.Scope, restricted, publication)
 	if err != nil {
 		return nil, err
 	}
@@ -193,22 +215,13 @@ func ReadPublication(ctx context.Context, request ReviewRequest, publicationID i
 	if err != nil {
 		return nil, err
 	}
-	eligible := make([]*branchroom_model.ReviewResponse, 0, len(responses))
-	for _, response := range responses {
-		if response.Verdict == branchroom_model.ReviewComment {
-			continue
-		}
-		allowed, err := canWriteReview(ctx, review.workspace.ScopeID, response.AuthorID)
-		if err != nil {
-			return nil, err
-		}
-		if allowed {
-			eligible = append(eligible, response)
-		}
+	status, err := liveReviewStatus(ctx, review.workspace.ScopeID, responses)
+	if err != nil {
+		return nil, err
 	}
 	return &PublicationView{
 		Review: review.review, Publication: publication, Diff: string(patch),
-		ReviewStatus: reviewStatus(eligible), State: state,
+		ReviewStatus: status, State: state,
 	}, nil
 }
 
@@ -217,22 +230,33 @@ func ApprovePublication(ctx context.Context, request ReviewRequest, publicationI
 	if err != nil {
 		return err
 	}
+	restricted, _, err := review.authorize(ctx)
+	if err != nil {
+		return err
+	}
+	proposal, err := branchroom_model.GetPublication(ctx, request.RevisionID, publicationID)
+	if err != nil {
+		return err
+	}
+	if proposal.PublishedUnix == 0 {
+		if _, _, err := publicationPatch(ctx, restricted, proposal); err != nil {
+			return err
+		}
+	}
 	return review.write(ctx, func(txCtx context.Context, restricted gitrepo.RepositoryFacade, decision Decision) error {
 		publication, err := branchroom_model.GetPublication(txCtx, request.RevisionID, publicationID)
 		if err != nil {
 			return err
 		}
-		if publication.PublishedUnix != 0 {
-			return nil
-		}
-		if err := review.requireCurrentInputs(txCtx, restricted, publication); err != nil {
+		state, _, err := review.state(txCtx, decision.Scope, restricted, publication)
+		if err != nil {
 			return err
 		}
-		if publication.ApprovedUnix != 0 {
-			active, err := review.approverActive(txCtx, decision.Scope, publication)
-			if err != nil || active {
-				return err
-			}
+		switch state {
+		case "approved", "published", "landed_elsewhere":
+			return nil
+		case "draft":
+		default:
 			return publicationInputError("stale")
 		}
 		publication.ApproverID = request.UserID
@@ -267,28 +291,24 @@ func PublishReview(ctx context.Context, request ReviewRequest, publicationID int
 		return err
 	}
 	defer unlock()
+	if err := review.requireWritableTarget(ctx); err != nil {
+		return err
+	}
 	publication, err := branchroom_model.GetPublication(ctx, request.RevisionID, publicationID)
 	if err != nil {
 		return err
 	}
-	if publication.PublishedUnix != 0 {
+	state, err := review.inspect(ctx, decision.Scope, restricted, publication)
+	if err != nil {
+		return err
+	}
+	switch state {
+	case "published", "landed_elsewhere":
 		return nil
+	case "record":
+		return review.finish(ctx, decision, restricted, publication)
 	}
-	head, err := publicationTargetHead(ctx, review.repository, review.workspace, publication.TargetRef)
-	if err != nil {
-		if errors.Is(err, util.ErrInvalidArgument) {
-			return publicationInputError("stale")
-		}
-		return err
-	}
-	landed, err := review.candidateLanded(ctx, publication, head)
-	if err != nil {
-		return err
-	}
-	if landed && publication.PublisherID != 0 {
-		return review.finish(ctx, decision, publication)
-	}
-	if err := review.requireApproval(ctx, decision.Scope, restricted, publication); err != nil {
+	if err := requirePublicationApproval(state); err != nil {
 		return err
 	}
 	patch, tree, err := publicationPatch(ctx, restricted, publication)
@@ -309,7 +329,14 @@ func PublishReview(ctx context.Context, request ReviewRequest, publicationID int
 		if err != nil {
 			return err
 		}
-		if err := review.requireApproval(txCtx, decision.Scope, restricted, current); err != nil {
+		if err := review.requireWritableTarget(txCtx); err != nil {
+			return err
+		}
+		state, _, err := review.state(txCtx, decision.Scope, restricted, current)
+		if err != nil {
+			return err
+		}
+		if err := requirePublicationApproval(state); err != nil {
 			return err
 		}
 		current.PublisherID = publisher.ID
@@ -327,65 +354,64 @@ func PublishReview(ctx context.Context, request ReviewRequest, publicationID int
 	if err != nil {
 		return err
 	}
-	return review.push(ctx, decision, publication, publisher, path)
+	return review.push(ctx, decision, restricted, publication, publisher, path)
 }
 
-func (review *publicationReview) state(ctx context.Context, scope *branchroom_model.Scope, restricted gitrepo.RepositoryFacade, publication *branchroom_model.Publication) (string, error) {
+func (review *publicationReview) inspect(ctx context.Context, scope *branchroom_model.Scope, restricted gitrepo.RepositoryFacade, publication *branchroom_model.Publication) (string, error) {
+	state, head, err := review.state(ctx, scope, restricted, publication)
+	if err != nil || state != "stale" || head == "" || head == publication.TargetSHA {
+		return state, err
+	}
+	landed, err := review.candidateLanded(ctx, publication, head)
+	if landed {
+		return "record", nil
+	}
+	return state, err
+}
+
+func (review *publicationReview) state(ctx context.Context, scope *branchroom_model.Scope, restricted gitrepo.RepositoryFacade, publication *branchroom_model.Publication) (state, head string, err error) {
 	if publication.PublishedUnix != 0 {
-		return "published", nil
+		if publication.PublisherID == 0 {
+			return "landed_elsewhere", "", nil
+		}
+		return "published", "", nil
 	}
-	head, err := publicationTargetHead(ctx, review.repository, review.workspace, publication.TargetRef)
+	head, err = publicationTargetHead(ctx, review.repository, review.workspace, publication.TargetRef)
 	if errors.Is(err, util.ErrInvalidArgument) {
-		return "stale", nil
+		return "stale", "", nil
 	}
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	if publication.PublisherID != 0 {
-		landed, err := review.candidateLanded(ctx, publication, head)
-		if err != nil {
-			return "", err
-		}
-		if landed {
-			return "record", nil
-		}
+	if head != publication.TargetSHA {
+		return "stale", head, nil
 	}
-	source, err := reviewHead(ctx, restricted, review.workspace, review.review.Ref)
-	if errors.Is(err, util.ErrInvalidArgument) {
-		return "stale", nil
-	}
+	current, err := review.sourceCurrent(ctx, restricted, publication)
 	if err != nil {
-		return "", err
+		return "", head, err
 	}
-	if head != publication.TargetSHA || source != publication.SourceSHA {
-		return "stale", nil
+	if !current {
+		return "stale", head, nil
 	}
 	if publication.ApprovedUnix == 0 {
-		return "draft", nil
+		return "draft", head, nil
 	}
 	active, err := review.approverActive(ctx, scope, publication)
 	if err != nil {
-		return "", err
+		return "", head, err
 	}
 	if !active {
-		return "stale", nil
+		return "stale", head, nil
 	}
-	return "approved", nil
+	return "approved", head, nil
 }
 
-func (review *publicationReview) requireCurrentInputs(ctx context.Context, restricted gitrepo.RepositoryFacade, publication *branchroom_model.Publication) error {
+func (review *publicationReview) sourceCurrent(ctx context.Context, restricted gitrepo.RepositoryFacade, publication *branchroom_model.Publication) (bool, error) {
 	source, err := reviewHead(ctx, restricted, review.workspace, review.review.Ref)
-	if errors.Is(err, util.ErrInvalidArgument) || (err == nil && source != publication.SourceSHA) {
-		return publicationInputError("stale")
+	if errors.Is(err, util.ErrInvalidArgument) {
+		return false, nil
 	}
-	if err != nil {
-		return err
-	}
-	target, err := publicationTargetHead(ctx, review.repository, review.workspace, publication.TargetRef)
-	if errors.Is(err, util.ErrInvalidArgument) || (err == nil && target != publication.TargetSHA) {
-		return publicationInputError("stale")
-	}
-	return err
+	return source == publication.SourceSHA, err
 }
 
 func (review *publicationReview) approverActive(ctx context.Context, scope *branchroom_model.Scope, publication *branchroom_model.Publication) (bool, error) {
@@ -413,18 +439,15 @@ func (review *publicationReview) approverActive(ctx context.Context, scope *bran
 	return readGrant != nil, err
 }
 
-func (review *publicationReview) requireApproval(ctx context.Context, scope *branchroom_model.Scope, restricted gitrepo.RepositoryFacade, publication *branchroom_model.Publication) error {
-	if publication.PublishedUnix != 0 || publication.ApprovedUnix == 0 {
+func requirePublicationApproval(state string) error {
+	switch state {
+	case "approved":
+		return nil
+	case "draft":
 		return publicationInputError("approval_required")
-	}
-	active, err := review.approverActive(ctx, scope, publication)
-	if err != nil {
-		return err
-	}
-	if !active {
+	default:
 		return publicationInputError("stale")
 	}
-	return review.requireCurrentInputs(ctx, restricted, publication)
 }
 
 func (review *publicationReview) candidateLanded(ctx context.Context, publication *branchroom_model.Publication, head string) (bool, error) {
@@ -442,11 +465,11 @@ func (review *publicationReview) candidateLanded(ctx context.Context, publicatio
 	return publicationAncestor(ctx, publicRepo, publication.CandidateSHA, head)
 }
 
-func (review *publicationReview) push(ctx context.Context, decision Decision, publication *branchroom_model.Publication, publisher *user_model.User, path string) error {
-	pushErr := git.PushFromLocal(ctx, path, review.repository, git.PushOptions{
+func (review *publicationReview) push(ctx context.Context, decision Decision, restricted gitrepo.RepositoryFacade, publication *branchroom_model.Publication, publisher *user_model.User, path string) error {
+	pushErr := git.PushFromLocal(graceful.GetManager().ShutdownContext(), path, review.repository, git.PushOptions{
 		Branch:         publication.CandidateSHA + ":" + publication.TargetRef,
 		ForceWithLease: publication.TargetRef + ":" + publication.TargetSHA,
-		Env:            repo_module.PushingEnvironment(publisher, review.repository), Timeout: publicationGitTimeout,
+		Env:            repo_module.PushingEnvironment(publisher, review.repository),
 	})
 	ctx = context.WithoutCancel(ctx)
 	head, err := publicationTargetHead(ctx, review.repository, review.workspace, publication.TargetRef)
@@ -461,7 +484,7 @@ func (review *publicationReview) push(ctx context.Context, decision Decision, pu
 		return err
 	}
 	if landed {
-		return review.finish(ctx, decision, publication)
+		return review.finish(ctx, decision, restricted, publication)
 	}
 	if head != publication.TargetSHA {
 		return publicationInputError("stale")
@@ -472,18 +495,31 @@ func (review *publicationReview) push(ctx context.Context, decision Decision, pu
 	return errors.New("push: public branch did not accept the candidate")
 }
 
-func (review *publicationReview) finish(ctx context.Context, decision Decision, publication *branchroom_model.Publication) error {
+func (review *publicationReview) finish(ctx context.Context, decision Decision, restricted gitrepo.RepositoryFacade, publication *branchroom_model.Publication) error {
 	return db.WithTx(ctx, func(txCtx context.Context) error {
 		if err := lockRepositoryLifecycleForRead(txCtx, review.request.RepoID); err != nil {
 			return err
 		}
+		reason := "publication_completed"
+		current, err := review.sourceCurrent(txCtx, restricted, publication)
+		if err != nil {
+			return err
+		}
+		active, err := review.approverActive(txCtx, decision.Scope, publication)
+		if err != nil {
+			return err
+		}
+		if publication.PublisherID == 0 || !current || !active {
+			reason = "publication_landed_elsewhere"
+			publication.PublisherID = 0
+		}
 		publication.PublishedUnix = timeutil.TimeStampNow()
 		affected, err := db.GetEngine(txCtx).ID(publication.ID).Where("published_unix = 0").
-			Cols("published_unix").Update(publication)
+			Cols("published_unix", "publisher_id").Update(publication)
 		if err != nil || affected == 0 {
 			return err
 		}
-		return review.record(txCtx, decision, publication, "publication_completed")
+		return review.record(txCtx, decision, publication, reason)
 	})
 }
 

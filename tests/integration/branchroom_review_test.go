@@ -21,6 +21,7 @@ import (
 	"gitea.dev/modules/branchroom"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
+	"gitea.dev/modules/git/gitrepo"
 	"gitea.dev/modules/secretscan"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
@@ -273,6 +274,23 @@ func TestBranchroomPublication(t *testing.T) {
 		require.NoError(t, git.CreateDelegateHooks(t.Context(), public))
 		base, err := git.GetBranchCommitID(t.Context(), public, repository.DefaultBranch)
 		require.NoError(t, err)
+		const pointerText = "version https://git-lfs.github.com/spec/v1\noid sha256:"
+		publicPointer := pointerText + strings.Repeat("a", 64) + "\nsize 100\n"
+		defaultRef := git.BranchPrefix + repository.DefaultBranch
+		require.NoError(t, git.ForceFastImport(t.Context(), public, []git.FastImportCommit{{
+			Ref: defaultRef, Parent: base, Files: []git.FastImportFile{
+				{Path: ".gitattributes", Content: "release.txt -diff\n"},
+				{Path: "existing-lfs.txt", Content: publicPointer},
+			},
+		}}))
+		addGitlink := func(repository gitrepo.RepositoryFacade, ref, parent, target, file string) string {
+			t.Helper()
+			commands := fmt.Sprintf("commit %s\ncommitter Branchroom fixture <fixture@example.org> 0 +0000\ndata 0\nfrom %s\nM 160000 %s %s\n\ndone\n", ref, parent, target, file)
+			_, _, err := gitcmd.NewCommand("fast-import", "--force", "--done").WithRepo(repository).WithStdinBytes(commands).RunStdString(t.Context())
+			require.Nil(t, err)
+			return branchroomObjectID(t, repository, ref)
+		}
+		base = addGitlink(public, defaultRef, branchroomObjectID(t, public, defaultRef), base, "existing-submodule")
 		for _, branch := range []string{"release", "old-target", "blocked-release"} {
 			require.NoError(t, git.UpdateRef(t.Context(), public, git.BranchPrefix+branch, base))
 		}
@@ -331,13 +349,22 @@ func TestBranchroomPublication(t *testing.T) {
 			assertBranchroomSourceHandoffPrivacy(t, response)
 			return NewHTMLParser(t, response.Body)
 		}
-		prepare := func(revision, target string) string {
+		requestPreview := func(revision, target string) string {
 			t.Helper()
-			location := owner.MakeRequest(t, NewRequestWithValues(t, http.MethodPost, revision+"/publications", map[string]string{
+			return owner.MakeRequest(t, NewRequestWithValues(t, http.MethodPost, revision+"/publications", map[string]string{
 				"target": target,
 			}), http.StatusSeeOther).Header().Get("Location")
+		}
+		prepare := func(revision, target string) string {
+			t.Helper()
+			location := requestPreview(revision, target)
 			require.True(t, strings.HasPrefix(location, revision+"/publications/"), location)
 			return location
+		}
+		refusePreview := func(revision, target, reason string) {
+			t.Helper()
+			require.Equal(t, revision, requestPreview(revision, target))
+			assert.Contains(t, get(revision).Find(".ui.message").Text(), reason)
 		}
 		load := func(location string) *branchroom_model.Publication {
 			t.Helper()
@@ -361,8 +388,16 @@ func TestBranchroomPublication(t *testing.T) {
 		setAccess("true", "")
 		assert.Contains(t, get(release).Find("main, [role=main]").Text(), "Current review status: Awaiting a verdict")
 
-		for _, location := range []string{release, strings.Replace(release, root, "/user2/utf8", 1)} {
-			response := loginUser(t, "user4").MakeRequest(t, NewRequest(t, http.MethodGet, location), http.StatusNotFound)
+		assert.Contains(t, get(revision).Find("[role=main]").Text(), "Awaiting a verdict")
+
+		for _, denied := range []struct {
+			session  *TestSession
+			location string
+		}{
+			{loginUser(t, "user4"), release},
+			{owner, strings.Replace(release, root, "/user2/utf8", 1)},
+		} {
+			response := denied.session.MakeRequest(t, NewRequest(t, http.MethodGet, denied.location), http.StatusNotFound)
 			assert.Equal(t, "Not found", response.Body.String())
 			assertBranchroomSourceHandoffPrivacy(t, response)
 		}
@@ -375,6 +410,16 @@ func TestBranchroomPublication(t *testing.T) {
 		assert.JSONEq(t, fmt.Sprintf(`{"review_id":%s,"revision_id":%s,"publication_id":%d,"source_sha":%q,"target_sha":%q,"candidate_sha":%q}`,
 			path.Base(review), path.Base(revision), proposal.ID, source, base, proposal.CandidateSHA), approval.Details)
 		assert.Contains(t, get(release).Find("main, [role=main]").Text(), "Approved for publication")
+		for _, flags := range []repo_model.Repository{{IsArchived: true}, {IsMirror: true}} {
+			_, err := db.GetEngine(t.Context()).ID(repository.ID).Cols("is_archived", "is_mirror").Update(&flags)
+			require.NoError(t, err)
+			refusePreview(revision, "release", "Archived repositories and pull mirrors cannot publish changes")
+			post(release + "/publish")
+			assert.Contains(t, get(release).Find(".ui.message").Text(), "Archived repositories and pull mirrors cannot publish changes")
+			assert.Zero(t, load(release).PublishedUnix)
+		}
+		_, err = db.GetEngine(t.Context()).ID(repository.ID).Cols("is_archived", "is_mirror").Update(&repo_model.Repository{})
+		require.NoError(t, err)
 		post(release + "/publish")
 		releaseRef := "refs/heads/release"
 		published := load(release)
@@ -384,6 +429,9 @@ func TestBranchroomPublication(t *testing.T) {
 		parents, _, gitErr := gitcmd.NewCommand("show", "-s", "--format=%P").AddDynamicArguments(releaseRef).WithRepo(public).RunStdString(t.Context())
 		require.Nil(t, gitErr)
 		assert.Equal(t, base, strings.TrimSpace(parents))
+		shallow, _, gitErr := gitcmd.NewCommand("rev-parse", "--is-shallow-repository").WithRepo(public).RunStdString(t.Context())
+		require.Nil(t, gitErr)
+		assert.Equal(t, "false", strings.TrimSpace(shallow))
 		for _, oid := range []string{privateFirst, source, omittedBlob} {
 			info, _, gitErr := gitcmd.NewCommand("cat-file", "--batch-check").WithStdinBytes(oid + "\n").WithRepo(public).RunStdString(t.Context())
 			require.Nil(t, gitErr)
@@ -408,6 +456,16 @@ func TestBranchroomPublication(t *testing.T) {
 		assert.EqualValues(t, 1, countPushes())
 		assert.Equal(t, published.CandidateSHA, branchroomObjectID(t, public, releaseRef))
 
+		_, err = db.GetEngine(t.Context()).ID(published.ID).Cols("published_unix").Update(&branchroom_model.Publication{})
+		require.NoError(t, err)
+		setAccess("", "")
+		setAccess("true", "")
+		post(release + "/publish")
+		assert.Positive(t, load(release).PublishedUnix)
+		assert.Zero(t, load(release).PublisherID)
+		assert.Contains(t, get(release).Find("[role=main]").Text(), "Landed by another push")
+		assert.EqualValues(t, 1, countPushes())
+
 		assertStale := func(location, ref, expectedHead string) {
 			t.Helper()
 			post(location + "/publish")
@@ -423,11 +481,7 @@ func TestBranchroomPublication(t *testing.T) {
 			Ref: movedTarget, Parent: base, Files: []git.FastImportFile{{Path: "public-update.txt", Content: "target update\n"}},
 		}}))
 		assertStale(staleTarget, movedTarget, branchroomObjectID(t, public, movedTarget))
-		refused := owner.MakeRequest(t, NewRequestWithValues(t, http.MethodPost, revision+"/publications", map[string]string{
-			"target": "old-target",
-		}), http.StatusSeeOther)
-		require.Equal(t, revision, refused.Header().Get("Location"))
-		assert.Contains(t, get(revision).Find(".ui.message").Text(), "Merge the public target into the restricted branch")
+		refusePreview(revision, "old-target", "Merge the public target into the restricted branch")
 		staleSource := prepare(revision, "blocked-release")
 		post(staleSource + "/approve")
 		source = advanceSource(source, "public release updated")
@@ -444,19 +498,23 @@ func TestBranchroomPublication(t *testing.T) {
 		setAccess("true", "true")
 		assertStale(staleGrant, blockedTarget, base)
 
-		pointer := advanceSource(source, "version https://git-lfs.github.com/spec/v1\noid sha256:"+strings.Repeat("a", 64)+"\nsize 100")
-		revision = newRevision()
-		refused = owner.MakeRequest(t, NewRequestWithValues(t, http.MethodPost, revision+"/publications", map[string]string{
-			"target": "blocked-release",
-		}), http.StatusSeeOther)
-		require.Equal(t, revision, refused.Header().Get("Location"))
-		assert.Contains(t, get(revision).Find(".ui.message").Text(), "contains Git LFS pointers")
+		pointer := advanceSource(source, strings.Replace(publicPointer, "\noid ", "\next-0-fixture sha256:"+strings.Repeat("b", 64)+"\noid ", 1))
+		refusePreview(newRevision(), "blocked-release", `Git LFS pointer: "release.txt"`)
+		binarySHA := advanceSource(pointer, "binary\x00change")
+		refusePreview(newRevision(), "blocked-release", `binary changes: "release.txt"`)
+		oversized := advanceSource(binarySHA, strings.Repeat("large diff line\n", 40*1024))
+		refusePreview(newRevision(), "blocked-release", "exceeds the preview limit")
+		addGitlink(restricted, sourceRef, oversized, privateFirst, "existing-submodule")
+		refusePreview(newRevision(), "blocked-release", `add or change a submodule commit: "existing-submodule"`)
+		require.NoError(t, git.UpdateRef(t.Context(), restricted, sourceRef, source))
 
 		scanner, err := secretscan.NewScanner(map[string]string{"publication fixture": `brfixture_[a-z]{32}`})
 		require.NoError(t, err)
 		defer test.MockVariableValue(&setting.SecretScanning.PushProtection, true)()
 		defer test.MockVariableValue(&setting.SecretScanningScanner, scanner)()
-		advanceSource(pointer, "brfixture_"+strings.Repeat("a", 32))
+		require.NoError(t, git.ForceFastImport(t.Context(), restricted, []git.FastImportCommit{{
+			Ref: sourceRef, Parent: source, Files: []git.FastImportFile{{Path: "scanner-fixture.txt", Content: "brfixture_" + strings.Repeat("a", 32) + "\n"}},
+		}}))
 		blocked := prepare(newRevision(), "blocked-release")
 		post(blocked + "/approve")
 		post(blocked + "/publish")

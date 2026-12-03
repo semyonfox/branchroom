@@ -376,15 +376,15 @@ pull request list, search, inbox and notifications do not include them.
 
 1. In **Settings → Branchroom**, give the release approver and publisher clone
    access and select **Can publish** for each user. Both also need ordinary
-   repository code write access. For a protected target, ensure the approver
-   has push rights on that branch, including any push allowlist entry the
-   branch requires. The account that publishes must pass the same public push
-   checks.
+   repository code write access. For a protected target, the publisher needs
+   push rights on that branch, including any push allowlist entry the branch
+   requires. Archived repositories and pull mirrors cannot publish.
 2. Open the latest restricted review revision, name the existing public target
    branch, and select **Preview publication**. If the public target has changes
    the restricted branch lacks, merge it into the restricted branch and add
-   the new revision. LFS pointers and diffs that exceed the preview limit
-   cannot be approved.
+   the new revision. Publication rejects binary changes, changed files with
+   Git LFS pointers, added or updated submodule commits, and diffs that exceed
+   the preview limit. Existing LFS files and submodules can stay as they are.
 3. Read the proposed public diff and approve it. You can approve your own
    publication. The review status counts verdicts from people who can still
    review the workspace. Publication does not require an approving verdict.
@@ -396,7 +396,8 @@ pull request list, search, inbox and notifications do not include them.
 
 A change to either branch head or the loss or expiry of the approving grant
 requires a new preview and approval. If publishing was interrupted after the
-commit landed, use **Record publication** to finish without pushing again. A
+commit landed, use **Record publication** to finish without pushing again.
+Branchroom credits the publisher only if the approval is still valid. A
 rejected push shows the public hook's reason. Purging the workspace deletes
 its publication records and retains the audit chain.
 
