@@ -1,0 +1,65 @@
+name: Branchroom preview release
+
+on:
+  push:
+    tags:
+      - "branchroom-v[0-9]*"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Build and smoke-test without publishing
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: (github.event_name == 'push' && !github.event.deleted) || inputs.dry_run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: ./.github/actions/node-setup
+        with:
+          cache: "false"
+      - name: Build and smoke-test the preview
+        env:
+          PREVIEW_TAG: ${{ github.event_name == 'push' && github.ref_name || 'branchroom-v0.0.0' }}
+        run: bash contrib/branchroom/preview-release.sh "$PREVIEW_TAG"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: branchroom-linux-amd64
+          path: |
+            dist/branchroom-preview/branchroom-linux-amd64
+            dist/branchroom-preview/branchroom-linux-amd64.sha256
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: branchroom-linux-amd64
+      - name: Publish the preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PREVIEW_TAG: ${{ github.ref_name }}
+        run: |
+          sha256sum -c branchroom-linux-amd64.sha256
+          gh release create "$PREVIEW_TAG" branchroom-linux-amd64 branchroom-linux-amd64.sha256 \
+            --verify-tag --prerelease --generate-notes --title "Branchroom preview ${PREVIEW_TAG#branchroom-v}" \
+            --notes "Self-hosted preview for Linux x86-64. See the [installation guide](https://github.com/$GH_REPO/blob/$PREVIEW_TAG/docs/branchroom/self-hosted-demo.md#install-the-preview)."

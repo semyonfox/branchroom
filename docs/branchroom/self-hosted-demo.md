@@ -5,6 +5,26 @@ repository-owner policy scope, discovery and source grant management, clone-loca
 rotation, and restricted HTTPS clone and push. This is not a full restricted Git
 workspace or real secret-management system.
 
+## Install the preview
+
+The self-hosted preview runs on Linux x86-64 and includes the web assets and SQLite.
+Install Git, then download `branchroom-linux-amd64` and
+`branchroom-linux-amd64.sha256` from the same
+[preview release](https://github.com/semyonfox/branchroom/releases). From the
+download directory, run these commands as an unprivileged user.
+
+```sh
+sha256sum -c branchroom-linux-amd64.sha256 &&
+  chmod +x branchroom-linux-amd64 &&
+  GITEA__server__HTTP_ADDR=127.0.0.1 ./branchroom-linux-amd64 web
+```
+
+Open <http://localhost:3000>, select SQLite3 and create an administrator in the
+installer. Stop the server once setup finishes. Create a private directory with
+`install -d -m 0700 "$PWD/restricted"`. Add the `[branchroom]` settings below to
+`custom/conf/app.ini`, set `RESTRICTED_ROOT` to the absolute path of that directory,
+then restart with the same command.
+
 ## Before you start
 
 Use a development instance, a throwaway repository, and two throwaway accounts. Do
@@ -57,7 +77,7 @@ Pushes run with `receive.fsckObjects`, which is stricter than an ordinary Gitea 
 Incoming objects with legacy defects such as zero-padded file modes, a missing email or
 a bad timezone are rejected. History already in the store is not rechecked.
 
-Build and start Gitea using the normal local development instructions in
+To run from source, build and start Gitea using the local development instructions in
 [`docs/development.md`](../development.md).
 
 Use HTTPS if this instance is reachable over a network. A reverse proxy must preserve
