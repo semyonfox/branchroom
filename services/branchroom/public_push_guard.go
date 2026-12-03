@@ -4,7 +4,6 @@
 package branchroom
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	"os"
@@ -28,14 +27,17 @@ import (
 	"gitea.dev/services/audit"
 )
 
-// FindRestrictedSource reports the scope whose restricted store already holds one of commitIDs.
-// Copying a commit object into the ordinary repository is what publishes restricted work, so the object
-// itself is checked rather than branch names. A rewritten or retyped change has new IDs and is not caught.
+// FindRestrictedSource reports the scope where one of commitIDs is reachable only from restricted refs.
+// A rewritten or retyped change has new IDs and is not caught.
 func FindRestrictedSource(ctx context.Context, workspaces []*branchroom_model.Workspace, commitIDs []string) (*branchroom_model.Scope, bool, error) {
 	if len(commitIDs) == 0 {
 		return nil, false, nil
 	}
-	stdin := []byte(strings.Join(commitIDs, "\n") + "\n")
+	commits := make(map[string]bool, len(commitIDs))
+	for _, commitID := range commitIDs {
+		commits[commitID] = true
+	}
+	const restrictedRefs = "refs/heads/branchroom/*"
 	for _, workspace := range workspaces {
 		if workspace.State == branchroom_model.WorkspaceStatePurged || workspace.State == branchroom_model.WorkspaceStateProvisioning {
 			continue
@@ -44,13 +46,14 @@ func FindRestrictedSource(ctx context.Context, workspaces []*branchroom_model.Wo
 		if err != nil {
 			return nil, false, err
 		}
-		stdout, _, runErr := gitcmd.NewCommand("cat-file", "--batch-check").WithRepo(store).WithStdinBytes(stdin).RunStdString(ctx)
+		// the other refs are the public mirror taken when the workspace was created
+		stdout, _, runErr := gitcmd.NewCommand("rev-list", "--glob="+restrictedRefs, "--not", "--exclude="+restrictedRefs, "--all").
+			WithRepo(store).RunStdString(ctx)
 		if runErr != nil {
 			return nil, false, runErr
 		}
-		scanner := bufio.NewScanner(strings.NewReader(stdout))
-		for scanner.Scan() {
-			if !strings.HasSuffix(scanner.Text(), " missing") {
+		for commitID := range strings.FieldsSeq(stdout) {
+			if commits[commitID] {
 				scope, err := branchroom_model.GetScopeByID(ctx, workspace.ScopeID)
 				return scope, err == nil, err
 			}
@@ -87,10 +90,8 @@ type RestrictedSource struct {
 	Scope *branchroom_model.Scope
 }
 
-// FindRestrictedSources lists target and the repositories it was forked from whose restricted store holds commits reachable from commitID.
-// The store mirrors the public repository, so commits count only when they are new to the repository holding the workspace.
-// They must also be new to target: a fork can still hold public commits its base has since dropped, and those are in the
-// store too. Anything target already has was checked when it arrived. objectDirs hold the objects of commitID target may lack.
+// FindRestrictedSources lists target and its fork ancestors whose workspace refs contain restricted commits reachable from commitID.
+// Only commits new to both target and the workspace holder count. objectDirs hold objects of commitID that target may lack.
 func FindRestrictedSources(ctx context.Context, target *repo_model.Repository, commitID string, objectDirs []string) ([]RestrictedSource, error) {
 	env := append(os.Environ(), private.GitAlternativeObjectDirectories+"="+strings.Join(objectDirs, string(filepath.ListSeparator)))
 	newCommits := func(repo *repo_model.Repository) ([]string, error) {

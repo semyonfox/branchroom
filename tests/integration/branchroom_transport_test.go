@@ -547,8 +547,12 @@ func TestBranchroomSmartHTTPWriteGateway(t *testing.T) {
 					assert.Contains(t, stderr, "restricted workspace")
 				})
 			}
+			restrictedTree := branchroomObjectID(t, restricted, restrictedRef+"^{tree}")
+			restrictedBlob := branchroomObjectID(t, restricted, restrictedRef+":.env")
+			assertGitObjectsMissing(t, repository.CodeStorageRepo(), secondAllowedCommit, restrictedTree, restrictedBlob)
+			assertGitObjectsMissing(t, fork, secondAllowedCommit, restrictedTree, restrictedBlob)
 
-			t.Run("a fork keeps building on commits the base dropped", func(t *testing.T) {
+			t.Run("a fork and its base can push commits the base dropped", func(t *testing.T) {
 				// the base deletes a branch whose only commit the fork and the restricted store still hold
 				const dropped = "refs/heads/sub-home-md-img-check"
 				base := repository.CodeStorageRepo()
@@ -568,6 +572,10 @@ func TestBranchroomSmartHTTPWriteGateway(t *testing.T) {
 				commitBranchroomFakeEnvironment(t, dir, "DROPPED=1\n", "build on a dropped branch")
 				_, stderr, err := gitcmd.NewCommand("push").AddDynamicArguments(forkURL.String(), "HEAD:"+dropped).WithDir(dir).RunStdString(t.Context())
 				require.NoError(t, err, "%s", stderr)
+
+				_, stderr, err = gitcmd.NewCommand("push").AddDynamicArguments(publicURL.String(), droppedSHA+":"+dropped).WithDir(dir).RunStdString(t.Context())
+				require.NoError(t, err, "%s", stderr)
+				assert.Equal(t, droppedSHA, branchroomObjectID(t, base, dropped))
 			})
 
 			t.Run("a fork behind the base syncs and opens pull requests", func(t *testing.T) {
