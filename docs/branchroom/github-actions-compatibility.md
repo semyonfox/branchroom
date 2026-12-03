@@ -7,7 +7,7 @@ It was checked on 16 November 2026 by putting a typical CI workflow through Bran
 ## What carries over
 
 - The workflow files. If a repository also has `.gitea/workflows`, only that folder is read.
-- `push`, `pull_request`, `pull_request_target`, `issues`, `issue_comment`, `release`, `schedule`, `workflow_dispatch` with inputs, `workflow_run`, `create`, `delete`, `fork`, `gollum`, `registry_package` and the pull request review triggers, with their branch, tag and path filters.
+- `push`, `pull_request`, `pull_request_target`, `issues`, `issue_comment`, `release`, `schedule`, `workflow_dispatch` with inputs, `workflow_run`, `create`, `delete`, `fork`, `gollum`, `registry_package`, `merge_group` and the pull request review triggers, with their branch, tag and path filters.
 - Matrices, `needs`, `if`, `concurrency` and `permissions`.
 - Reusable workflows in the same repository, including `secrets: inherit`.
 - `secrets.GITHUB_TOKEN`, the `github` context and `vars`.
