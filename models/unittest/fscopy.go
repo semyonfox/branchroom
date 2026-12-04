@@ -53,6 +53,12 @@ func syncFile(srcInfo os.FileInfo, srcPath, destPath string) error {
 	if err == nil && srcInfo.Size() == dest.Size() && srcInfo.ModTime().Equal(dest.ModTime()) && srcInfo.Mode() == dest.Mode() {
 		return nil
 	}
+	if err == nil {
+		// git writes objects read-only, so copying over one that a test pushed fails
+		if err := os.Remove(destPath); err != nil {
+			return err
+		}
+	}
 	return util.CopyFile(srcPath, destPath)
 }
 

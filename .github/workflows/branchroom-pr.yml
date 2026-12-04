@@ -28,3 +28,30 @@ jobs:
           go test -run '^TestSecretScanningPatterns$' ./modules/setting
       - name: Test workspace and push protection integration
         run: make 'test-integration#^(TestBranchroom.*|TestGitPush)$'
+
+  rules:
+    name: PR rules
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: tools/lint-pr.sh "origin/$BASE_REF"
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+
+  frontend-lint:
+    name: CSS and template lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/node-setup
+      - uses: ./.github/actions/python-setup
+      - run: make deps-frontend deps-py lint-css lint-templates

@@ -576,9 +576,6 @@ func TestBranchroomSmartHTTPWriteGateway(t *testing.T) {
 				_, stderr, err = gitcmd.NewCommand("push").AddDynamicArguments(publicURL.String(), droppedSHA+":"+dropped).WithDir(dir).RunStdString(t.Context())
 				require.NoError(t, err, "%s", stderr)
 				assert.Equal(t, droppedSHA, branchroomObjectID(t, base, dropped))
-				// the push restored fixture objects as read-only loose files, which the next test's fixture reset cannot overwrite
-				_, _, err = gitcmd.NewCommand("gc", "--prune=now").WithRepo(base).RunStdString(t.Context())
-				require.NoError(t, err)
 			})
 
 			t.Run("a fork behind the base syncs and opens pull requests", func(t *testing.T) {
