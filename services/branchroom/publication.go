@@ -179,7 +179,7 @@ func PreparePublication(ctx context.Context, request ReviewRequest, branch strin
 		if err != nil {
 			return err
 		}
-		if state != "draft" {
+		if state != string(branchroom_model.PublicationPhaseDraft) {
 			return publicationInputError("stale")
 		}
 		if err := db.Insert(txCtx, publication); err != nil {
@@ -253,16 +253,17 @@ func ApprovePublication(ctx context.Context, request ReviewRequest, publicationI
 			return err
 		}
 		switch state {
-		case "approved", "published", "landed_elsewhere":
+		case string(branchroom_model.PublicationPhaseApproved), string(branchroom_model.PublicationPhasePublishing),
+			string(branchroom_model.PublicationPhasePublished), string(branchroom_model.PublicationPhaseLandedElsewhere):
 			return nil
-		case "draft":
+		case string(branchroom_model.PublicationPhaseDraft):
 		default:
 			return publicationInputError("stale")
 		}
 		publication.ApproverID = request.UserID
 		publication.ApprovingGrantID = decision.GrantID
 		publication.ApprovedUnix = timeutil.TimeStampNow()
-		affected, err := db.GetEngine(txCtx).ID(publication.ID).Where("approved_unix = 0").
+		affected, err := db.GetEngine(txCtx).ID(publication.ID).Where("approved_unix = 0 AND publisher_id = 0 AND published_unix = 0").
 			Cols("approver_id", "approving_grant_id", "approved_unix").Update(publication)
 		if err != nil {
 			return err
@@ -303,9 +304,12 @@ func PublishReview(ctx context.Context, request ReviewRequest, publicationID int
 		return err
 	}
 	switch state {
-	case "published", "landed_elsewhere":
+	case string(branchroom_model.PublicationPhasePublished), string(branchroom_model.PublicationPhaseLandedElsewhere):
 		return nil
 	case "record":
+		if publication.ApprovedUnix == 0 {
+			return publicationInputError("approval_required")
+		}
 		return review.finish(ctx, decision, restricted, publication)
 	}
 	if err := requirePublicationApproval(state); err != nil {
@@ -340,12 +344,11 @@ func PublishReview(ctx context.Context, request ReviewRequest, publicationID int
 			return err
 		}
 		current.PublisherID = publisher.ID
-		affected, err := db.GetEngine(txCtx).ID(current.ID).Where("published_unix = 0").
-			Cols("publisher_id").Update(current)
+		claimed, err := branchroom_model.ClaimPublicationPush(txCtx, current.ID, publisher.ID)
 		if err != nil {
 			return err
 		}
-		if affected != 1 {
+		if !claimed {
 			return publicationInputError("stale")
 		}
 		publication = current
@@ -370,11 +373,9 @@ func (review *publicationReview) inspect(ctx context.Context, scope *branchroom_
 }
 
 func (review *publicationReview) state(ctx context.Context, scope *branchroom_model.Scope, restricted gitrepo.RepositoryFacade, publication *branchroom_model.Publication) (state, head string, err error) {
-	if publication.PublishedUnix != 0 {
-		if publication.PublisherID == 0 {
-			return "landed_elsewhere", "", nil
-		}
-		return "published", "", nil
+	switch publication.Phase() {
+	case branchroom_model.PublicationPhasePublished, branchroom_model.PublicationPhaseLandedElsewhere:
+		return string(publication.Phase()), "", nil
 	}
 	head, err = publicationTargetHead(ctx, review.repository, review.workspace, publication.TargetRef)
 	if errors.Is(err, util.ErrInvalidArgument) {
@@ -394,7 +395,7 @@ func (review *publicationReview) state(ctx context.Context, scope *branchroom_mo
 		return "stale", head, nil
 	}
 	if publication.ApprovedUnix == 0 {
-		return "draft", head, nil
+		return string(branchroom_model.PublicationPhaseDraft), head, nil
 	}
 	active, err := review.approverActive(ctx, scope, publication)
 	if err != nil {
@@ -403,7 +404,10 @@ func (review *publicationReview) state(ctx context.Context, scope *branchroom_mo
 	if !active {
 		return "stale", head, nil
 	}
-	return "approved", head, nil
+	if publication.PublisherID != 0 {
+		return string(branchroom_model.PublicationPhasePublishing), head, nil
+	}
+	return string(branchroom_model.PublicationPhaseApproved), head, nil
 }
 
 func (review *publicationReview) sourceCurrent(ctx context.Context, restricted gitrepo.RepositoryFacade, publication *branchroom_model.Publication) (bool, error) {
@@ -441,9 +445,9 @@ func (review *publicationReview) approverActive(ctx context.Context, scope *bran
 
 func requirePublicationApproval(state string) error {
 	switch state {
-	case "approved":
+	case string(branchroom_model.PublicationPhaseApproved), string(branchroom_model.PublicationPhasePublishing):
 		return nil
-	case "draft":
+	case string(branchroom_model.PublicationPhaseDraft):
 		return publicationInputError("approval_required")
 	default:
 		return publicationInputError("stale")
@@ -514,9 +518,8 @@ func (review *publicationReview) finish(ctx context.Context, decision Decision, 
 			publication.PublisherID = 0
 		}
 		publication.PublishedUnix = timeutil.TimeStampNow()
-		affected, err := db.GetEngine(txCtx).ID(publication.ID).Where("published_unix = 0").
-			Cols("published_unix", "publisher_id").Update(publication)
-		if err != nil || affected == 0 {
+		finished, err := branchroom_model.FinishPublication(txCtx, publication)
+		if err != nil || !finished {
 			return err
 		}
 		return review.record(txCtx, decision, publication, reason)

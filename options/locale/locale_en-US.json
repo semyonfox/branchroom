@@ -2723,6 +2723,7 @@
   "repo.branchroom.publication_disclosure": "The proposed changes may become public as soon as the server accepts the push. Review history stays private.",
   "repo.branchroom.publication_state_draft": "Waiting for approval",
   "repo.branchroom.publication_state_approved": "Approved for publication",
+  "repo.branchroom.publication_state_publishing": "A push to the public branch has started",
   "repo.branchroom.publication_state_stale": "This preview is out of date. Prepare a new preview and approve it again.",
   "repo.branchroom.publication_state_record": "The commit has landed. Record publication to finish.",
   "repo.branchroom.publication_state_published": "Published",
