@@ -88,7 +88,7 @@
   .forge-inbox-views a { flex: 0 0 auto; }
   .forge-inbox-row { flex-wrap: wrap; }
   .forge-inbox-content { flex-basis: calc(100% - 68px); }
-  .forge-inbox-primary { margin-inline-start: 56px !important; } /* align the action with the stacked title */
+  .forge-inbox-primary { margin-inline-start: 56px !important; }
 }
 
 @media (max-width: 767.98px) {

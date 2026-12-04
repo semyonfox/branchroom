@@ -185,7 +185,7 @@ func TestBranchroomRbacLifecycle(t *testing.T) {
 
 			for _, rejected := range []struct{ teamName, action string }{
 				{team.Name + "-missing", "discover"},
-				{"review_team", "discover"}, // a team that only exists in another organization
+				{"review_team", "discover"},
 				{team.Name, "write_source"},
 			} {
 				postTeamGrantForm(manager, scope.ID, rejected.teamName, rejected.action, "", "", http.StatusSeeOther)

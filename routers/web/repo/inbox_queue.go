@@ -25,13 +25,13 @@ import (
 
 type inboxQueueBar struct {
 	View     string
-	Position int // 0 when this pull request has already left the view
+	Position int
 	Count    int
-	Next     string // where a merge or review hands back to, without the outcome
+	Next     string
 	SkipURL  string
 	ExitURL  string
 
-	Done     *issues_model.Issue // what the previous step acted on
+	Done     *issues_model.Issue
 	DoneDid  string
 	DoneIcon string
 
@@ -39,20 +39,19 @@ type inboxQueueBar struct {
 	HeadSHA      string
 	CanReview    bool
 	ReviewReason string
-	Why          string   // what stands between this pull request and merged, in plain words
-	Fix          queueFix // the merge slot: merge, or the one click that clears the top blocker
-	ApproveFirst bool     // the doer's approval is part of the fix, so it is given first
+	Why          string
+	Fix          queueFix
+	ApproveFirst bool // the doer's approval is part of the fix, so it is given first
 	MergeStyle   repo_model.MergeStyle
 	MergeLabel   string
 	DeleteBranch bool
 }
 
-// queueFix is what the merge slot does. Kind "off" is a disabled button whose label says why
 type queueFix struct {
-	Kind  string // merge, automerge, update, ready, rerequest, ask, link, off
+	Kind  string
 	Label string
 	URL   string
-	Data  map[string]string // form fields the action posts
+	Data  map[string]string
 }
 
 // approvalBlockers clear once the doer approves
@@ -66,7 +65,6 @@ var mergeStyleLabels = map[repo_model.MergeStyle]string{
 	repo_model.MergeStyleFastForwardOnly: "repo.pulls.fast_forward_only_merge_pull_request",
 }
 
-// prepareInboxQueue shows the queue bar while the user works through an inbox view
 func prepareInboxQueue(ctx *context.Context, issue *issues_model.Issue) {
 	view, skipped := inbox_service.ParseQueueCookie(ctx.GetSiteCookie(inbox_service.QueueCookie))
 	if view == "" || !ctx.IsSigned {

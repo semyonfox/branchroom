@@ -73,7 +73,6 @@ type branchroomTeamGrantData struct {
 	Action      branchroom_model.Action
 }
 
-// MustEnableBranchroom hides all Branchroom routes while the feature is disabled.
 func MustEnableBranchroom(ctx *context.Context) {
 	if !setting.Branchroom.Enabled {
 		ctx.NotFound()
@@ -349,7 +348,6 @@ func Branchroom(ctx *context.Context) {
 	ctx.HTML(http.StatusOK, tplBranchroom)
 }
 
-// BranchroomDiscoveryGrantPost grants discovery to one direct user for an active scope.
 func BranchroomDiscoveryGrantPost(ctx *context.Context) {
 	branchroomDirectUserGrantPost(ctx, branchroomDiscoveryGrantForm, createBranchroomDiscoveryGrant, branchroom_service.ErrDiscoveryGrantAlreadyExists,
 		"repo.settings.branchroom.grant_exists", "repo.settings.branchroom.grant_create_failed", "repo.settings.branchroom.grant_created")
@@ -362,8 +360,6 @@ func BranchroomSourceReadGrantPost(ctx *context.Context) {
 		"repo.settings.branchroom.source_grant_exists", "repo.settings.branchroom.source_grant_create_failed", "repo.settings.branchroom.source_grant_created")
 }
 
-// BranchroomSourceWriteGrantPost stores a source-write policy grant for one direct user.
-// It is deny-only groundwork for a future receive boundary; no write path exists today.
 func BranchroomSourceWriteGrantPost(ctx *context.Context) {
 	branchroomDirectUserGrantPost(ctx, branchroomSourceWriteGrantForm, createBranchroomSourceWriteGrant, branchroom_service.ErrSourceWriteGrantAlreadyExists,
 		"repo.settings.branchroom.source_write_grant_exists", "repo.settings.branchroom.source_write_grant_create_failed", "repo.settings.branchroom.source_write_grant_created")
@@ -443,19 +439,16 @@ func BranchroomWorkspaceRouteKeyRotatePost(ctx *context.Context) {
 	ctx.Redirect(ctx.Repo.RepoLink + "/settings/branchroom")
 }
 
-// BranchroomDiscoveryGrantRevokePost revokes one direct-user discovery grant.
 func BranchroomDiscoveryGrantRevokePost(ctx *context.Context) {
 	branchroomDirectUserGrantRevokePost(ctx, revokeBranchroomDiscoveryGrant,
 		"repo.settings.branchroom.grant_revoke_failed", "repo.settings.branchroom.grant_revoked")
 }
 
-// BranchroomSourceReadGrantRevokePost revokes one direct-user source-read grant.
 func BranchroomSourceReadGrantRevokePost(ctx *context.Context) {
 	branchroomDirectUserGrantRevokePost(ctx, revokeBranchroomSourceReadGrant,
 		"repo.settings.branchroom.source_grant_revoke_failed", "repo.settings.branchroom.source_grant_revoked")
 }
 
-// BranchroomSourceWriteGrantRevokePost revokes one direct-user source-write policy grant.
 func BranchroomSourceWriteGrantRevokePost(ctx *context.Context) {
 	branchroomDirectUserGrantRevokePost(ctx, revokeBranchroomSourceWriteGrant,
 		"repo.settings.branchroom.source_write_grant_revoke_failed", "repo.settings.branchroom.source_write_grant_revoked")
@@ -658,7 +651,6 @@ func BranchroomTeamGrantPost(ctx *context.Context) {
 	ctx.Redirect(ctx.Repo.RepoLink + "/settings/branchroom")
 }
 
-// BranchroomTeamGrantRevokePost revokes one organization-team grant.
 func BranchroomTeamGrantRevokePost(ctx *context.Context) {
 	if !requireBranchroomScopeOwner(ctx) {
 		return
@@ -756,7 +748,6 @@ func branchroomWorkspaceLifecyclePost(ctx *context.Context, run branchroomWorksp
 	ctx.Redirect(ctx.Repo.RepoLink + "/settings/branchroom")
 }
 
-// BranchroomWorkspaceRetryPost moves a failed workspace back to provisioning.
 func BranchroomWorkspaceRetryPost(ctx *context.Context) {
 	branchroomWorkspaceLifecyclePost(ctx, retryBranchroomWorkspace,
 		"repo.settings.branchroom.workspace_retry_started", "repo.settings.branchroom.workspace_retry_failed")
@@ -831,7 +822,6 @@ func branchroomDirectUserGrantRevokePost(ctx *context.Context, revokeGrant branc
 	ctx.Redirect(ctx.Repo.RepoLink + "/settings/branchroom")
 }
 
-// BranchroomPost creates a scope for the actual repository owner.
 func BranchroomPost(ctx *context.Context) {
 	if !requireBranchroomScopeOwner(ctx) {
 		return
@@ -880,7 +870,6 @@ func requireBranchroomScopeOwner(ctx *context.Context) bool {
 	return true
 }
 
-// BranchroomGrantRenewPost renews a grant for the repository owner.
 func BranchroomGrantRenewPost(ctx *context.Context) {
 	branchroomDirectUserGrantRevokePost(ctx, func(ctx *context.Context, repoID, scopeID, grantID int64, actor branchroom_service.Actor) error {
 		expires, ok := parseBranchroomLocalDatetime(ctx.FormString("expires"))

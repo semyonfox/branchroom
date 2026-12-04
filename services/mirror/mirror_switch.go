@@ -19,7 +19,6 @@ import (
 	repo_service "gitea.dev/services/repository"
 )
 
-// ErrFinalPullFailed means the source could not be pulled one last time, so nothing was changed
 var ErrFinalPullFailed = errors.New("the last pull from the mirror source failed")
 
 // MakePrimary turns a pull mirror into a regular repository that pushes to pushAddr, the source it used to pull from

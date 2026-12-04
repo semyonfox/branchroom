@@ -4,8 +4,7 @@ import {showErrorToast} from '../modules/toast.ts';
 
 type Sent = {ok: boolean, json: {redirect?: string, errorMessage?: string} | null};
 
-// merge, review and branch update only follow redirect_to on success, so getting it back is how success is told apart.
-// endpoints that answer with plain JSON (data-expect="ok") succeed on any 2xx without an error message
+// ADR-0001
 async function send(url: string, data: FormData, redirect: string, expectOk = false): Promise<Sent> {
   data.set('redirect_to', redirect);
   const resp = await POST(url, {data});
@@ -13,7 +12,6 @@ async function send(url: string, data: FormData, redirect: string, expectOk = fa
   return {ok: expectOk ? resp.ok && !json?.errorMessage : json?.redirect === redirect, json};
 }
 
-// the page moves off as soon as the click lands and the request runs meanwhile, the bar stays put to show progress
 function setLeaving(bar: HTMLElement, button: HTMLElement | null, leaving: boolean) {
   document.body.classList.toggle('forge-queue-leaving', leaving);
   for (const el of bar.querySelectorAll<HTMLButtonElement>('button')) el.disabled = leaving || el.hasAttribute('data-off');
@@ -33,7 +31,6 @@ async function submitBarForm(bar: HTMLElement, form: HTMLFormElement, submitter:
   const isMerge = form.matches('.forge-queue-merge-form');
   const type = data.get('type');
   const did = form.getAttribute('data-did') ?? (typeof type === 'string' ? type : 'comment');
-  // the merge dialog closes and its progress shows on the bar's merge button instead
   const shown = isMerge ? bar.querySelector<HTMLButtonElement>('.forge-queue-merge') : submitter ?? form.querySelector<HTMLButtonElement>('button[type="submit"]');
   if (isMerge) {
     shown?.setAttribute('data-busy', submitter?.getAttribute('data-busy') ?? '');
@@ -58,7 +55,7 @@ async function submitBarForm(bar: HTMLElement, form: HTMLFormElement, submitter:
   // read the attribute: a field named "action" (the review request form has one) shadows form.action
   const result = await send(form.getAttribute('action')!, data, target, form.getAttribute('data-expect') === 'ok');
   if (result.ok) window.location.assign(target);
-  else if (result.json?.redirect) window.location.assign(result.json.redirect); // the pull request flashes why
+  else if (result.json?.redirect) window.location.assign(result.json.redirect);
   else fail(result.json?.errorMessage ?? bar.getAttribute('data-failed')!);
 }
 
@@ -80,7 +77,6 @@ function initChangesForm(bar: HTMLElement) {
   });
 }
 
-// while working through an inbox view, acting on an item moves on to the next one
 export function initInboxQueue() {
   const bar = document.querySelector<HTMLElement>('.forge-queue-bar');
   if (!bar) return;
@@ -107,7 +103,6 @@ export function initInboxQueue() {
       submitBarForm(bar, form, submitter, next);
       return;
     }
-    // the pull request's own merge box and full review hand back to the queue too
     const own = /\/(merge|files\/reviews\/submit)$/.exec(form.getAttribute('action') ?? '');
     if (!own) return;
     let input = form.querySelector<HTMLInputElement>('input[name="redirect_to"]');

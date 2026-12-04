@@ -44,7 +44,6 @@ func TestManagedConfigSetAndVerify(t *testing.T) {
 	require.NoError(t, ManagedConfigSetAndVerify(ctx, repo, key, "/hooks/final"))
 	assert.Equal(t, "/hooks/final\x00", getLocalConfigValuesNull(t, repo, key))
 
-	// setting again must keep exactly one value
 	require.NoError(t, ManagedConfigSetAndVerify(ctx, repo, key, "/hooks/final"))
 	assert.Equal(t, "/hooks/final\x00", getLocalConfigValuesNull(t, repo, key))
 }

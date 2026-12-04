@@ -25,7 +25,6 @@ import (
 const workspaceProvisioningWindow = time.Hour
 
 var (
-	// ErrWorkspaceAlreadyExists means a scope already owns an isolated workspace mapping.
 	ErrWorkspaceAlreadyExists = errors.New("Branchroom workspace already exists")
 	// ErrWorkspaceProvisioning means the store was not made ready and remains non-routable.
 	ErrWorkspaceProvisioning = errors.New("unable to create restricted workspace")
@@ -83,9 +82,6 @@ func CreateRepositoryWorkspace(ctx context.Context, request CreateRepositoryWork
 	return importReservedWorkspace(ctx, repository, workspace, request)
 }
 
-// importReservedWorkspace is the durable physical import for an already-reserved
-// provisioning workspace: it fills the isolated store, installs transport guards,
-// then marks the mapping ready or failed.
 func importReservedWorkspace(ctx context.Context, repository *repo_model.Repository, workspace *branchroom_model.Workspace, request CreateRepositoryWorkspaceRequest) (*branchroom_model.Workspace, error) {
 	importCtx, cancel := context.WithDeadline(ctx, workspace.UpdatedUnix.AsTime().Add(workspaceProvisioningWindow))
 	defer cancel()

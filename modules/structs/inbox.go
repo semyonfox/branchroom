@@ -18,7 +18,6 @@ type InboxGroup struct {
 	Items []InboxItem `json:"items"`
 }
 
-// InboxItem is an issue or pull request needing attention.
 type InboxItem struct {
 	ID        int64       `json:"id"`
 	CreatedAt time.Time   `json:"created_at"`
@@ -36,13 +35,11 @@ type InboxItem struct {
 	Agent     *InboxAgent `json:"agent,omitempty"`
 }
 
-// InboxAction links to the next step.
 type InboxAction struct {
 	Label string `json:"label"`
 	URL   string `json:"url"`
 }
 
-// InboxAgent identifies the recorded agent and sponsor.
 type InboxAgent struct {
 	Name    string `json:"name"`
 	TaskURL string `json:"task_url"`

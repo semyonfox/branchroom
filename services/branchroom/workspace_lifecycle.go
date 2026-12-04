@@ -23,7 +23,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// Audit reason codes recorded for owner-initiated workspace lifecycle operations.
 const (
 	reasonWorkspaceRetryRequested = "workspace_retry_requested"
 	reasonWorkspaceRetired        = "workspace_retired"
@@ -39,7 +38,6 @@ var (
 	ErrWorkspacePurgeStoreFailed = errors.New("unable to remove Branchroom restricted store")
 )
 
-// RetireWorkspaceRequest contains owner-authorized facts for retiring one workspace.
 type RetireWorkspaceRequest struct {
 	RepoID    int64
 	ScopeID   int64
@@ -48,7 +46,6 @@ type RetireWorkspaceRequest struct {
 	RequestID string
 }
 
-// PurgeWorkspaceRequest contains owner-authorized facts for purging one workspace.
 type PurgeWorkspaceRequest struct {
 	RepoID    int64
 	ScopeID   int64
@@ -57,7 +54,6 @@ type PurgeWorkspaceRequest struct {
 	RequestID string
 }
 
-// RetryWorkspaceProvisioningRequest contains owner-authorized facts for retrying one failed workspace.
 type RetryWorkspaceProvisioningRequest struct {
 	RepoID    int64
 	ScopeID   int64
@@ -206,8 +202,6 @@ func removeRestrictedStore(ctx context.Context, storeID string) error {
 	return nil
 }
 
-// RetryWorkspaceProvisioning moves one failed workspace back to provisioning and
-// reruns the existing import primitive against its reserved mapping.
 func RetryWorkspaceProvisioning(ctx context.Context, request RetryWorkspaceProvisioningRequest) (*branchroom_model.Workspace, error) {
 	if db.InTransaction(ctx) {
 		return nil, ErrWorkspaceInTransaction
@@ -370,8 +364,6 @@ func lockWorkspaceOwner(ctx context.Context, ownerID int64) error {
 	return err
 }
 
-// enforceWorkspaceOwnerQuota rejects new provisioning once the scope owner has
-// reached the configured number of active workspaces across all repositories.
 func enforceWorkspaceOwnerQuota(ctx context.Context, ownerID int64) error {
 	limit := setting.Branchroom.MaxWorkspacesPerOwner
 	if limit <= 0 {

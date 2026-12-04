@@ -17,7 +17,6 @@ import (
 	"gitea.dev/modules/util"
 )
 
-// CreateRepositoryScopeRequest contains the owner-authorized bootstrap facts for a new scope.
 type CreateRepositoryScopeRequest struct {
 	RepoID    int64
 	Actor     Actor
@@ -112,8 +111,6 @@ func requireScopeOwnerTx(ctx context.Context, repoID int64, actor Actor, notExis
 	return nil
 }
 
-// requireActiveScopeTx additionally fetches one locked scope and requires it to be an
-// active repository scope of the repository.
 func requireActiveScopeTx(ctx context.Context, repoID int64, actor Actor, scopeID int64, notExistMessage string) (*branchroom_model.Scope, error) {
 	if err := requireScopeOwnerTx(ctx, repoID, actor, notExistMessage); err != nil {
 		return nil, err

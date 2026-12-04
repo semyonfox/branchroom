@@ -263,7 +263,6 @@ func TestInstallRestrictedStoreHookOperationalFailureCollapsed(t *testing.T) {
 	root := newSafeTestRoot(t)
 	hooksDir := filepath.Join(root, branchroomHooksDirName)
 	assert.NoError(t, os.Mkdir(hooksDir, safeHookDirPerm))
-	// owner-writable bits removed so creating the store subdirectory fails operationally
 	assert.NoError(t, os.Chmod(hooksDir, 0o500))
 	t.Cleanup(func() { _ = os.Chmod(hooksDir, 0o700) })
 

@@ -16,7 +16,6 @@ import (
 	gitea_sdk "gitea.dev/sdk"
 )
 
-// GetSettings reads the settings the token may see and notes the rest
 func (g *GiteaDownloader) GetSettings(ctx context.Context) (*base.RepoSettings, error) {
 	repo, _, err := g.client.Repositories.GetRepo(ctx, g.repoOwner, g.repoName)
 	if err != nil {

@@ -177,7 +177,6 @@ const environmentAccessRetentionDays = 90
 // EnvironmentManifestPath lists the value names each environment needs, so a fresh clone shows what to set without holding any value
 const EnvironmentManifestPath = ".branchroom/env.yaml"
 
-// MissingFromManifest lists the names the manifest gives an environment that it doesn't have
 func MissingFromManifest(manifest []byte, env string, names []string) ([]string, error) {
 	var wanted map[string][]string
 	if err := yaml.Unmarshal(manifest, &wanted); err != nil {

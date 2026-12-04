@@ -28,7 +28,6 @@ var NotificationReasons = []NotificationReason{
 	NotificationReasonReviewRequested, NotificationReasonAssign, NotificationReasonMention, NotificationReasonAuthor,
 }
 
-// ParseNotificationReason returns the reason, or "" when the value isn't a filterable one
 func ParseNotificationReason(s string) NotificationReason {
 	for _, r := range NotificationReasons {
 		if string(r) == s {
@@ -96,7 +95,6 @@ func (nl NotificationList) LoadReasons(ctx context.Context, userID int64) (map[i
 	return reasons, nil
 }
 
-// DeleteNotification marks a notification done. It comes back with the thread's next activity
 func DeleteNotification(ctx context.Context, userID, notificationID int64) error {
 	_, err := db.GetEngine(ctx).Where(builder.Eq{"id": notificationID, "user_id": userID}).Delete(new(Notification))
 	return err

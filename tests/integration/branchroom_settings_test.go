@@ -489,7 +489,6 @@ func TestBranchroomWorkspaceRetentionRequiresPhysicalPurgeAfterTransfer(t *testi
 	AssertHTMLElement(t, html, "#branchroom-workspace-purge-"+scopeID, true)
 	_, err = db.GetEngine(t.Context()).ID(workspace.ID).Cols("state").Update(&branchroom_model.Workspace{State: branchroom_model.WorkspaceStateReady})
 	require.NoError(t, err)
-	// exercise the outgoing pull request closure path
 	_, err = db.GetEngine(t.Context()).ID(2).Cols("base_repo_id").Update(&issues_model.PullRequest{BaseRepoID: 3})
 	require.NoError(t, err)
 	require.NoError(t, repository_service.StartRepositoryTransfer(t.Context(), admin, newOwner, repository, nil))

@@ -45,7 +45,7 @@ type ActionEnvironmentValue struct {
 	EnvironmentID int64              `xorm:"UNIQUE(env_name_revision) INDEX NOT NULL"`
 	Name          string             `xorm:"UNIQUE(env_name_revision) NOT NULL"`
 	Revision      int64              `xorm:"UNIQUE(env_name_revision) NOT NULL"`
-	Data          string             `xorm:"LONGTEXT"` // encrypted, empty when the change removed the name
+	Data          string             `xorm:"LONGTEXT"` // ADR-0002
 	Removed       bool               `xorm:"NOT NULL DEFAULT false"`
 	CreatedByID   int64              `xorm:"NOT NULL DEFAULT 0"`
 	CreatedUnix   timeutil.TimeStamp `xorm:"created NOT NULL"`
@@ -80,7 +80,6 @@ const (
 	EnvironmentAccessToken = "token"
 )
 
-// ActionEnvironmentAccess records every time values left the server
 type ActionEnvironmentAccess struct {
 	ID            int64
 	EnvironmentID int64              `xorm:"INDEX NOT NULL"`
@@ -250,7 +249,6 @@ func deleteEnvironment(ctx context.Context, env *ActionEnvironment) error {
 	})
 }
 
-// DeleteRepoEnvironments is called when the repository goes away
 func DeleteRepoEnvironments(ctx context.Context, repoID int64) error {
 	envs, err := FindEnvironments(ctx, repoID)
 	if err != nil {
@@ -264,7 +262,6 @@ func DeleteRepoEnvironments(ctx context.Context, repoID int64) error {
 	return nil
 }
 
-// valueRows returns the latest row of every name at or before revision, removed names included
 func valueRows(ctx context.Context, envID, revision int64) (map[string]*ActionEnvironmentValue, error) {
 	var rows []*ActionEnvironmentValue
 	if err := db.GetEngine(ctx).Where("environment_id = ? AND revision <= ?", envID, revision).Asc("revision").Find(&rows); err != nil {
@@ -414,7 +411,6 @@ func RollbackEnvironment(ctx context.Context, env *ActionEnvironment, doerID, re
 	return ChangeEnvironmentValues(ctx, env, doerID, set, remove)
 }
 
-// EnvironmentRevision summarises one revision without its values
 type EnvironmentRevision struct {
 	Revision    int64
 	CreatedByID int64
@@ -593,13 +589,11 @@ func DecideEnvironmentApproval(ctx context.Context, approval *ActionEnvironmentA
 	})
 }
 
-// PendingDeployment is an environment that held jobs of a run are waiting on
 type PendingDeployment struct {
 	Environment *ActionEnvironment
 	Jobs        []*ActionRunJob
 }
 
-// FindPendingDeployments returns the environments the latest attempt of a run waits on for approval
 func FindPendingDeployments(ctx context.Context, run *ActionRun) ([]*PendingDeployment, error) {
 	jobs, err := GetRunJobsByRunAndAttemptID(ctx, run.ID, run.LatestAttemptID)
 	if err != nil {

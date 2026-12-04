@@ -3,7 +3,6 @@
 
 package branchroom
 
-// ScopeKind identifies the resource category a scope protects.
 type ScopeKind string
 
 const (
@@ -11,12 +10,10 @@ const (
 	ScopeKindEnvironment ScopeKind = "environment"
 )
 
-// IsScopeKindValid reports whether kind is persisted by the current model.
 func IsScopeKindValid(kind ScopeKind) bool {
 	return kind == ScopeKindRepository || kind == ScopeKindEnvironment
 }
 
-// ScopeState controls whether a scope can grant access.
 type ScopeState string
 
 const (
@@ -25,7 +22,6 @@ const (
 	ScopeStateRetired  ScopeState = "retired"
 )
 
-// IsScopeStateValid reports whether state is persisted by the current model.
 func IsScopeStateValid(state ScopeState) bool {
 	switch state {
 	case ScopeStateActive, ScopeStateDisabled, ScopeStateRetired:
@@ -44,7 +40,6 @@ const (
 	ScopeOwnerTypeOrganization ScopeOwnerType = "organization"
 )
 
-// IsScopeOwnerTypeValid reports whether ownerType is persisted by the current model.
 func IsScopeOwnerTypeValid(ownerType ScopeOwnerType) bool {
 	switch ownerType {
 	case ScopeOwnerTypeUser, ScopeOwnerTypeTeam, ScopeOwnerTypeOrganization:
@@ -54,7 +49,6 @@ func IsScopeOwnerTypeValid(ownerType ScopeOwnerType) bool {
 	}
 }
 
-// SubjectType identifies the principal named by a grant.
 type SubjectType string
 
 const (
@@ -64,7 +58,6 @@ const (
 	SubjectTypeDeployKey   SubjectType = "deploy_key"
 )
 
-// IsSubjectTypeValid reports whether subjectType is persisted by the current model.
 func IsSubjectTypeValid(subjectType SubjectType) bool {
 	switch subjectType {
 	case SubjectTypeUser, SubjectTypeTeam, SubjectTypeActionsTask, SubjectTypeDeployKey:
@@ -74,7 +67,6 @@ func IsSubjectTypeValid(subjectType SubjectType) bool {
 	}
 }
 
-// Action is an operation a scope may permit.
 type Action string
 
 const (
@@ -88,7 +80,6 @@ const (
 	ActionManagePolicy Action = "manage_policy"
 )
 
-// IsActionValid reports whether action is persisted by the current model.
 func IsActionValid(action Action) bool {
 	switch action {
 	case ActionDiscover, ActionReadSource, ActionWriteSource, ActionWriteReview, ActionMaterialize, ActionReadHistory, ActionPublish, ActionManagePolicy:
@@ -98,7 +89,6 @@ func IsActionValid(action Action) bool {
 	}
 }
 
-// ActorType identifies the identity that requested a decision.
 type ActorType string
 
 const (
@@ -109,7 +99,6 @@ const (
 	ActorTypeSystem      ActorType = "system"
 )
 
-// IsActorTypeValid reports whether actorType is persisted by the current model.
 func IsActorTypeValid(actorType ActorType) bool {
 	switch actorType {
 	case ActorTypeAnonymous, ActorTypeUser, ActorTypeActionsTask, ActorTypeDeployKey, ActorTypeSystem:
@@ -129,7 +118,6 @@ const (
 	ResourceTypeWorkspace   ResourceType = "workspace"
 )
 
-// IsResourceTypeValid reports whether resourceType is persisted by the current model.
 func IsResourceTypeValid(resourceType ResourceType) bool {
 	switch resourceType {
 	case ResourceTypeScope, ResourceTypeRepository, ResourceTypeEnvironment, ResourceTypeWorkspace:
@@ -139,7 +127,6 @@ func IsResourceTypeValid(resourceType ResourceType) bool {
 	}
 }
 
-// Surface identifies where a policy decision was requested.
 type Surface string
 
 const (
@@ -153,7 +140,6 @@ const (
 	SurfaceBranchroomReceive Surface = "branchroom_receive"
 )
 
-// IsSurfaceValid reports whether surface is persisted by the current model.
 func IsSurfaceValid(surface Surface) bool {
 	switch surface {
 	case SurfaceWeb, SurfaceAPI, SurfaceGitHTTP, SurfaceGitSSH, SurfaceActions, SurfaceSystem, SurfaceBranchroomReceive:
@@ -163,7 +149,6 @@ func IsSurfaceValid(surface Surface) bool {
 	}
 }
 
-// DecisionResult is the evaluator outcome recorded in decisions and audit events.
 type DecisionResult string
 
 const (
@@ -171,7 +156,6 @@ const (
 	DecisionResultDeny  DecisionResult = "deny"
 )
 
-// IsDecisionResultValid reports whether result is persisted by the current model.
 func IsDecisionResultValid(result DecisionResult) bool {
 	return result == DecisionResultAllow || result == DecisionResultDeny
 }

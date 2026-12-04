@@ -14,7 +14,6 @@ type RepoSettings struct {
 	Notes             []SettingsNote   // what the source could not hand over
 }
 
-// BranchProtection is a branch protection rule
 type BranchProtection struct {
 	Pattern                 string
 	BlockPush               bool
@@ -36,14 +35,12 @@ type BranchProtection struct {
 	Unsupported             []string // source settings with no counterpart, in the source's own words
 }
 
-// Collaborator is a person with direct access to the repository
 type Collaborator struct {
 	ExternalID string // the account's id at the source, as a sign-in with that source reports it
 	Login      string
 	Permission string // admin, write or read
 }
 
-// Team is a team with access to the repository
 type Team struct {
 	Name       string
 	Slug       string
@@ -60,7 +57,6 @@ type Webhook struct {
 	UnsupportedEvents []string
 }
 
-// ActionsVariable is a plain-text Actions variable
 type ActionsVariable struct {
 	Name  string
 	Value string
@@ -72,7 +68,6 @@ type ActionsSecret struct {
 	Value string
 }
 
-// SettingsNoteKind groups notes in the report, each kind has its own heading and explanation
 type SettingsNoteKind string
 
 const (
@@ -97,7 +92,6 @@ const (
 	SettingsNoteUnsupported      SettingsNoteKind = "unsupported"
 )
 
-// SettingsNoteKinds is the order the report shows them in, what needs doing first
 var SettingsNoteKinds = []SettingsNoteKind{
 	SettingsNoteUnsupported,
 	SettingsNoteNotAdmin,
@@ -120,14 +114,12 @@ var SettingsNoteKinds = []SettingsNoteKind{
 	SettingsNoteRuleset,
 }
 
-// SettingsNote is one thing a person has to finish or should know after the import
 type SettingsNote struct {
 	Kind   SettingsNoteKind
 	Name   string `json:",omitempty"`
 	Detail string `json:",omitempty"`
 }
 
-// SettingsReport is what the settings import did and what it left for a person
 type SettingsReport struct {
 	BranchProtections int
 	Collaborators     int

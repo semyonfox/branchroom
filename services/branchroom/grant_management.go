@@ -24,15 +24,12 @@ import (
 const grantTimeWindowClockSkew = time.Minute
 
 var (
-	// ErrDiscoveryGrantAlreadyExists means the recipient already has an active direct discovery grant.
 	ErrDiscoveryGrantAlreadyExists = errors.New("Branchroom discovery grant already exists")
 	// ErrInvalidDiscoveryGrantTarget means a subject cannot authenticate as a direct Branchroom user.
-	ErrInvalidDiscoveryGrantTarget = errors.New("invalid Branchroom discovery grant target")
-	// ErrSourceReadGrantAlreadyExists means the recipient already has an active direct source-read grant.
+	ErrInvalidDiscoveryGrantTarget  = errors.New("invalid Branchroom discovery grant target")
 	ErrSourceReadGrantAlreadyExists = errors.New("Branchroom source-read grant already exists")
 	// ErrInvalidSourceReadGrantTarget means a subject cannot authenticate as a direct Branchroom user.
-	ErrInvalidSourceReadGrantTarget = errors.New("invalid Branchroom source-read grant target")
-	// ErrSourceWriteGrantAlreadyExists means the recipient already has an active direct source-write grant.
+	ErrInvalidSourceReadGrantTarget  = errors.New("invalid Branchroom source-read grant target")
 	ErrSourceWriteGrantAlreadyExists = errors.New("Branchroom source-write grant already exists")
 	// ErrInvalidSourceWriteGrantTarget means a subject cannot authenticate as a direct Branchroom user.
 	ErrInvalidSourceWriteGrantTarget = errors.New("invalid Branchroom source-write grant target")
@@ -40,15 +37,12 @@ var (
 	ErrInvalidReviewGrantTarget      = errors.New("invalid Branchroom review grant target")
 	ErrPublishGrantAlreadyExists     = errors.New("Branchroom publish grant already exists")
 	ErrInvalidPublishGrantTarget     = errors.New("invalid Branchroom publish grant target")
-	// ErrGrantDurationExceeded means an expiry exceeds the instance maximum.
-	ErrGrantDurationExceeded = errors.New("Branchroom grant exceeds the maximum duration")
-	// ErrTeamGrantAlreadyExists means the team already holds an unexpired grant of that action.
-	ErrTeamGrantAlreadyExists = errors.New("Branchroom team grant already exists")
+	ErrGrantDurationExceeded         = errors.New("Branchroom grant exceeds the maximum duration")
+	ErrTeamGrantAlreadyExists        = errors.New("Branchroom team grant already exists")
 	// ErrInvalidTeamGrantTarget means the team cannot receive a Branchroom team grant for this repository.
 	ErrInvalidTeamGrantTarget = errors.New("invalid Branchroom team grant target")
 )
 
-// CreateRepositoryDiscoveryGrantRequest contains an owner-authorized direct-user discovery grant.
 type CreateRepositoryDiscoveryGrantRequest struct {
 	RepoID          int64
 	ScopeID         int64
@@ -60,7 +54,6 @@ type CreateRepositoryDiscoveryGrantRequest struct {
 	RequestID       string
 }
 
-// CreateRepositoryDiscoveryGrant grants discovery to one active direct user for an active scope.
 func CreateRepositoryDiscoveryGrant(ctx context.Context, request CreateRepositoryDiscoveryGrantRequest) (*branchroom_model.Grant, error) {
 	if !setting.Branchroom.Enabled {
 		return nil, util.NewNotExistErrorf("Branchroom scope does not exist")
@@ -156,7 +149,6 @@ func CreateRepositorySourceWriteGrant(ctx context.Context, request CreateReposit
 	})
 }
 
-// CreateRepositoryReviewGrantRequest contains an owner-authorized direct-user review grant.
 type CreateRepositoryReviewGrantRequest struct {
 	RepoID          int64
 	ScopeID         int64
@@ -168,7 +160,6 @@ type CreateRepositoryReviewGrantRequest struct {
 	RequestID       string
 }
 
-// CreateRepositoryReviewGrant records a direct-user review grant for a ready isolated workspace.
 func CreateRepositoryReviewGrant(ctx context.Context, request CreateRepositoryReviewGrantRequest) (*branchroom_model.Grant, error) {
 	return createRepositorySourceGrant(ctx, createRepositorySourceGrantRequest{
 		RepoID:                request.RepoID,
@@ -187,7 +178,6 @@ func CreateRepositoryReviewGrant(ctx context.Context, request CreateRepositoryRe
 	})
 }
 
-// CreateRepositoryPublishGrantRequest contains an owner-authorized direct-user publish grant.
 type CreateRepositoryPublishGrantRequest struct {
 	RepoID          int64
 	ScopeID         int64
@@ -199,7 +189,6 @@ type CreateRepositoryPublishGrantRequest struct {
 	RequestID       string
 }
 
-// CreateRepositoryPublishGrant records a direct-user publish grant for a ready isolated workspace.
 func CreateRepositoryPublishGrant(ctx context.Context, request CreateRepositoryPublishGrantRequest) (*branchroom_model.Grant, error) {
 	return createRepositorySourceGrant(ctx, createRepositorySourceGrantRequest{
 		RepoID:                request.RepoID,
@@ -364,7 +353,6 @@ func activeGrantExists(ctx context.Context, scopeID int64, action branchroom_mod
 	return branchroom_model.HasUnexpiredSubjectGrant(ctx, scopeID, action, subjectType, subjectID, timeutil.TimeStampNow())
 }
 
-// CreateRepositoryTeamGrantRequest contains an owner-authorized organization-team grant.
 type CreateRepositoryTeamGrantRequest struct {
 	RepoID        int64
 	ScopeID       int64
@@ -377,7 +365,6 @@ type CreateRepositoryTeamGrantRequest struct {
 	RequestID     string
 }
 
-// CreateRepositoryTeamGrant grants discover or source read to one organization team of an org-owned repository.
 func CreateRepositoryTeamGrant(ctx context.Context, request CreateRepositoryTeamGrantRequest) (*branchroom_model.Grant, error) {
 	if !setting.Branchroom.Enabled {
 		return nil, util.NewNotExistErrorf("Branchroom scope does not exist")
@@ -444,7 +431,6 @@ func CreateRepositoryTeamGrant(ctx context.Context, request CreateRepositoryTeam
 	})
 }
 
-// RevokeRepositoryDiscoveryGrantRequest identifies one direct-user discovery grant to revoke.
 type RevokeRepositoryDiscoveryGrantRequest struct {
 	RepoID    int64
 	ScopeID   int64
@@ -477,7 +463,6 @@ func RevokeRepositoryDiscoveryGrant(ctx context.Context, request RevokeRepositor
 	})
 }
 
-// RevokeRepositorySourceReadGrantRequest identifies one direct-user source-read grant to revoke.
 type RevokeRepositorySourceReadGrantRequest struct {
 	RepoID    int64
 	ScopeID   int64
@@ -510,7 +495,6 @@ func RevokeRepositorySourceReadGrant(ctx context.Context, request RevokeReposito
 	})
 }
 
-// RevokeRepositorySourceWriteGrantRequest identifies one direct-user source-write grant to revoke.
 type RevokeRepositorySourceWriteGrantRequest struct {
 	RepoID    int64
 	ScopeID   int64
@@ -543,7 +527,6 @@ func RevokeRepositorySourceWriteGrant(ctx context.Context, request RevokeReposit
 	})
 }
 
-// RevokeRepositoryReviewGrantRequest identifies one direct-user review grant to revoke.
 type RevokeRepositoryReviewGrantRequest struct {
 	RepoID    int64
 	ScopeID   int64
@@ -553,7 +536,6 @@ type RevokeRepositoryReviewGrantRequest struct {
 	RequestID string
 }
 
-// RevokeRepositoryReviewGrant revokes a direct-user review grant while retaining its audit history.
 func RevokeRepositoryReviewGrant(ctx context.Context, request RevokeRepositoryReviewGrantRequest) error {
 	if !setting.Branchroom.Enabled {
 		return util.NewNotExistErrorf("Branchroom scope does not exist")
@@ -586,7 +568,6 @@ type RevokeRepositoryPublishGrantRequest struct {
 	RequestID string
 }
 
-// RevokeRepositoryPublishGrant revokes a direct-user publish grant while retaining its audit history.
 func RevokeRepositoryPublishGrant(ctx context.Context, request RevokeRepositoryPublishGrantRequest) error {
 	if !setting.Branchroom.Enabled {
 		return util.NewNotExistErrorf("Branchroom scope does not exist")
@@ -663,7 +644,6 @@ func revokeRepositoryDirectUserGrant(ctx context.Context, request revokeReposito
 	})
 }
 
-// RevokeRepositoryTeamGrantRequest identifies one organization-team grant to revoke.
 type RevokeRepositoryTeamGrantRequest struct {
 	RepoID    int64
 	ScopeID   int64
@@ -749,7 +729,6 @@ func recordRepositoryGrantChange(ctx context.Context, scope *branchroom_model.Sc
 	return err
 }
 
-// RenewRepositoryGrantRequest identifies an owner-authorised grant renewal.
 type RenewRepositoryGrantRequest struct {
 	ExpiresUnix timeutil.TimeStamp
 	RepoID      int64

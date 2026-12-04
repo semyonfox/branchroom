@@ -140,7 +140,6 @@ func TestReceiveSessionClaimAndComplete(t *testing.T) {
 	assert.False(t, claimed)
 }
 
-// Admitted completes a claimed session like denied or failed, and the session still ends one-use.
 func TestReceiveSessionCompleteAdmitted(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	ctx := t.Context()

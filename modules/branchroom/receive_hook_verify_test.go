@@ -19,8 +19,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// prepareVerifiedStore builds a healthy ready-store: installed static hook plus an initialized
-// bare repository whose local config points core.hooksPath at the derived hook directory.
 func prepareVerifiedStore(t *testing.T) string {
 	t.Helper()
 	setHookSettings(t, "sh", "/usr/local/bin/gitea", "/etc/gitea/app.ini")

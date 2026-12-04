@@ -17,7 +17,6 @@ import (
 	issue_service "gitea.dev/services/issue"
 )
 
-// HasRequiredPathReviews evaluates rules against the target branch and current PR diff.
 func HasRequiredPathReviews(ctx context.Context, pb *git_model.ProtectedBranch, pr *issues_model.PullRequest) (bool, error) {
 	rules, err := git_model.GetPathReviewerRules(ctx, pb.ID)
 	if err != nil || len(rules) == 0 {

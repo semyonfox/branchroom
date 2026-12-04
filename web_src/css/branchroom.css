@@ -34,7 +34,6 @@
   display: contents;
 }
 
-/* the submit sits on the same baseline as the inputs beside it */
 .branchroom-access-submit {
   display: flex;
   align-items: flex-end;
@@ -81,7 +80,6 @@
 }
 
 @media (max-width: 767.98px) {
-  /* touch targets on phones */
   .branchroom .ui.button,
   .branchroom-source-handoffs .ui.button,
   .branchroom .ui.form :is(input:not([type="hidden"], [type="checkbox"]), select),

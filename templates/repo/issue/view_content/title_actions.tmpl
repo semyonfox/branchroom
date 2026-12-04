@@ -6,7 +6,6 @@
  {{if and .IsSigned (not .Repository.IsArchived)}}<button type="button" class="item btn reference-issue" data-target="{{.Issue.HashTag}}-raw" data-modal="#reference-issue-modal" data-poster="{{.Issue.Poster.GetDisplayName}}" data-poster-username="{{.Issue.Poster.Name}}" data-reference="{{.Issue.HTMLURL ctx}}">{{ctx.Locale.Tr "repo.issues.context.reference_issue"}}</button>{{end}}
 {{if and .IsRepoAdmin (not .Repository.IsArchived)}}
 
-	{{/* Pin issue */}}
 	{{if or .PinEnabled .Issue.IsPinned}}
 		<form class="tw-mt-1 form-fetch-action single-button-form" method="post" {{if $.NewPinAllowed}}action="{{.Issue.Link}}/pin"{{else}}data-tooltip-content="{{ctx.Locale.Tr "repo.issues.max_pinned"}}"{{end}}>
 			<button type="submit" class="item btn {{if not $.NewPinAllowed}}disabled{{end}}">
@@ -21,7 +20,6 @@
 		</form>
 	{{end}}
 
-	{{/* Lock/unlock conversation */}}
 	<button type="button" class="item btn show-modal{{if .Issue.IsLocked}} red{{end}}" data-modal="#lock-conversation">
 		{{if .Issue.IsLocked}}
 			{{svg "octicon-key"}} {{ctx.Locale.Tr "repo.issues.unlock"}}

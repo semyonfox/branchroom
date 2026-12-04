@@ -362,8 +362,6 @@ func prepareReceiveVerifierFixtureAt(t *testing.T, issuedUnix, expiresUnix, clai
 	return scope, workspace, session, bearerSecret, prepareReceiveVerifierQuarantine(t, workspace.StoreID)
 }
 
-// prepareReceiveVerifierQuarantine builds a real safe quarantine layout below the
-// provisioned restricted store. 0755 keeps every level integrity-safe.
 func prepareReceiveVerifierQuarantine(t *testing.T, storeID string) branchroom_module.ReceiveQuarantineValues {
 	t.Helper()
 

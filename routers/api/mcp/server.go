@@ -369,7 +369,7 @@ func newServer(c *client) *mcp.Server {
 		}
 		text, err := c.json(ctx, "GET", path+"/contents/"+util.PathEscapeSegments(strings.Trim(a.Path, "/"))+"?ref="+url.QueryEscape(a.Ref), nil)
 		if err != nil || strings.HasPrefix(text, "[") {
-			return result(text, err) // a directory listing
+			return result(text, err)
 		}
 		var file api.ContentsResponse
 		if err := json.Unmarshal([]byte(text), &file); err != nil {

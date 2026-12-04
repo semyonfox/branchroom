@@ -14,7 +14,6 @@ import (
 	"gitea.dev/modules/log"
 )
 
-// ImportPublicBase copies a public bare repository into an empty restricted store.
 func ImportPublicBase(ctx context.Context, public, restricted gitrepo.RepositoryFacade) error {
 	if public == nil {
 		return errors.New("public repository must be set")

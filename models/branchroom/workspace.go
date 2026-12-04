@@ -20,8 +20,6 @@ const workspaceRouteKeyLength = 26
 
 var workspaceRouteKeyEncoding = base32.NewEncoding("abcdefghijklmnopqrstuvwxyz234567").WithPadding(base32.NoPadding)
 
-// WorkspaceState describes whether an isolated restricted store may be used.
-// A future transport gateway must require both an active workspace and an active scope.
 type WorkspaceState string
 
 const (
@@ -32,7 +30,6 @@ const (
 	WorkspaceStatePurged       WorkspaceState = "purged"
 )
 
-// IsWorkspaceStateValid reports whether state is persisted by the current model.
 func IsWorkspaceStateValid(state WorkspaceState) bool {
 	switch state {
 	case WorkspaceStateProvisioning, WorkspaceStateReady, WorkspaceStateFailed, WorkspaceStateRetired, WorkspaceStatePurged:
@@ -61,7 +58,6 @@ type Workspace struct {
 	UpdatedUnix      timeutil.TimeStamp `xorm:"updated NOT NULL"`
 }
 
-// TableName returns the stable Branchroom workspace table name.
 func (Workspace) TableName() string { return "branchroom_workspace" }
 
 // Validate checks the storage mapping without resolving its physical repository.
@@ -98,7 +94,6 @@ func NewWorkspaceRouteKey() (string, error) {
 	return workspaceRouteKeyEncoding.EncodeToString(value), nil
 }
 
-// IsWorkspaceRouteKey reports whether value is a canonical public workspace route key.
 func IsWorkspaceRouteKey(value string) bool {
 	return isWorkspaceRouteKey(value)
 }
@@ -136,7 +131,6 @@ func workspaceBaseMatchesObjectFormat(sha, objectFormatName string) bool {
 	}
 }
 
-// InsertWorkspace validates and inserts a workspace through the caller's transaction context.
 func InsertWorkspace(ctx context.Context, workspace *Workspace) error {
 	if workspace == nil {
 		return util.NewInvalidArgumentErrorf("Branchroom workspace is required")
@@ -154,7 +148,6 @@ func InsertWorkspace(ctx context.Context, workspace *Workspace) error {
 	return db.Insert(ctx, workspace)
 }
 
-// GetWorkspaceByRouteKey returns a workspace by its opaque canonical public route key.
 func GetWorkspaceByRouteKey(ctx context.Context, routeKey string) (*Workspace, error) {
 	if !isWorkspaceRouteKey(routeKey) {
 		return nil, util.NewInvalidArgumentErrorf("invalid Branchroom workspace route key")
@@ -187,7 +180,6 @@ func GetWorkspaceByRouteKeyAndRepoID(ctx context.Context, routeKey string, repoI
 	return workspace, nil
 }
 
-// GetWorkspaceByID returns a workspace by its database ID.
 func GetWorkspaceByID(ctx context.Context, id int64) (*Workspace, error) {
 	return getWorkspaceByID(ctx, id, false)
 }
@@ -216,7 +208,6 @@ func getWorkspaceByID(ctx context.Context, id int64, forUpdate bool) (*Workspace
 	return workspace, nil
 }
 
-// GetWorkspaceByKey returns a workspace by its opaque canonical UUID key.
 func GetWorkspaceByKey(ctx context.Context, workspaceKey string) (*Workspace, error) {
 	if !IsCanonicalUUID(workspaceKey) {
 		return nil, util.NewInvalidArgumentErrorf("invalid Branchroom workspace key")
@@ -233,7 +224,6 @@ func GetWorkspaceByKey(ctx context.Context, workspaceKey string) (*Workspace, er
 	return workspace, nil
 }
 
-// GetWorkspaceByScopeID returns the workspace mapped to scopeID.
 func GetWorkspaceByScopeID(ctx context.Context, scopeID int64) (*Workspace, error) {
 	return getWorkspaceByScopeID(ctx, scopeID, false)
 }
@@ -262,7 +252,6 @@ func getWorkspaceByScopeID(ctx context.Context, scopeID int64, forUpdate bool) (
 	return workspace, nil
 }
 
-// FindWorkspacesByRepoID returns workspaces in deterministic creation order.
 func FindWorkspacesByRepoID(ctx context.Context, repoID int64) ([]*Workspace, error) {
 	return findWorkspacesByRepoID(ctx, repoID, false)
 }
@@ -285,7 +274,6 @@ func findWorkspacesByRepoID(ctx context.Context, repoID int64, forUpdate bool) (
 	return workspaces, err
 }
 
-// TransitionWorkspace changes one workspace state only when its current state matches from.
 func TransitionWorkspace(ctx context.Context, workspaceID int64, from, to WorkspaceState, failureCode string, retiredUnix timeutil.TimeStamp) (bool, error) {
 	if workspaceID <= 0 || !IsWorkspaceStateValid(from) || !IsWorkspaceStateValid(to) || !isWorkspaceTransitionValid(from, to) || retiredUnix < 0 {
 		return false, util.NewInvalidArgumentErrorf("invalid Branchroom workspace transition")

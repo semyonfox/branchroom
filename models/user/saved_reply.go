@@ -27,7 +27,6 @@ func init() {
 	db.RegisterModel(new(SavedReply))
 }
 
-// GetSavedReplies returns the user's saved replies by title
 func GetSavedReplies(ctx context.Context, userID int64) ([]*SavedReply, error) {
 	replies := make([]*SavedReply, 0, 8)
 	return replies, db.GetEngine(ctx).Where("user_id = ?", userID).OrderBy("title, id").Find(&replies)
@@ -54,7 +53,6 @@ func SaveSavedReply(ctx context.Context, reply *SavedReply) error {
 	return err
 }
 
-// DeleteSavedReply deletes one of the user's saved replies
 func DeleteSavedReply(ctx context.Context, userID, id int64) error {
 	_, err := db.GetEngine(ctx).Where(builder.Eq{"id": id, "user_id": userID}).Delete(new(SavedReply))
 	return err

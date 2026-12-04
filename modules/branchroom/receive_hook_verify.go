@@ -25,7 +25,7 @@ var ErrRestrictedStoreIntegrityUnavailable = errors.New("Branchroom restricted s
 // paths are owned by the Gitea process account, then checks the store's own directory entry, config
 // file, exact static hook tree, and a local core.hooksPath pointing byte-for-byte at the derived hook
 // directory. The rest of the bare repository interior is not examined. It repairs nothing and
-// returns no path or repository facade; it exists for a future write-admission service.
+// returns no path or repository facade.
 func VerifyRestrictedStoreHook(ctx context.Context, restrictedRoot, storeID string) error {
 	if !filepath.IsAbs(restrictedRoot) || filepath.Clean(restrictedRoot) != restrictedRoot {
 		return ErrInvalidRestrictedRoot

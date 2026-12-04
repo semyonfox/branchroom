@@ -29,7 +29,6 @@ type ScopeMetadata struct {
 	State  branchroom_model.ScopeState
 }
 
-// GetScopeMetadata is the first protected Branchroom operation.
 func getScopeMetadata(ctx context.Context, evaluator Evaluator, request ScopeMetadataRequest) (*ScopeMetadata, error) {
 	if evaluator == nil {
 		return nil, util.NewNotExistErrorf("Branchroom scope does not exist")

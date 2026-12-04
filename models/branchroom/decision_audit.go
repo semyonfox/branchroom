@@ -41,7 +41,6 @@ type Decision struct {
 	CreatedUnix     timeutil.TimeStamp `xorm:"INDEX(scope_created) INDEX(actor_created) NOT NULL"`
 }
 
-// TableName returns the stable Branchroom decision table name.
 func (Decision) TableName() string { return "branchroom_decision" }
 
 // Validate checks that a decision carries only bounded safe metadata.
@@ -80,7 +79,6 @@ type AuditEvent struct {
 	CreatedUnix     timeutil.TimeStamp `xorm:"INDEX(scope_created) INDEX(actor_created) NOT NULL"`
 }
 
-// TableName returns the stable Branchroom audit-event table name.
 func (AuditEvent) TableName() string { return "branchroom_audit_event" }
 
 // Validate checks structural invariants for an immutable audit event.

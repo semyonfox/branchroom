@@ -27,7 +27,6 @@ const (
 	PullReviewRequired         PullReviewFilter = "review_required"
 )
 
-// ParsePullChecksFilter returns the filter, or "" when the value isn't one
 func ParsePullChecksFilter(s string) PullChecksFilter {
 	switch f := PullChecksFilter(s); f {
 	case PullChecksSuccess, PullChecksFailure, PullChecksPending:
@@ -36,7 +35,6 @@ func ParsePullChecksFilter(s string) PullChecksFilter {
 	return ""
 }
 
-// ParsePullReviewFilter returns the filter, or "" when the value isn't one
 func ParsePullReviewFilter(s string) PullReviewFilter {
 	switch f := PullReviewFilter(s); f {
 	case PullReviewApproved, PullReviewChangesRequested, PullReviewRequired:

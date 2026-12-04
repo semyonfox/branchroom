@@ -35,7 +35,6 @@ var branchroomRevokeByAction = map[branchroom_model.Action]branchroomGrantRevoke
 	branchroom_model.ActionPublish:     revokeBranchroomPublishGrant,
 }
 
-// branchroomPersonAccess is one direct user's highest access level in a scope.
 type branchroomPersonAccess struct {
 	UserID      int64
 	Name        string
@@ -85,7 +84,6 @@ func groupBranchroomPeople(data branchroomScopeData, now timeutil.TimeStamp) []b
 	return people
 }
 
-// findBranchroomPersonGrants returns the user's unrevoked, unexpired direct grants in one scope of this repository.
 func findBranchroomPersonGrants(ctx *context.Context, scopeID, userID int64) ([]*branchroom_model.Grant, error) {
 	grants := make([]*branchroom_model.Grant, 0, len(branchroomAccessLevels))
 	now := timeutil.TimeStampNow()
@@ -243,7 +241,6 @@ func branchroomPersonGrantsFromPath(ctx *context.Context) (int64, []*branchroom_
 	return scopeID, grants, true
 }
 
-// BranchroomPersonRevokePost removes every direct grant one person holds in a scope.
 func BranchroomPersonRevokePost(ctx *context.Context) {
 	scopeID, grants, ok := branchroomPersonGrantsFromPath(ctx)
 	if !ok {
@@ -265,7 +262,6 @@ func BranchroomPersonRevokePost(ctx *context.Context) {
 	ctx.Redirect(ctx.Repo.RepoLink + "/settings/branchroom")
 }
 
-// BranchroomPersonRenewPost moves the expiry of every direct grant one person holds in a scope.
 func BranchroomPersonRenewPost(ctx *context.Context) {
 	scopeID, grants, ok := branchroomPersonGrantsFromPath(ctx)
 	if !ok {
