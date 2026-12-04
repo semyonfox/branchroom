@@ -1,0 +1,81 @@
+#!/bin/bash
+# blocks staged Branchroom files over 5000 tokens, counted as bytes / 4
+# files that exist in upstream Gitea are skipped so upstream syncs never get blocked
+set -euo pipefail
+
+max_tokens=5000
+allowlist=.githooks/token-size-allowlist
+
+upstream_merge=$(git log --grep='^Merge upstream main' -1 --format=%H HEAD 2>/dev/null || true)
+if [[ -z "$upstream_merge" ]]; then
+  echo "pre-commit: no upstream merge in local history (shallow clone?), skipping the token size check" >&2
+  exit 0
+fi
+upstream="$upstream_merge^2"
+merge_head=$(git rev-parse -q --verify MERGE_HEAD || true)
+
+fail=0
+
+# the allowlist may only shrink
+if git diff --cached --quiet -- "$allowlist"; then :; else
+  added=$(git diff --cached -U0 -- "$allowlist" | grep -E '^\+[^+#]' | cut -c2- || true)
+  if [[ -n "$added" ]]; then
+    echo "$allowlist may only shrink, split these files instead of adding them:" >&2
+    sed 's/^/  /' <<<"$added" >&2
+    fail=1
+  fi
+fi
+
+skipped() {
+  local path=$1 base=${1##*/}
+  case "$base" in
+    *.lock | *-lock.json | *-lock.yaml | *.lockb | go.sum | go.work.sum) return 0 ;;
+  esac
+  case "$path" in
+    vendor/* | */vendor/* | node_modules/* | third_party/* | */third_party/*) return 0 ;;
+    *.pb.go | *_gen.go | *.gen.go | *_generated.* | *.generated.* | *.min.js | *.min.css | *.snap) return 0 ;;
+  esac
+  [[ "$(git check-attr linguist-generated -- "$path" | cut -d' ' -f3)" =~ ^(set|true)$ ]] && return 0
+  [[ "$(git check-attr linguist-vendored -- "$path" | cut -d' ' -f3)" =~ ^(set|true)$ ]] && return 0
+  git cat-file -e "$upstream:$path" 2>/dev/null && return 0
+  # merged in unchanged from the other branch, which already passed this check or is upstream
+  [[ -n "$merge_head" && "$(git rev-parse -q --verify ":$path")" == "$(git rev-parse -q --verify "$merge_head:$path" || true)" ]] && return 0
+  git cat-file blob ":$path" | head -c 4096 | grep -qE 'Code generated .* DO NOT EDIT|@generated|DO NOT EDIT' && return 0
+  return 1
+}
+
+advice() {
+  case "$1" in
+    *_test.go) echo "move fixtures into testdata/ files and split the tests by the behaviour they cover, one _test.go file per source file" ;;
+    *.go) echo "split by responsibility into files in the same package, for example models in one file, handlers in another, move large types and helpers out" ;;
+    *.test.ts | *.spec.ts) echo "move fixtures into separate files and split the tests by the behaviour they cover" ;;
+    *.vue) echo "one component per file, extract sub-components and move logic into a composable or a plain .ts module" ;;
+    *.ts | *.js) echo "split by responsibility into modules, move types into a separate types.ts and constants or data into their own files" ;;
+    *.tmpl) echo "extract sections into partial templates under the same directory and include them with {{template}}" ;;
+    *.css) echo "split per component or page into separate files imported from the entry stylesheet" ;;
+    *.md) echo "split into one document per topic and link between them" ;;
+    *.sh) echo "move functions into a library sourced by the script, or split it into one script per task" ;;
+    *.json | *.yml | *.yaml | *.toml) echo "split the data into several files by section, or load it from a fixture instead of committing it inline" ;;
+    *) echo "split it into smaller files with one responsibility each" ;;
+  esac
+}
+
+while IFS=$'\t' read -r added_lines _ path; do
+  [[ "$added_lines" == - ]] && continue # binary
+  skipped "$path" && continue
+  bytes=$(git cat-file -s ":$path")
+  tokens=$((bytes / 4))
+  if grep -qxF "$path" "$allowlist" 2>/dev/null; then
+    if ((tokens <= max_tokens)); then
+      echo "$path is now under $max_tokens tokens, remove it from $allowlist" >&2
+      fail=1
+    fi
+    continue
+  fi
+  ((tokens > max_tokens)) || continue
+  echo "$path is about $tokens tokens ($bytes bytes), the limit is $max_tokens tokens ($((max_tokens * 4)) bytes)" >&2
+  echo "  $(advice "$path")" >&2
+  fail=1
+done < <(git diff --cached --numstat --no-renames --diff-filter=AM)
+
+exit "$fail"
