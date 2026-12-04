@@ -155,13 +155,10 @@ make test-migration
 
 ## Continuous integration
 
-For pull requests, `.github/workflows/files-changed.yml` selects test jobs by
-changed path. Backend changes and changes to the database test workflow or
-its Go setup, cache, disk space, and PostgreSQL shard actions run the database
-test matrix. Documentation-only changes do not run it. The matrix runs unit
-tests,
-integration tests against every supported database, and migrations from several
-recent Gitea versions. Please submit your pull request with additional unit and
-integration tests as appropriate. Prefer unit tests when the logic can be tested
-in isolation. Keep local integration and e2e tests fast (aim for sub-2s
-runtime).
+Pull requests run the `Branchroom PR` workflow: the Branchroom Go packages, the
+Branchroom and push integration tests on SQLite, the CSS and template lints, and
+`tools/lint-pr.sh`, which checks commit messages, Go sizes and error prefixes, new
+file headers and locale edits. The upstream Gitea workflows are disabled on this fork.
+Please submit your pull request with additional unit and integration tests as
+appropriate. Prefer unit tests when the logic can be tested in isolation. Keep local
+integration and e2e tests fast (aim for sub-2s runtime).

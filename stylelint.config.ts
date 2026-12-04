@@ -27,6 +27,23 @@ export default {
       files: ['**/*.vue'],
       customSyntax: 'postcss-html',
     },
+    {
+      // docs/branchroom/design-system.md: theme colours and fonts only, links never underline, sentence case
+      files: ['web_src/css/forge/**/*.css'],
+      rules: {
+        'at-rule-disallowed-list': ['font-face'],
+        'color-named': 'never',
+        'color-no-hex': true,
+        'declaration-property-value-allowed-list': {'font-family': ['/^var\\(--fonts-[a-z]+\\)$/', 'inherit']},
+        'declaration-property-value-disallowed-list': {
+          'text-decoration': ['/underline/'],
+          'text-decoration-line': ['/underline/'],
+          'text-transform': ['/uppercase|capitalize/'],
+          'word-break': ['break-word'],
+        },
+        'function-disallowed-list': ['rgb', 'rgba', 'hsl', 'hsla', 'hwb', 'lab', 'lch', 'oklab', 'oklch'],
+      },
+    },
   ],
   rules: {
     '@stylistic/aspect-ratio-notation': null,

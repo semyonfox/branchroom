@@ -63,8 +63,7 @@ These came from logic passes on a seeded forge. Each one was a real bug.
 - The accent (`--color-primary`) is for things that carry meaning: the active tab, counts, states, focus and the one primary action on a page.
 - State colours are the theme's own: green for passing or open, red for failing or changes requested, yellow for waiting or new, purple for merged.
 - The dark theme uses neutral near-black surfaces. The light theme uses warm off-white. Both must work for every change.
-- Use theme variables. Never write a raw colour in a feature stylesheet.
-- A link shows hover and press with the theme's hover colour, brighter in the dark theme and deeper in the light one. Never an underline.
+- A link shows hover and press with the theme's hover colour, brighter in the dark theme and deeper in the light one.
 
 ### Surfaces and shape
 
@@ -75,7 +74,6 @@ These came from logic passes on a seeded forge. Each one was a real bug.
 
 ### Type
 
-- System fonts only, as set in `--fonts-regular` and `--fonts-monospace`. No web fonts.
 - Body text is 14px. Secondary text uses `--color-text-light`, not a smaller size, unless it is a chip or a count.
 - Chips are 11px on an 18px line, with no wrapping.
 - Sentence case everywhere. No capitals for emphasis.
@@ -97,12 +95,12 @@ These came from logic passes on a seeded forge. Each one was a real bug.
 - Say what the thing is and what happens next: "Waiting on niamh: changes requested".
 - Plain words over forge jargon. A new user should understand a button without knowing Git.
 - Don't repeat a heading in the text under it.
-- Only edit `options/locale/locale_en-US.json`. Remove a string when the last template using it goes.
+- Remove a string from `options/locale/locale_en-US.json` when the last template using it goes.
 
 ## How to build it
 
 - Styles for the redesign live in `web_src/css/forge/`, one file per area, such as `chrome.css`, `home.css`, `repo-home.css` and `issue.css`. Add to the file for the area you are changing. Rules that restyle shared Fomantic pieces live in `web_src/css/modules/branchroom.css`.
-- Prefer `tw-*` utilities and `flex-*` helpers for one-off spacing. Write a class when the same shape appears twice.
+- Write a class when the same shape appears twice.
 - Don't edit `web_src/css/themes/` as part of a feature. A theme change is its own decision.
 - Follow `docs/guidelines-frontend.md` for everything else.
 
@@ -111,5 +109,3 @@ These came from logic passes on a seeded forge. Each one was a real bug.
 1. Render the changed pages in the light theme, the dark theme and at 390px wide. Look at them.
 2. Check each changed page against the [Truth rules](#truth-rules): counts, states, empty states and controls without a target.
 3. Check the page still leads with what the [Page map](#page-map) says.
-4. Run `make lint-templates`, `make lint-css` and `make lint-js` for what you touched.
-5. Put before and after screenshots in the pull request, as `AGENTS.md` describes.
