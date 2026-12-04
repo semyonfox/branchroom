@@ -16,14 +16,13 @@ func FindScopeAuditEvents(ctx context.Context, scopeID int64) ([]*AuditEvent, er
 	return events, err
 }
 
-// FindScopeDecisions returns the scope's stored policy results.
 func FindScopeDecisions(ctx context.Context, scopeID int64) ([]*Decision, error) {
 	decisions := make([]*Decision, 0)
 	err := db.GetEngine(ctx).Where("scope_id = ?", scopeID).Asc("id").Find(&decisions)
 	return decisions, err
 }
 
-// LoadScopeAuditSnapshot retries when an append changes the head during the read.
+// ADR-0002
 func LoadScopeAuditSnapshot(ctx context.Context, scopeID int64) (*Scope, []*AuditEvent, error) {
 	for range 3 {
 		scope, err := GetScopeByID(ctx, scopeID)

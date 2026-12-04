@@ -13,7 +13,6 @@ import (
 	secret_service "gitea.dev/services/secrets"
 )
 
-// assertNoPushedSecrets rejects the push when the commits it adds introduce a recognisable credential
 func assertNoPushedSecrets(ctx *preReceiveContext) bool {
 	if !setting.SecretScanning.PushProtection {
 		return true

@@ -42,12 +42,10 @@ var (
 	errPushScanTimeout = errors.New("the secret scan ran out of time")
 )
 
-// IsIncompletePushScan reports whether the scan stopped at an enforceable scan limit.
 func IsIncompletePushScan(err error) bool {
 	return errors.Is(err, errPushScanBytes) || errors.Is(err, errPushScanTimeout)
 }
 
-// ScanPush checks the files added or changed in commits entering the repository.
 func ScanPush(ctx context.Context, repo git.RepositoryFacade, env, newIDs, oldIDs []string) ([]secretscan.Finding, error) {
 	if !setting.SecretScanning.PushProtection || len(newIDs) == 0 {
 		return nil, nil

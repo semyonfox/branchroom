@@ -16,7 +16,6 @@ import (
 	issue_service "gitea.dev/services/issue"
 )
 
-// ReadinessBlocker names one reason a pull request can't merge yet
 type ReadinessBlocker string
 
 const (
@@ -36,7 +35,6 @@ const (
 	BlockerDependencies     ReadinessBlocker = "dependencies_open"
 )
 
-// Readiness is everything that decides whether a pull request can merge, read at once
 type Readiness struct {
 	HeadSHA        string
 	Draft          bool

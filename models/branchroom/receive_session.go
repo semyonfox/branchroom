@@ -22,7 +22,6 @@ const (
 	ReceiveSessionStateRevoked   ReceiveSessionState = "revoked"
 )
 
-// IsReceiveSessionStateValid reports whether state is persisted by the current schema.
 func IsReceiveSessionStateValid(state ReceiveSessionState) bool {
 	switch state {
 	case ReceiveSessionStateIssued, ReceiveSessionStateClaimed, ReceiveSessionStateCompleted, ReceiveSessionStateExpired, ReceiveSessionStateRevoked:
@@ -50,7 +49,6 @@ const (
 	ReceiveSessionOutcomeAdmitted ReceiveSessionOutcome = "admitted"
 )
 
-// IsReceiveSessionOutcomeValid reports whether outcome is persisted by the current schema.
 func IsReceiveSessionOutcomeValid(outcome ReceiveSessionOutcome) bool {
 	switch outcome {
 	case ReceiveSessionOutcomeAccepted, ReceiveSessionOutcomePending, ReceiveSessionOutcomeDenied, ReceiveSessionOutcomeFailed, ReceiveSessionOutcomeExpired, ReceiveSessionOutcomeRevoked, ReceiveSessionOutcomeLegacy, ReceiveSessionOutcomeAdmitted:
@@ -83,7 +81,6 @@ type ReceiveSession struct {
 	UpdatedUnix      timeutil.TimeStamp    `xorm:"updated NOT NULL"`
 }
 
-// TableName returns the stable Branchroom receive-session table name.
 func (ReceiveSession) TableName() string { return "branchroom_receive_session" }
 
 // Validate checks that a session contains only opaque credentials and safe lifecycle metadata.
@@ -139,7 +136,6 @@ func InsertReceiveSession(ctx context.Context, session *ReceiveSession) error {
 	return db.Insert(ctx, session)
 }
 
-// GetReceiveSessionByID returns a receive session by its database ID.
 func GetReceiveSessionByID(ctx context.Context, id int64) (*ReceiveSession, error) {
 	return getReceiveSessionByID(ctx, id, false)
 }
@@ -184,7 +180,6 @@ func GetReceiveSessionByKey(ctx context.Context, sessionKey string) (*ReceiveSes
 	return session, nil
 }
 
-// FindReceiveSessionsByRepoID returns a repository's sessions in deterministic creation order.
 func FindReceiveSessionsByRepoID(ctx context.Context, repoID int64) ([]*ReceiveSession, error) {
 	return findReceiveSessionsByRepoID(ctx, repoID, false)
 }

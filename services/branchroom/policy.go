@@ -36,7 +36,6 @@ const (
 	ReasonWriteSourceUnavailable = "write_source_unavailable"
 )
 
-// audit reason codes recorded alongside manage-policy and lifecycle decisions.
 const (
 	reasonScopeCreated                    = "scope_created"
 	reasonWorkspaceCreated                = "workspace_created"
@@ -51,7 +50,6 @@ const (
 	reasonTeamGrantRevoked                = "team_grant_revoked"
 )
 
-// Actor is the concrete authenticated identity considered by policy.
 type Actor struct {
 	Type branchroom_model.ActorType
 	ID   int64
@@ -74,7 +72,6 @@ type RepositoryCeiling struct {
 	CodeWrite bool
 }
 
-// NewRepositoryCeiling derives the code-access ceiling from Gitea's calculated permission.
 func NewRepositoryCeiling(permission access_model.Permission) RepositoryCeiling {
 	return RepositoryCeiling{
 		CodeRead:  permission.CanRead(unit.TypeCode),
@@ -119,7 +116,6 @@ func resolveDirectUserRepositoryCeiling(ctx context.Context, repoID int64, actor
 	return NewRepositoryCeiling(permission), true, nil
 }
 
-// Request contains all facts used to evaluate one protected operation.
 type Request struct {
 	ScopeID           int64
 	RepoID            int64
@@ -138,7 +134,6 @@ type Request struct {
 	review            reviewAuditTarget
 }
 
-// Decision is the server-internal result of an evaluation.
 type Decision struct {
 	ID          int64
 	Key         string
@@ -149,7 +144,6 @@ type Decision struct {
 	Scope       *branchroom_model.Scope
 }
 
-// Evaluator is the one policy interface that protected Branchroom operations use.
 type Evaluator interface {
 	Evaluate(context.Context, Request) (Decision, error)
 }
@@ -159,7 +153,6 @@ type DBEvaluator struct {
 	Now func() timeutil.TimeStamp
 }
 
-// NewDBEvaluator returns the production evaluator with the system clock.
 func NewDBEvaluator() *DBEvaluator {
 	return &DBEvaluator{Now: timeutil.TimeStampNow}
 }

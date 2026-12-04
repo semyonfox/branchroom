@@ -21,7 +21,6 @@ const (
 	maxBranchroomNameBytes  = 255
 )
 
-// ReceiveRefUpdate is one strictly parsed pre-receive record.
 type ReceiveRefUpdate struct {
 	OldOID string
 	NewOID string
@@ -33,8 +32,7 @@ var (
 	ErrInvalidReceiveUpdates = errors.New("invalid pre-receive update stream")
 	// ErrReceiveUpdatesTooLarge reports a stream or record over the size bounds.
 	ErrReceiveUpdatesTooLarge = errors.New("pre-receive update stream exceeds size limits")
-	// ErrTooManyReceiveUpdates reports more records than the bounded parser accepts.
-	ErrTooManyReceiveUpdates = errors.New("too many pre-receive updates")
+	ErrTooManyReceiveUpdates  = errors.New("too many pre-receive updates")
 	// ErrRefDeletionDenied denies every delete attempt.
 	ErrRefDeletionDenied = errors.New("Branchroom receive policy denies reference deletion")
 	// ErrRefOutsideNamespace rejects references outside refs/heads/branchroom/.

@@ -19,7 +19,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// IntegrityReport lists what CheckIntegrity found, phrased for an operator.
 type IntegrityReport struct {
 	Scopes   int
 	Problems []string

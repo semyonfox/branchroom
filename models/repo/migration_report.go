@@ -24,7 +24,6 @@ func init() {
 	db.RegisterModel(new(RepoMigrationReport))
 }
 
-// SaveMigrationReport stores the report of a repository's migration
 func SaveMigrationReport(ctx context.Context, repoID int64, report *migration.SettingsReport) error {
 	return db.Insert(ctx, &RepoMigrationReport{RepoID: repoID, Report: report})
 }
@@ -38,7 +37,6 @@ func GetMigrationReport(ctx context.Context, repoID int64) (*RepoMigrationReport
 	return report, nil
 }
 
-// DeleteMigrationReport removes the report of a repository's migration
 func DeleteMigrationReport(ctx context.Context, repoID int64) error {
 	_, err := db.DeleteByID[RepoMigrationReport](ctx, repoID)
 	return err

@@ -112,7 +112,7 @@ func prepareSuggestion(ctx context.Context, comment *issues_model.Comment, doer 
 			return nil, ErrSuggestionUnavailable
 		}
 	}
-	start := comment.Line - count // index of the first replaced line
+	start := comment.Line - count
 	target := lines[comment.Line-1]
 	ending := target[len(strings.TrimRight(target, "\r\n")):]
 	replacement := suggestions[0]

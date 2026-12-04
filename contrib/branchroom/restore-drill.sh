@@ -15,7 +15,7 @@ USER_NAME=drill
 PASS='Dr1ll-pass-12345'
 step() { echo "== $*"; }
 
-write_ini() { # dir port
+write_ini() {
   mkdir -p "$1/custom/conf" "$1/log"
   [ -d "$1/restricted" ] || mkdir -m 0700 "$1/restricted"
   cat > "$1/custom/conf/app.ini" <<EOF
@@ -42,7 +42,7 @@ RESTRICTED_ROOT = $1/restricted
 EOF
 }
 
-start() { # dir port
+start() {
   GITEA_WORK_DIR=$1 "$GITEA" web --config "$1/custom/conf/app.ini" > "$1/log/stdout.log" 2>&1 &
   echo $! > "$1/pid"
   for _ in $(seq 60); do curl -fsS "http://localhost:$2/api/healthz" >/dev/null 2>&1 && return 0; sleep 1; done
@@ -51,14 +51,14 @@ start() { # dir port
 
 stop() { kill "$(cat "$1/pid")"; wait "$(cat "$1/pid")" 2>/dev/null || true; }
 
-form() { # port path data... -> http status
+form() {
   local port=$1 path=$2; shift 2
   curl -s -o /dev/null -w '%{http_code}' -b "$D/jar" -c "$D/jar" -X POST "http://localhost:$port$path" "$@"
 }
 
 login() { rm -f "$D/jar"; form "$1" /user/login -d user_name=$USER_NAME -d "password=$PASS" >/dev/null; }
 
-clone_url() { # port
+clone_url() {
   curl -s -b "$D/jar" "http://localhost:$1/$USER_NAME/secret/-/branchroom" | grep -o 'id="branchroom-source-clone-0" value="[^"]*"' | sed 's/.*value="//;s/"$//;s/&amp;/\&/g'
 }
 

@@ -16,7 +16,7 @@ const tplMigrationReport templates.TplName = "repo/settings/migration_report"
 
 type migrationReportSection struct {
 	Kind  migration.SettingsNoteKind
-	Link  string // where in the settings the notes get resolved
+	Link  string
 	Notes []migration.SettingsNote
 }
 
@@ -37,7 +37,6 @@ var migrationReportLinks = map[migration.SettingsNoteKind]string{
 	migration.SettingsNoteRuleset:          "/settings/branches",
 }
 
-// MigrationReport shows what a migration copied and what it left for a person
 func MigrationReport(ctx *context.Context) {
 	ctx.Data["Title"] = ctx.Tr("repo.migrate.report.title")
 	ctx.Data["PageIsSettingsMigrationReport"] = true
@@ -67,7 +66,6 @@ func MigrationReport(ctx *context.Context) {
 	ctx.HTML(http.StatusOK, tplMigrationReport)
 }
 
-// MigrationReportDismiss removes the report once its owner is done with it
 func MigrationReportDismiss(ctx *context.Context) {
 	if err := repo_model.DeleteMigrationReport(ctx, ctx.Repo.Repository.ID); err != nil {
 		ctx.ServerErrorAuto(err)

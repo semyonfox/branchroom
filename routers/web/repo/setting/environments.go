@@ -26,7 +26,6 @@ func environmentsLink(ctx *context.Context) string {
 	return ctx.Repo.RepoLink + "/settings/actions/environments"
 }
 
-// Environments lists the repository's environments
 func Environments(ctx *context.Context) {
 	ctx.Data["Title"] = ctx.Tr("environments.title")
 	ctx.Data["PageType"] = "environments"
@@ -95,7 +94,6 @@ type environmentAccessRow struct {
 	Doer *user_model.User
 }
 
-// Environment shows one environment's rules, values, history, tokens and reads
 func Environment(ctx *context.Context) {
 	env := environmentFromPath(ctx)
 	if ctx.Written() {
@@ -178,7 +176,6 @@ func redirectToEnvironment(ctx *context.Context, env *actions_model.ActionEnviro
 	ctx.Redirect(environmentsLink(ctx) + "/" + env.Name)
 }
 
-// EnvironmentRulesPost saves who may deploy and who may read values
 func EnvironmentRulesPost(ctx *context.Context) {
 	env := environmentFromPath(ctx)
 	if ctx.Written() {
@@ -198,7 +195,6 @@ func EnvironmentRulesPost(ctx *context.Context) {
 	redirectToEnvironment(ctx, env, err, ctx.Locale.TrString("environments.rules.saved"))
 }
 
-// EnvironmentValuePost sets one value as a new revision
 func EnvironmentValuePost(ctx *context.Context) {
 	env := environmentFromPath(ctx)
 	if ctx.Written() {

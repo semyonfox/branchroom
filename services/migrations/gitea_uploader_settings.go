@@ -32,7 +32,6 @@ import (
 	secret_service "gitea.dev/services/secrets"
 )
 
-// CreateSettings applies the settings and saves a report of what a person still has to do
 func (g *GiteaLocalUploader) CreateSettings(ctx context.Context, settings *base.RepoSettings) error {
 	report := &base.SettingsReport{Notes: settings.Notes}
 	// one transaction, so a retried migration never meets half-applied settings

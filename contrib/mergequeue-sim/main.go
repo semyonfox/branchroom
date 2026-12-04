@@ -42,7 +42,7 @@ type pr struct {
 	arrived  float64 // minutes since the first PR
 	month    string
 	agent    bool
-	duration float64 // this PR's own CI time, so path filters and CI changes replay as they happened
+	duration float64 // ADR-0002
 }
 
 type history struct {
@@ -117,9 +117,9 @@ func load(path string) (string, history, error) {
 
 type policy struct {
 	name   string
-	depth  string // serial, fixed or formula
+	depth  string
 	fixed  int
-	retry  string // never, always, or auto from the learnt flake rate
+	retry  string
 	hedge  bool
 	payoff float64
 }
@@ -151,7 +151,6 @@ type candidate struct {
 	flaked        bool
 }
 
-// outcome is one entry's fate, kept so results can be split by month
 type outcome struct {
 	month   string
 	wait    float64
@@ -327,7 +326,7 @@ func simulate(h history, p policy, s scenario, rng *rand.Rand) result {
 			})
 			next++
 		default:
-			return res // nothing running and nothing arriving, so the queue is stuck
+			return res
 		}
 		res.maxBacklog = max(res.maxBacklog, len(queue))
 		schedule()

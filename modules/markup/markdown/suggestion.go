@@ -95,7 +95,6 @@ func SuggestionOriginal(patch string, startLine, line int64) ([]string, bool) {
 	return lines[len(lines)-int(count):], true
 }
 
-// SuggestionLineCount returns how many lines a comment covers, or 0 for an invalid range
 func SuggestionLineCount(startLine, line int64) int64 {
 	if startLine == 0 {
 		return 1

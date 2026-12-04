@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# fetches a GitHub repository's pull request CI runs and merged PRs for the simulator
 # usage: fetch.sh owner/repo [days, default all time] > repo.json
 set -euo pipefail
 repo=$1

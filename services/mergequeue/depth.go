@@ -11,7 +11,6 @@ const (
 	retryAbove = 0.01 // below this flake rate a retry only delays telling the author
 )
 
-// Estimate is a target branch's recent CI and queue history as moving averages
 type Estimate struct {
 	Failure float64 // share of queue entries removed for a real failure
 	Flake   float64 // share of CI runs that failed and then passed on a rerun
@@ -35,13 +34,11 @@ func (e *Estimate) ObserveEntry(removed bool) {
 	e.Failure += weight(e.entries) * (boolToFloat(removed) - e.Failure)
 }
 
-// Retry reports whether a failed candidate should run once more before its entry is removed
 func (e *Estimate) Retry() bool {
 	return e.Flake > retryAbove
 }
 
-// Depth is how many prefixes to test at once. Prefix k only lands if all k entries in it pass,
-// so keep adding prefixes while that chance is at least minPayoff
+// ADR-0002
 func (e *Estimate) Depth(minPayoff float64, limit int) int {
 	if e.entries < minHistory {
 		return 1

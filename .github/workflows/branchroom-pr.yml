@@ -38,6 +38,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - run: python3 tools/lint-comments.py
       - run: tools/lint-pr.sh "origin/$BASE_REF"
         env:
           BASE_REF: ${{ github.base_ref }}

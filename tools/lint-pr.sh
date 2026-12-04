@@ -1,5 +1,4 @@
 #!/bin/bash
-# checks the AGENTS.md rules a pull request's own commits can break: tools/lint-pr.sh <base-ref>
 # set PR_TITLE and PR_BODY to check the pull request too
 # commits that GitHub or the Gitea bot committed come from upstream syncs and are skipped
 set -euo pipefail

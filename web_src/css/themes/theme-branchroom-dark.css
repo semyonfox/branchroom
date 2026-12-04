@@ -62,14 +62,12 @@ gitea-theme-meta-info {
   --color-secondary-button: var(--color-secondary-dark-4);
   --color-secondary-hover: var(--color-secondary-dark-3);
   --color-secondary-active: var(--color-secondary-dark-2);
-  /* console colors - used for actions console and console files */
   --color-console-fg: #e6e7ea;
   --color-console-fg-subtle: color-mix(in srgb, var(--color-console-fg) 76%, var(--color-console-bg));
   --color-console-bg: #0f0f11;
   --color-console-hover-bg: color-mix(in srgb, var(--color-console-fg) 8%, var(--color-console-bg));
   --color-console-active-bg: color-mix(in srgb, var(--color-console-fg) 11%, var(--color-console-bg));
   --color-console-link: color-mix(in srgb, var(--color-console-fg) 58%, var(--color-console-bg));
-  /* named colors */
   --color-red: #f19b93;
   --color-orange: #e8b778;
   --color-yellow: #e8c77a;
@@ -121,7 +119,6 @@ gitea-theme-meta-info {
   --color-pink-dark-2: color-mix(in srgb, var(--color-pink) 80%, black);
   --color-brown-dark-2: color-mix(in srgb, var(--color-brown) 80%, black);
   --color-black-dark-2: color-mix(in srgb, var(--color-black) 40%, black);
-  /* ansi colors used for actions console and console files */
   --color-ansi-black: #202225;
   --color-ansi-red: #cc4848;
   --color-ansi-green: #87ab63;
@@ -138,7 +135,6 @@ gitea-theme-meta-info {
   --color-ansi-bright-magenta: color-mix(in srgb, var(--color-ansi-magenta) 90%, white);
   --color-ansi-bright-cyan: #00b6ad;
   --color-ansi-bright-white: var(--color-console-fg);
-  /* 16-color series */
   --color-series-16-0: #7db233;
   --color-series-16-1: #499a37;
   --color-series-16-2: #ce4751;
@@ -155,7 +151,6 @@ gitea-theme-meta-info {
   --color-series-16-13: #439d73;
   --color-series-16-14: #103aad;
   --color-series-16-15: #982e85;
-  /* other colors */
   --color-grey: color-mix(in srgb, var(--color-secondary) 95%, black);
   --color-grey-light: color-mix(in srgb, var(--color-secondary) 59%, var(--color-text-dark));
   --color-gold: #e8c77a;
@@ -204,7 +199,6 @@ gitea-theme-meta-info {
   --color-orange-badge-hover-bg: color-mix(in srgb, var(--color-orange-badge) 30%, transparent);
   --color-git: #f05133;
   --color-logo: #609926;
-  /* target-based colors */
   --color-body: #09090b;
   --color-box-header: #141417;
   --color-box-body: #0f0f11;
@@ -240,7 +234,7 @@ gitea-theme-meta-info {
   --color-editor-line-highlight: var(--color-secondary-alpha-40);
   --color-editor-selection: var(--color-primary-alpha-50);
   --color-project-column-bg: var(--color-secondary-light-2);
-  --color-caret: var(--color-text); /* should ideally be --color-text-dark, see #15651 */
+  --color-caret: var(--color-text);
   --color-reaction-bg: #f3f3f412;
   --color-reaction-hover-bg: var(--color-primary-light-4);
   --color-reaction-active-bg: var(--color-primary-light-5);

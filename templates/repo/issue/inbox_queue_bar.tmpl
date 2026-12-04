@@ -69,7 +69,6 @@
 	{{else if eq $fix.Kind "link"}}
 		<a class="ui primary button forge-queue-merge" href="{{$fix.URL}}" data-queue-key="m">{{svg "octicon-arrow-right"}} <span>{{$fix.Label}}</span> <kbd>m</kbd></a>
 	{{else if ne $fix.Kind "off"}}
-		{{/* one click fixes: each posts to the pull request's own endpoint and hands back to the queue */}}
 		<form class="forge-queue-form forge-queue-fix" action="{{$fix.URL}}" method="post" data-did="{{Iif (eq $fix.Kind "update") "updated" (Iif (eq $fix.Kind "ask") "asked" (Iif (eq $fix.Kind "rerequest") "rerequested" "ready"))}}" {{if ne $fix.Kind "update"}}data-expect="ok"{{end}}>
 			{{range $name, $value := $fix.Data}}<input type="hidden" name="{{$name}}" value="{{$value}}">{{end}}
 			<button type="submit" class="ui primary button forge-queue-merge" data-queue-key="m" data-busy="{{ctx.Locale.Tr "inbox.queue_sending"}}">{{svg "octicon-zap"}} <span>{{$fix.Label}}</span> <kbd>m</kbd></button>

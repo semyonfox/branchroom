@@ -16,13 +16,11 @@ import (
 	"gitea.dev/services/gitdiff"
 )
 
-// PullFacts is what a pull request row shows at a glance
 type PullFacts struct {
 	Size  string
 	Trust string
 }
 
-// ListPullFacts returns size and author trust for the open pull requests in a list, keyed by issue ID
 func ListPullFacts(ctx context.Context, issues issues_model.IssueList) (map[int64]PullFacts, error) {
 	facts := map[int64]PullFacts{}
 	trust := map[string]string{}

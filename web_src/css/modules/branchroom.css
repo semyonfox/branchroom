@@ -48,8 +48,6 @@ relative-time,
   font-feature-settings: "tnum";
 }
 
-/* type scale */
-
 h1, .ui.header h1 { font-size: 24px; }
 h2, .ui.header h2 { font-size: 20px; }
 h3, .ui.header h3 { font-size: 16px; }
@@ -89,7 +87,6 @@ h1, h2, h3, h4, h5, h6, .ui.header {
   border-radius: 0 0 8px 8px;
 }
 
-/* a search result is one card: its fragments are divided, not boxed */
 .repo-search-result .ui.attached.segment:not(:last-child) {
   border-radius: 0;
 }
@@ -110,12 +107,10 @@ h1, h2, h3, h4, h5, h6, .ui.header {
   font-weight: var(--font-weight-medium);
 }
 
-/* controls: 32px default, 28px compact */
-
 .ui.button {
   min-height: 32px !important; /* size rules repeat .ui four times */
   padding: 5px 12px;
-  font-size: 13px !important; /* keep the theme scale across button sizes */
+  font-size: 13px !important;
   font-weight: var(--font-weight-medium);
   box-shadow: none;
   border-color: var(--color-input-border);
@@ -164,8 +159,6 @@ h1, h2, h3, h4, h5, h6, .ui.header {
   color: var(--color-text-light-1);
 }
 
-/* labels and state pills */
-
 .ui.label, .ui.labels .label {
   border-radius: 4px;
   font-weight: var(--font-weight-medium);
@@ -198,8 +191,6 @@ h1, h2, h3, h4, h5, h6, .ui.header {
   border-radius: 4px;
 }
 
-/* tables and lists */
-
 .ui.table th, .ui.form .field > label {
   font-weight: var(--font-weight-medium);
 }
@@ -219,8 +210,6 @@ table.ui.table > tbody > tr > td { /* diff and code tables sit inside a div.ui.t
   min-height: 40px;
   border-color: var(--branchroom-row-border);
 }
-
-/* header: the site bar and the repo bar read as one calm block */
 
 #navbar {
   min-height: 52px;
@@ -278,8 +267,6 @@ table.ui.table > tbody > tr > td { /* diff and code tables sit inside a div.ui.t
   font-weight: var(--font-weight-semibold);
 }
 
-/* repo home */
-
 .repository .repository-summary .segment.sub-menu {
   background: transparent;
   gap: 20px;
@@ -320,8 +307,6 @@ table.ui.table > tbody > tr > td { /* diff and code tables sit inside a div.ui.t
   }
 }
 
-/* issue and pull request pages */
-
 .issue-content-right > .divider:first-of-type,
 .issue-content-right > .divider + .divider,
 .issue-content-right > .divider:last-child {
@@ -331,8 +316,6 @@ table.ui.table > tbody > tr > td { /* diff and code tables sit inside a div.ui.t
 .repository.view.issue .issue-title-buttons > .ui.button {
   height: 32px;
 }
-
-/* restricted work: ochre surface with a striped top edge, in both themes */
 
 .branchroom-restricted,
 .ui.message.branchroom-restricted,

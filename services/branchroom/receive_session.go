@@ -12,7 +12,6 @@ import (
 	"gitea.dev/modules/util"
 )
 
-// ReconcileStaleReceiveSessions marks interrupted receive sessions as failed.
 func ReconcileStaleReceiveSessions(ctx context.Context, staleAfter time.Duration) (int64, error) {
 	return reconcileStaleReceiveSessions(ctx, timeutil.TimeStampNow(), staleAfter)
 }

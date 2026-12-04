@@ -12,7 +12,6 @@ import (
 	"gitea.dev/modules/util"
 )
 
-// Scope names a protected repository-level area and its audit-chain head.
 type Scope struct {
 	ID            int64              `xorm:"pk autoincr"`
 	Kind          ScopeKind          `xorm:"VARCHAR(32) NOT NULL"`
@@ -29,10 +28,8 @@ type Scope struct {
 	UpdatedUnix   timeutil.TimeStamp `xorm:"updated NOT NULL"`
 }
 
-// TableName returns the stable Branchroom scope table name.
 func (Scope) TableName() string { return "branchroom_scope" }
 
-// NormalizeName applies the persisted scope-name canonicalization.
 func (scope *Scope) NormalizeName() {
 	scope.Name = strings.TrimSpace(scope.Name)
 	scope.LowerName = strings.ToLower(scope.Name)
@@ -68,7 +65,6 @@ func InsertScope(ctx context.Context, scope *Scope) error {
 	return db.Insert(ctx, scope)
 }
 
-// GetScopeByID returns the scope with id.
 func GetScopeByID(ctx context.Context, id int64) (*Scope, error) {
 	return getScopeByID(ctx, id, false)
 }
@@ -97,7 +93,6 @@ func getScopeByID(ctx context.Context, id int64, forUpdate bool) (*Scope, error)
 	return scope, nil
 }
 
-// GetScopeByRepoIDAndLowerName returns a scope by its repository-local canonical name.
 func GetScopeByRepoIDAndLowerName(ctx context.Context, repoID int64, lowerName string) (*Scope, error) {
 	return getScopeByRepoIDAndLowerName(ctx, repoID, lowerName, false)
 }
@@ -126,7 +121,6 @@ func getScopeByRepoIDAndLowerName(ctx context.Context, repoID int64, lowerName s
 	return scope, nil
 }
 
-// FindScopesByRepoID returns scopes in deterministic name order.
 func FindScopesByRepoID(ctx context.Context, repoID int64) ([]*Scope, error) {
 	return findScopesByRepoID(ctx, repoID, false)
 }

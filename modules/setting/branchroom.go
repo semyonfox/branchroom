@@ -13,7 +13,6 @@ import (
 	"time"
 )
 
-// BranchroomConfig contains the static configuration for Branchroom foundations.
 type BranchroomConfig struct {
 	DefaultGrantDuration   time.Duration
 	MaxGrantDuration       time.Duration
@@ -57,7 +56,6 @@ func (c BranchroomConfig) GrantDuration() time.Duration {
 	return duration
 }
 
-// Branchroom stores the static Branchroom configuration.
 var Branchroom BranchroomConfig
 
 func loadBranchroomFrom(rootCfg ConfigProvider) error {
@@ -152,7 +150,6 @@ func loadBranchroomFrom(rootCfg ConfigProvider) error {
 	return nil
 }
 
-// ValidateBranchroomRestrictedRoot checks the filesystem contract shared by startup and receive.
 func ValidateBranchroomRestrictedRoot(root string) error {
 	info, err := os.Stat(root)
 	if err != nil {

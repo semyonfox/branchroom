@@ -4,7 +4,6 @@
 package branchroom
 
 const (
-	// MaxReceiveUpdatesBytes bounds the total pre-receive update stream size.
 	MaxReceiveUpdatesBytes = 256 << 10
 	// MaxReceiveBearerSecretBytes bounds the bearer secret length accepted from clients.
 	MaxReceiveBearerSecretBytes = 128

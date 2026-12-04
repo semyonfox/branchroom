@@ -18,7 +18,6 @@ import (
 
 const tplSettingsSavedReplies templates.TplName = "user/settings/saved_replies"
 
-// SavedReplies lists the user's saved replies, with the one in ?edit= loaded into the form
 func SavedReplies(ctx *context.Context) {
 	ctx.Data["Title"] = ctx.Tr("settings.saved_replies")
 	ctx.Data["PageIsSettingsSavedReplies"] = true
@@ -40,7 +39,6 @@ func SavedReplies(ctx *context.Context) {
 	ctx.HTML(http.StatusOK, tplSettingsSavedReplies)
 }
 
-// SavedRepliesPost creates a saved reply, or updates the one named by id
 func SavedRepliesPost(ctx *context.Context) {
 	reply := &user_model.SavedReply{
 		ID:      ctx.FormInt64("id"),
@@ -68,7 +66,6 @@ func SavedRepliesPost(ctx *context.Context) {
 	ctx.Redirect(link)
 }
 
-// SavedRepliesDelete deletes one of the user's saved replies
 func SavedRepliesDelete(ctx *context.Context) {
 	if err := user_model.DeleteSavedReply(ctx, ctx.Doer.ID, ctx.FormInt64("id")); err != nil {
 		ctx.ServerErrorAuto(err)
@@ -83,7 +80,6 @@ type savedReplyItem struct {
 	Content string `json:"content"`
 }
 
-// SavedRepliesList feeds the comment editor's saved replies menu
 func SavedRepliesList(ctx *context.Context) {
 	replies, err := user_model.GetSavedReplies(ctx, ctx.Doer.ID)
 	if err != nil {

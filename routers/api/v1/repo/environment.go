@@ -67,7 +67,6 @@ func toAPIEnvironment(ctx *context.APIContext, env *actions_model.ActionEnvironm
 	}
 }
 
-// environmentFromPath loads the environment named in the path, writing a 404 when there is none
 func environmentFromPath(ctx *context.APIContext) *actions_model.ActionEnvironment {
 	env, err := actions_model.GetEnvironment(ctx, ctx.Repo.Repository.ID, ctx.PathParam("environment"))
 	if err != nil {
@@ -77,7 +76,6 @@ func environmentFromPath(ctx *context.APIContext) *actions_model.ActionEnvironme
 	return env
 }
 
-// ListEnvironments lists a repository's environments
 func ListEnvironments(ctx *context.APIContext) {
 	// swagger:operation GET /repos/{owner}/{repo}/environments repository repoListEnvironments
 	// ---
@@ -116,7 +114,6 @@ func ListEnvironments(ctx *context.APIContext) {
 	ctx.JSON(http.StatusOK, result)
 }
 
-// GetEnvironment returns one environment and the names of its values
 func GetEnvironment(ctx *context.APIContext) {
 	// swagger:operation GET /repos/{owner}/{repo}/environments/{environment} repository repoGetEnvironment
 	// ---
@@ -155,7 +152,6 @@ func GetEnvironment(ctx *context.APIContext) {
 	ctx.JSON(http.StatusOK, apiEnv)
 }
 
-// CreateOrUpdateEnvironment creates an environment or changes its rules
 func CreateOrUpdateEnvironment(ctx *context.APIContext) {
 	// swagger:operation PUT /repos/{owner}/{repo}/environments/{environment} repository repoCreateOrUpdateEnvironment
 	// ---
@@ -243,7 +239,6 @@ func CreateOrUpdateEnvironment(ctx *context.APIContext) {
 	ctx.JSON(util.Iif(created, http.StatusCreated, http.StatusOK), apiEnv)
 }
 
-// DeleteEnvironment deletes an environment with its values and history
 func DeleteEnvironment(ctx *context.APIContext) {
 	// swagger:operation DELETE /repos/{owner}/{repo}/environments/{environment} repository repoDeleteEnvironment
 	// ---
@@ -280,7 +275,6 @@ func DeleteEnvironment(ctx *context.APIContext) {
 	ctx.Status(http.StatusNoContent)
 }
 
-// PullEnvironmentValues returns the decrypted values
 func PullEnvironmentValues(ctx *context.APIContext) {
 	// swagger:operation GET /repos/{owner}/{repo}/environments/{environment}/values repository repoPullEnvironmentValues
 	// ---
@@ -352,7 +346,6 @@ func WriteEnvironmentValues(ctx *context.Base, format, envName string, revision 
 	}
 }
 
-// ChangeEnvironmentValues sets and removes values as one new revision
 func ChangeEnvironmentValues(ctx *context.APIContext) {
 	// swagger:operation PATCH /repos/{owner}/{repo}/environments/{environment}/values repository repoChangeEnvironmentValues
 	// ---
@@ -536,7 +529,6 @@ func RollbackEnvironment(ctx *context.APIContext) {
 	ctx.JSON(http.StatusOK, apiEnv)
 }
 
-// ListEnvironmentAccess lists the latest times values left the server
 func ListEnvironmentAccess(ctx *context.APIContext) {
 	// swagger:operation GET /repos/{owner}/{repo}/environments/{environment}/access repository repoListEnvironmentAccess
 	// ---
@@ -755,7 +747,6 @@ func runFromPath(ctx *context.APIContext) *actions_model.ActionRun {
 	return run
 }
 
-// ListPendingDeployments lists the environments a run waits on for approval
 func ListPendingDeployments(ctx *context.APIContext) {
 	// swagger:operation GET /repos/{owner}/{repo}/actions/runs/{run}/pending_deployments repository repoListPendingDeployments
 	// ---
@@ -809,7 +800,6 @@ func ListPendingDeployments(ctx *context.APIContext) {
 	ctx.JSON(http.StatusOK, result)
 }
 
-// ReviewPendingDeployments approves or rejects the deployments a run waits on
 func ReviewPendingDeployments(ctx *context.APIContext) {
 	// swagger:operation POST /repos/{owner}/{repo}/actions/runs/{run}/pending_deployments repository repoReviewPendingDeployments
 	// ---

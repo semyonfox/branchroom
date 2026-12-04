@@ -52,7 +52,6 @@ type Scanner struct {
 	custom []pattern
 }
 
-// NewScanner compiles all patterns before returning a scanner.
 func NewScanner(custom map[string]string) (*Scanner, error) {
 	names := make([]string, 0, len(custom))
 	for name := range custom {
@@ -80,7 +79,6 @@ func NewScanner(custom map[string]string) (*Scanner, error) {
 // documentation examples, such as AWS's AKIAIOSFODNN7EXAMPLE, are not secrets
 var placeholder = regexp.MustCompile(`(?i)example|x{8,}|0{16,}`)
 
-// Finding is one credential added by a commit
 type Finding struct {
 	Commit string
 	Path   string
@@ -89,12 +87,10 @@ type Finding struct {
 	Redacted string
 }
 
-// Line returns what the line looks like it holds, or "" when nothing
 func Line(line string) (kind, match string) {
 	return new(Scanner).Line(line)
 }
 
-// Line checks built-in and site-defined patterns using the same exclusions.
 func (s *Scanner) Line(line string) (kind, match string) {
 	for _, group := range [][]pattern{patterns, s.custom} {
 		for _, p := range group {

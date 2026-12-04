@@ -25,7 +25,6 @@ type AuditChainError struct {
 
 func (err *AuditChainError) Error() string { return err.Problem }
 
-// VerifyAuditEvents checks an ordered snapshot against its scope head.
 func VerifyAuditEvents(scope *Scope, events []*AuditEvent) error {
 	previous := ""
 	for i, event := range events {

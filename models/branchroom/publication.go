@@ -40,7 +40,6 @@ const (
 	PublicationPhaseLandedElsewhere PublicationPhase = "landed_elsewhere"
 )
 
-// Phase reports the lifecycle stored on this row.
 func (publication *Publication) Phase() PublicationPhase {
 	if publication == nil {
 		return ""

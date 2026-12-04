@@ -12,7 +12,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// RestrictedRepository returns the future physical repository for one restricted store.
 func RestrictedRepository(storeID string) (gitrepo.RepositoryFacade, error) {
 	if !setting.Branchroom.Enabled {
 		return nil, errors.New("branchroom is disabled")

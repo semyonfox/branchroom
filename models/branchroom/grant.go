@@ -32,7 +32,6 @@ type Grant struct {
 	UpdatedUnix       timeutil.TimeStamp `xorm:"updated NOT NULL"`
 }
 
-// TableName returns the stable Branchroom grant table name.
 func (Grant) TableName() string { return "branchroom_grant" }
 
 // Validate checks structural invariants without deciding whether the grant applies.
@@ -65,7 +64,6 @@ func (grant *Grant) Validate() error {
 	return nil
 }
 
-// IsActiveAt reports whether a grant is within its validity window.
 func (grant *Grant) IsActiveAt(now timeutil.TimeStamp) bool {
 	return grant.RevokedUnix == 0 && (grant.NotBeforeUnix == 0 || now >= grant.NotBeforeUnix) && (grant.ExpiresUnix == 0 || now < grant.ExpiresUnix)
 }
@@ -81,7 +79,6 @@ func InsertGrant(ctx context.Context, grant *Grant) error {
 	return db.Insert(ctx, grant)
 }
 
-// GetGrantByID returns a grant by its database ID.
 func GetGrantByID(ctx context.Context, id int64) (*Grant, error) {
 	return getGrantByID(ctx, id, false)
 }

@@ -34,7 +34,6 @@ func NewRateLimiter(limit int, period time.Duration) *RateLimiter {
 	return &RateLimiter{limit: limit, period: period, now: time.Now, windows: map[string]*rateLimitWindow{}}
 }
 
-// take counts one request for key and reports whether it is within the budget
 func (l *RateLimiter) take(key string) (allowed bool, remaining int, reset time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

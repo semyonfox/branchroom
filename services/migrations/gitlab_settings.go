@@ -17,7 +17,6 @@ import (
 	gitlab "gitlab.com/gitlab-org/api/client-go/v3"
 )
 
-// GetSettings reads the settings the token may see and notes the rest
 func (g *GitlabDownloader) GetSettings(ctx context.Context) (*base.RepoSettings, error) {
 	project, _, err := g.client.Projects.GetProject(g.repoID, nil, nil, gitlab.WithContext(ctx))
 	if err != nil {
@@ -130,7 +129,6 @@ func convertGitlabAccessLevel(level int64) string {
 	return "none"
 }
 
-// gitlabDevelopersAllowed reports whether a plain role level lets Developers in, the alternative being Maintainers, named people or no one
 func gitlabDevelopersAllowed(levels []*gitlab.BranchAccessDescription) bool {
 	return slices.ContainsFunc(levels, func(level *gitlab.BranchAccessDescription) bool {
 		return level.UserID == 0 && level.GroupID == 0 && level.DeployKeyID == 0 && level.AccessLevel == gitlab.DeveloperPermissions

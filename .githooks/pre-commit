@@ -1,5 +1,4 @@
 #!/bin/bash
-# blocks staged Branchroom files over 5000 tokens, counted as bytes / 4
 # files that exist in upstream Gitea are skipped so upstream syncs never get blocked
 set -euo pipefail
 
@@ -16,7 +15,6 @@ merge_head=$(git rev-parse -q --verify MERGE_HEAD || true)
 
 fail=0
 
-# the allowlist may only shrink
 if git diff --cached --quiet -- "$allowlist"; then :; else
   added=$(git diff --cached -U0 -- "$allowlist" | grep -E '^\+[^+#]' | cut -c2- || true)
   if [[ -n "$added" ]]; then
@@ -61,7 +59,7 @@ advice() {
 }
 
 while IFS=$'\t' read -r added_lines _ path; do
-  [[ "$added_lines" == - ]] && continue # binary
+  [[ "$added_lines" == - ]] && continue
   skipped "$path" && continue
   bytes=$(git cat-file -s ":$path")
   tokens=$((bytes / 4))

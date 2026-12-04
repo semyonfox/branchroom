@@ -42,7 +42,6 @@ type bitbucketVariable struct {
 	Secured bool   `json:"secured"`
 }
 
-// GetSettings reads the settings the token may see and notes the rest
 func (b *BitbucketDownloader) GetSettings(ctx context.Context) (*base.RepoSettings, error) {
 	settings := &base.RepoSettings{}
 

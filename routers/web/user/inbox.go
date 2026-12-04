@@ -78,8 +78,7 @@ func InboxAction(ctx *context.Context) {
 	Inbox(ctx)
 }
 
-// InboxNext walks a view one item at a time. Acting on an item drops it from the view,
-// so the next item is the first one left. Skipping sends an item to the back
+// ADR-0001
 func InboxNext(ctx *context.Context) {
 	view, skipped := inbox_service.ParseQueueCookie(ctx.GetSiteCookie(inbox_service.QueueCookie))
 	if v := ctx.FormString("view"); v != "" && v != view {
@@ -108,12 +107,12 @@ func InboxNext(ctx *context.Context) {
 		// skipped, or acted on but still waiting (approved, not merged): either way it goes to the back
 		skipped = append(slices.DeleteFunc(skipped, func(id int64) bool { return id == from }), from)
 	}
-	skipped = slices.DeleteFunc(skipped, func(id int64) bool { // keeps the cookie to what is still waiting
+	skipped = slices.DeleteFunc(skipped, func(id int64) bool {
 		return !slices.ContainsFunc(items, func(item api.InboxItem) bool { return item.ID == id })
 	})
 	items = inbox_service.QueueOrder(items, skipped)
 	next := slices.IndexFunc(items, func(item api.InboxItem) bool { return item.ID == to })
-	if next < 0 { // no target, or it has left the view since the list loaded
+	if next < 0 {
 		next = slices.IndexFunc(items, func(item api.InboxItem) bool { return item.ID != from })
 	}
 	if next < 0 {

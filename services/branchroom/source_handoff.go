@@ -16,8 +16,6 @@ import (
 	"gitea.dev/modules/util"
 )
 
-// ListRepositorySourceHandoffsRequest identifies a signed-in direct user asking
-// for the stable web handoff for one ordinary repository.
 type ListRepositorySourceHandoffsRequest struct {
 	RepoID int64
 	UserID int64

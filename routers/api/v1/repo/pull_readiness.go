@@ -15,7 +15,6 @@ import (
 	pull_service "gitea.dev/services/pull"
 )
 
-// GetPullRequestReadiness reports whether a pull request can merge
 func GetPullRequestReadiness(ctx *context.APIContext) {
 	// swagger:operation GET /repos/{owner}/{repo}/pulls/{index}/readiness repository repoGetPullRequestReadiness
 	// ---

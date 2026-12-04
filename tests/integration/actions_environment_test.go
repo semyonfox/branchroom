@@ -118,7 +118,7 @@ jobs:
 		MakeRequest(t, NewRequest(t, "DELETE", environmentURL(apiRepo, "production")).AddTokenAuth(token), http.StatusBadRequest) // the held jobs would lose their gate
 		review(agentToken.Token, "approved", http.StatusForbidden)                                                                // a person stays responsible for every deploy
 		review(token, "approved", http.StatusNoContent)
-		review(token, "rejected", http.StatusNotFound) // nothing waits any more
+		review(token, "rejected", http.StatusNotFound)
 
 		for range 2 {
 			prod := runner.fetchTask(t)
@@ -379,7 +379,7 @@ func TestEnvironmentSettingsPages(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, map[string]string{"DB_URL": "postgres://db"}, values)
 
-	other := loginUser(t, "user4") // not an admin of repo1
+	other := loginUser(t, "user4")
 	other.MakeRequest(t, NewRequest(t, "GET", base+"/staging"), http.StatusNotFound)
 	other.MakeRequest(t, NewRequestWithValues(t, "POST", base+"/staging/values", map[string]string{"name": "A", "value": "x"}), http.StatusNotFound)
 
