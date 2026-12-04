@@ -35,9 +35,9 @@ skipped() {
     vendor/* | */vendor/* | node_modules/* | third_party/* | */third_party/*) return 0 ;;
     *.pb.go | *_gen.go | *.gen.go | *_generated.* | *.generated.* | *.min.js | *.min.css | *.snap) return 0 ;;
   esac
+  git cat-file -e "$upstream:$path" 2>/dev/null && return 0
   [[ "$(git check-attr linguist-generated -- "$path" | cut -d' ' -f3)" =~ ^(set|true)$ ]] && return 0
   [[ "$(git check-attr linguist-vendored -- "$path" | cut -d' ' -f3)" =~ ^(set|true)$ ]] && return 0
-  git cat-file -e "$upstream:$path" 2>/dev/null && return 0
   # merged in unchanged from the other branch, which already passed this check or is upstream
   [[ -n "$merge_head" && "$(git rev-parse -q --verify ":$path")" == "$(git rev-parse -q --verify "$merge_head:$path" || true)" ]] && return 0
   git cat-file blob ":$path" | head -c 4096 | grep -qE 'Code generated .* DO NOT EDIT|@generated|DO NOT EDIT' && return 0
