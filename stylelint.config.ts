@@ -28,7 +28,7 @@ export default {
       customSyntax: 'postcss-html',
     },
     {
-      // docs/branchroom/design-system.md: theme colours and fonts only, links never underline, sentence case
+      // forge stylesheets: theme colours and fonts only, links never underline, sentence case
       files: ['web_src/css/forge/**/*.css'],
       rules: {
         'at-rule-disallowed-list': ['font-face'],
