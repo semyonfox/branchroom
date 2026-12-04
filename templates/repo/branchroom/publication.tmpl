@@ -27,7 +27,7 @@
 			<form action="{{.PublicationURL}}/approve" method="post">
 				<button type="submit" class="ui primary button branchroom-publication-action">{{ctx.Locale.Tr "repo.branchroom.publication_approve"}}</button>
 			</form>
-		{{else if or (eq $view.State "approved") (eq $view.State "record")}}
+		{{else if or (eq $view.State "approved") (or (eq $view.State "record") (eq $view.State "publishing"))}}
 			<form action="{{.PublicationURL}}/publish" method="post">
 				{{if eq $view.State "record"}}
 					<button type="submit" class="ui primary button branchroom-publication-action">{{ctx.Locale.Tr "repo.branchroom.publication_record"}}</button>
