@@ -333,7 +333,7 @@ lint-actions: .venv ## lint action workflow files
 
 .PHONY: lint-shell
 lint-shell: ## lint shell scripts
-	@SHELLCHECK_IMAGE=$(SHELLCHECK_IMAGE) CONTAINER_RUNTIME=$(CONTAINER_RUNTIME) ./tools/lint-shell.sh $$(git ls-files '*.sh')
+	@SHELLCHECK_IMAGE=$(SHELLCHECK_IMAGE) CONTAINER_RUNTIME=$(CONTAINER_RUNTIME) ./tools/lint-shell.sh $$(git ls-files '*.sh' .githooks/pre-commit)
 
 .PHONY: lint-templates
 lint-templates: .venv node_modules ## lint template files
@@ -552,7 +552,11 @@ release-sources: | $(DIST_DIRS)
 	rm -f $(STORED_VERSION_FILE)
 
 .PHONY: deps
-deps: deps-frontend deps-backend deps-tools deps-py ## install dependencies
+deps: deps-frontend deps-backend deps-tools deps-py deps-hooks ## install dependencies
+
+.PHONY: deps-hooks
+deps-hooks: ## install the git hooks from .githooks
+	@if git rev-parse --git-dir >/dev/null 2>&1; then git config core.hooksPath .githooks; fi
 
 .PHONY: deps-py
 deps-py: .venv ## install python dependencies

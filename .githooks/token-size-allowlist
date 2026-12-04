@@ -1,0 +1,13 @@
+# files that were over the limit when the hook was added, remove entries as they are split, never add any
+docs/branchroom/implementation-plan.md
+docs/branchroom/operations.md
+models/actions/environment.go
+routers/api/v1/repo/environment.go
+routers/web/repo/setting/branchroom.go
+services/branchroom/grant_management.go
+services/branchroom/grant_management_test.go
+services/branchroom/workspace_test.go
+tests/integration/actions_environment_test.go
+tests/integration/branchroom_review_test.go
+tests/integration/branchroom_settings_test.go
+tests/integration/branchroom_transport_test.go
