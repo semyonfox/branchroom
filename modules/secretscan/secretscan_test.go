@@ -37,12 +37,15 @@ func TestPatch(t *testing.T) {
 	key := "AKIA" + "Q3EGRKMT2OQ5VY7Z"
 	patch := strings.Join([]string{
 		"commit:aaa",
+		"diff --git a/.env b/.env",
 		"--- a/.env",
 		"+++ b/.env",
 		"@@ -1 +1 @@",
 		"-OLD=" + key, // removing a secret is fine
 		"+NEW=" + strings.Repeat(" ", 1024*1024) + key,
 		"commit:bbb",
+		"diff --git a/README.md b/README.md",
+		"--- a/README.md",
 		"+++ b/README.md",
 		"@@ -0,0 +1 @@",
 		"+nothing here",
@@ -55,8 +58,8 @@ func TestPatch(t *testing.T) {
 	for _, tc := range []struct {
 		name, patch string
 	}{
-		{"HeaderLookalike", "--- a/.env\n+++ b/.env\n@@ -0,0 +1 @@\n+++ " + key + "\n"},
-		{"CombinedMergeResolution", "--- a/.env\n+++ b/.env\n@@@ -1 -1 +1,2 @@@\n- left\n -right\n+ " + inherited + "\n++" + key + "\n"},
+		{"HeaderLookalike", "diff --git a/.env b/.env\n--- a/.env\n+++ b/.env\n@@ -0,0 +1 @@\n+++ " + key + "\n"},
+		{"CombinedMergeResolution", "diff --combined .env\n--- a/.env\n+++ b/.env\n@@@ -1 -1 +1,2 @@@\n- left\n -right\n+ " + inherited + "\n++" + key + "\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			findings, err := Patch(strings.NewReader("commit:aaa\n"+tc.patch), 5)
@@ -70,7 +73,7 @@ func TestCustomPatterns(t *testing.T) {
 	scanner, err := NewScanner(map[string]string{"internal": `company_[A-Za-z0-9]{32}`, "short": `tiny_[0-9]{2}`})
 	require.NoError(t, err)
 	token := "company_" + strings.Repeat("a1B2", 8)
-	findings, err := scanner.Patch(strings.NewReader("commit:aaa\n+++ b/.env\n@@ -0,0 +1,2 @@\n+TOKEN="+token+"\n+tiny_12"), 5)
+	findings, err := scanner.Patch(strings.NewReader("commit:aaa\ndiff --git a/.env b/.env\n--- a/.env\n+++ b/.env\n@@ -0,0 +1,2 @@\n+TOKEN="+token+"\n+tiny_12"), 5)
 	require.NoError(t, err)
 	assert.Equal(t, []Finding{
 		{Commit: "aaa", Path: ".env", Kind: "internal", Redacted: "company_********"},
@@ -112,6 +115,7 @@ index 333..444 100644
 +++ b/text
 @@ -0,0 +1 @@
 +plain content
+commit:bbb
 diff --combined merged.env
 index 111,555..666
 Binary files differ
@@ -128,6 +132,6 @@ Binary files differ
 		{Commit: "aaa", Path: "after\tfile", Kind: "AWS access key", Redacted: "AKIAP7DR********"},
 		{Commit: "aaa", Path: "new\tfile", Kind: "AWS access key", Redacted: "AKIAQ3EG********"},
 		{Commit: "aaa", Path: "new\tfile", Kind: "AWS access key", Redacted: "AKIAP7DR********"},
-		{Commit: "aaa", Path: "merged.env", Kind: "AWS access key", Redacted: "AKIAK7DR********"},
+		{Commit: "bbb", Path: "merged.env", Kind: "AWS access key", Redacted: "AKIAK7DR********"},
 	}, findings)
 }

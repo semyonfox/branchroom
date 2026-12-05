@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/bluekeyes/go-gitdiff/gitdiff"
 	"golang.org/x/text/encoding/unicode"
 )
 
@@ -125,23 +126,75 @@ func (s *Scanner) Patch(r io.Reader, limit int) ([]Finding, error) {
 // On an error it still returns the findings made before it.
 func (s *Scanner) PatchWithBlobs(r io.Reader, limit int, readBlob func(string) ([]byte, error)) ([]Finding, error) {
 	var findings []Finding
-	var commit, path, renameTo, beforeOIDs, afterOID, addedPrefix string
+	var commit string
+	var patch strings.Builder
 	reader := bufio.NewReaderSize(r, 64*1024)
 	for {
 		line, readErr := reader.ReadString('\n')
 		if readErr != nil && readErr != io.EOF {
+			findings, _ = s.scanCommit(findings, commit, patch.String(), limit, readBlob)
 			return findings, readErr
 		}
-		line = strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
+		next, isCommit := strings.CutPrefix(line, "commit:")
+		if isCommit || readErr == io.EOF {
+			if !isCommit {
+				patch.WriteString(line)
+			}
+			var err error
+			findings, err = s.scanCommit(findings, commit, patch.String(), limit, readBlob)
+			if err != nil || len(findings) >= limit || readErr == io.EOF {
+				return findings, err
+			}
+			commit = strings.TrimSpace(next)
+			patch.Reset()
+			continue
+		}
+		patch.WriteString(line)
+	}
+}
+
+// gitdiff parses one patch at a time and silently skips combined diffs, so merges keep their own loop
+func (s *Scanner) scanCommit(findings []Finding, commit, patch string, limit int, readBlob func(string) ([]byte, error)) ([]Finding, error) {
+	if strings.Contains(patch, "\ndiff --combined ") || strings.HasPrefix(patch, "diff --combined ") {
+		return s.scanCombined(findings, commit, patch, limit, readBlob)
+	}
+	files, _, parseErr := gitdiff.Parse(strings.NewReader(patch))
+	if parseErr != nil {
+		parseErr = fmt.Errorf("scanCommit: %w", parseErr)
+	}
+	for _, file := range files {
+		for _, fragment := range file.TextFragments {
+			for _, line := range fragment.Lines {
+				if line.Op != gitdiff.OpAdd {
+					continue
+				}
+				if kind, match := s.Line(strings.TrimSuffix(strings.TrimSuffix(line.Line, "\n"), "\r")); kind != "" {
+					findings = append(findings, Finding{Commit: commit, Path: file.NewName, Kind: kind, Redacted: redact(match)})
+					if len(findings) >= limit {
+						return findings, nil
+					}
+				}
+			}
+		}
+		if readBlob != nil && file.IsBinary && !file.IsDelete && strings.Trim(file.NewOIDPrefix, "0") != "" {
+			added, err := s.scanUTF16Change(file.NewName, commit, file.OldOIDPrefix, file.NewOIDPrefix, limit-len(findings), readBlob)
+			findings = append(findings, added...)
+			if err != nil || len(findings) >= limit {
+				return findings, err
+			}
+		}
+	}
+	return findings, parseErr
+}
+
+func (s *Scanner) scanCombined(findings []Finding, commit, patch string, limit int, readBlob func(string) ([]byte, error)) ([]Finding, error) {
+	var path, beforeOIDs, afterOID, addedPrefix string
+	for line := range strings.SplitSeq(patch, "\n") {
+		line = strings.TrimSuffix(line, "\r")
 		switch {
-		case strings.HasPrefix(line, "commit:"):
-			commit = strings.TrimPrefix(line, "commit:")
-			addedPrefix = ""
-		case strings.HasPrefix(line, "diff --git "):
-			path, renameTo, beforeOIDs, afterOID, addedPrefix = "", "", "", "", ""
 		case strings.HasPrefix(line, "diff --combined "):
 			path = unquotePatchPath(strings.TrimPrefix(line, "diff --combined "))
-			renameTo, beforeOIDs, afterOID, addedPrefix = "", "", "", ""
+			beforeOIDs, afterOID, addedPrefix = "", "", ""
 		case strings.HasPrefix(line, "@@"):
 			columns, _, _ := strings.Cut(line, " ")
 			addedPrefix = strings.Repeat("+", len(columns)-1)
@@ -151,48 +204,21 @@ func (s *Scanner) PatchWithBlobs(r io.Reader, limit int, readBlob func(string) (
 					findings = append(findings, Finding{Commit: commit, Path: path, Kind: kind, Redacted: redact(match)})
 				}
 			}
-		case strings.HasPrefix(line, "rename to "), strings.HasPrefix(line, "copy to "):
-			_, renameTo, _ = strings.Cut(line, " to ")
 		case strings.HasPrefix(line, "index "):
 			oids, _, _ := strings.Cut(strings.TrimPrefix(line, "index "), " ")
 			beforeOIDs, afterOID, _ = strings.Cut(oids, "..")
-		case readBlob != nil && strings.HasPrefix(line, "Binary files") && strings.HasSuffix(line, " differ"):
-			if line != "Binary files differ" {
-				path = binaryPatchPath(line, renameTo)
+		case readBlob != nil && line == "Binary files differ" && strings.Trim(afterOID, "0") != "":
+			added, err := s.scanUTF16Change(path, commit, beforeOIDs, afterOID, limit-len(findings), readBlob)
+			findings = append(findings, added...)
+			if err != nil {
+				return findings, err
 			}
-			if path != "" && afterOID != "" && strings.Trim(afterOID, "0") != "" {
-				added, err := s.scanUTF16Change(path, commit, beforeOIDs, afterOID, limit-len(findings), readBlob)
-				findings = append(findings, added...)
-				if err != nil {
-					return findings, err
-				}
-			}
-		case strings.HasPrefix(line, "+++ "):
-			path = strings.TrimPrefix(unquotePatchPath(strings.TrimPrefix(line, "+++ ")), "b/")
 		}
-		if len(findings) >= limit || readErr == io.EOF {
+		if len(findings) >= limit {
 			return findings, nil
 		}
 	}
-}
-
-func binaryPatchPath(line, renameTo string) string {
-	if renameTo != "" {
-		return unquotePatchPath(renameTo)
-	}
-	paths := strings.TrimSuffix(strings.TrimPrefix(line, "Binary files "), " differ")
-	if path, ok := strings.CutPrefix(paths, "/dev/null and "); ok {
-		return strings.TrimPrefix(unquotePatchPath(path), "b/")
-	}
-	// an in-place change prints the same path twice, even if the name contains " and "
-	separation := (len(paths) - len(" and ")) / 2
-	if separation >= 0 {
-		if path, ok := strings.CutPrefix(paths[separation:], " and "); ok {
-			path, _ = strings.CutPrefix(unquotePatchPath(path), "b/")
-			return path
-		}
-	}
-	return ""
+	return findings, nil
 }
 
 func unquotePatchPath(path string) string {
