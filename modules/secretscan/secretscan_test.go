@@ -64,6 +64,10 @@ func TestPatch(t *testing.T) {
 			assert.Equal(t, []Finding{{Commit: "aaa", Path: ".env", Kind: "AWS access key", Redacted: "AKIAQ3EG********"}}, findings)
 		})
 	}
+
+	findings, err = Patch(strings.NewReader("commit:aaa\n--- /dev/null\n+++ \"b/caf\\303\\251 key.env\"\t\n@@ -0,0 +1 @@\n+"+key+"\n"), 5)
+	require.NoError(t, err)
+	assert.Equal(t, []Finding{{Commit: "aaa", Path: "café key.env", Kind: "AWS access key", Redacted: "AKIAQ3EG********"}}, findings)
 }
 
 func TestCustomPatterns(t *testing.T) {

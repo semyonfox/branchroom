@@ -168,7 +168,7 @@ func (s *Scanner) PatchWithBlobs(r io.Reader, limit int, readBlob func(string) (
 				}
 			}
 		case strings.HasPrefix(line, "+++ "):
-			path = strings.TrimPrefix(unquotePatchPath(strings.TrimPrefix(line, "+++ ")), "b/")
+			path = strings.TrimPrefix(unquotePatchPath(strings.TrimSuffix(strings.TrimPrefix(line, "+++ "), "\t")), "b/")
 		}
 		if len(findings) >= limit || readErr == io.EOF {
 			return findings, nil
