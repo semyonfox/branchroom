@@ -42,7 +42,7 @@ type pullReadiness struct {
 }
 
 func addCheckTools(s *mcp.Server, c *client) {
-	mcp.AddTool(s, &mcp.Tool{Name: "get_checks", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}, Description: "Get commit checks with target URLs and failed Actions job log tails, by the head SHA from readiness."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
+	mcp.AddTool(s, &mcp.Tool{Name: "get_checks", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}, Description: "Commit checks with URLs and failed Actions log tails."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
 		repository
 		SHA string `json:"sha"`
 	},
@@ -72,7 +72,7 @@ func addCheckTools(s *mcp.Server, c *client) {
 		data, err := json.Marshal(checks)
 		return result(string(data), err)
 	})
-	mcp.AddTool(s, &mcp.Tool{Name: "get_job_logs", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}, Description: "Get an Actions job's plain text logs."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
+	mcp.AddTool(s, &mcp.Tool{Name: "get_job_logs", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}, Description: "Plain text Actions job logs."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
 		repository
 		JobID int64 `json:"job_id"`
 	},
