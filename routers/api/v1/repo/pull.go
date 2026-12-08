@@ -906,9 +906,9 @@ func MergePullRequest(ctx *context.APIContext) {
 	//     $ref: "#/definitions/MergePullRequestOption"
 	// responses:
 	//   "200":
-	//     "$ref": "#/responses/empty"
+	//     "$ref": "#/responses/PullRequest"
 	//   "201":
-	//     "$ref": "#/responses/empty"
+	//     description: Auto-merge scheduled or pull request added to the merge queue
 	//   default:
 	//     "$ref": "#/responses/error"
 
@@ -953,7 +953,7 @@ func MergePullRequest(ctx *context.APIContext) {
 			ctx.APIErrorAuto(err)
 			return
 		}
-		ctx.Status(http.StatusOK)
+		GetPullRequest(ctx)
 		return
 	}
 
@@ -991,6 +991,17 @@ func MergePullRequest(ctx *context.APIContext) {
 	}
 
 	if form.MergeWhenChecksSucceed {
+		if form.HeadCommitID != "" {
+			headSHA, err := pull_service.GetHeadCommitID(ctx, pr)
+			if err != nil {
+				writeMergeError(ctx, err)
+				return
+			}
+			if headSHA != form.HeadCommitID {
+				ctx.APIError(http.StatusConflict, "head out of date")
+				return
+			}
+		}
 		if err := automerge.ScheduleAutoMerge(ctx, ctx.Doer, pr, repo_model.MergeStyle(form.Do), message, deleteBranchAfterMerge); err != nil {
 			ctx.APIErrorAuto(err)
 		} else {
@@ -1038,7 +1049,7 @@ func MergePullRequest(ctx *context.APIContext) {
 		}
 	}
 
-	ctx.Status(http.StatusOK)
+	GetPullRequest(ctx)
 }
 
 // parseCompareInfo returns non-nil if it succeeds, it always writes to the context and returns nil if it fails

@@ -21,6 +21,7 @@ import (
 	unit_model "gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/git"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
@@ -292,7 +293,16 @@ func TestAPIMergePull(t *testing.T) {
 		performMerge := func(t *testing.T, prIndex int64, params map[string]any, optExpectedStatus ...int) {
 			req := NewRequestWithJSON(t, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/merge", owner.Name, repo.Name, prIndex), params).AddTokenAuth(apiCtx.Token)
 			expectedStatus := util.OptionalArg(optExpectedStatus, http.StatusOK)
-			MakeRequest(t, req, expectedStatus)
+			resp := MakeRequest(t, req, expectedStatus)
+			if expectedStatus == http.StatusOK {
+				merged := DecodeJSON(t, resp, &api.PullRequest{})
+				assert.Equal(t, prIndex, merged.Index)
+				assert.Equal(t, api.StateClosed, merged.State)
+				assert.True(t, merged.HasMerged)
+				sha, err := git.GetBranchCommitID(t.Context(), repo, repo.DefaultBranch)
+				require.NoError(t, err)
+				assert.Equal(t, &sha, merged.MergedCommitID)
+			}
 		}
 
 		t.Run("Normal", func(t *testing.T) {

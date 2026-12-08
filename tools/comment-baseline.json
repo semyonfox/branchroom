@@ -53,6 +53,7 @@
   "modules/structs/environment.go": 16,
   "modules/structs/inbox.go": 2,
   "modules/structs/pull_readiness.go": 10,
+  "routers/api/mcp/checks.go": 1,
   "routers/api/mcp/server.go": 3,
   "routers/api/mcp/server_test.go": 1,
   "routers/api/v1/environment_token.go": 2,

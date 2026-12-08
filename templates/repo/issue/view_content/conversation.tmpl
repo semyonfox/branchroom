@@ -149,7 +149,7 @@ The variables in "ctx.Data" are different in each case, making this template fra
 					{{end}}
 				</div>
 			</div>
-			{{template "repo/diff/comment_form" dict "ReplyReviewComment" $firstComment}}
+			{{template "repo/diff/comment_form" dict "ReplyReviewComment" $firstComment "CanResolveOnReply" (and $canMarkAsResolved (not $resolved))}}
 		</div>
 	</div>
 {{else}}

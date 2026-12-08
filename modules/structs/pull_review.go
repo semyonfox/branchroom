@@ -103,6 +103,8 @@ type CreatePullReviewComment struct {
 // CreatePullReviewCommentReplyOptions are options to reply to a pull request review comment
 type CreatePullReviewCommentReplyOptions struct {
 	Body string `json:"body" binding:"Required"`
+	// Resolve the conversation after replying. Requires permission to resolve it.
+	Resolve bool `json:"resolve,omitempty"`
 }
 
 // SubmitPullReviewOptions are options to submit a pending pull request review

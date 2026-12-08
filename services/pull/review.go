@@ -123,34 +123,7 @@ func CreateCodeCommentRange(ctx context.Context, doer *user_model.User, gitRepo 
 	// Comments that are replies don't require a review header to show up in the issue view
 	// Add the code comment to existing submitted review
 	if replyToSubmittedReview {
-		if replyReview, err := issues_model.GetReviewByID(ctx, replyReviewID); err != nil {
-			return nil, err
-		} else if replyReview.IssueID != issue.ID || (replyReview.Type == issues_model.ReviewTypePending && replyReview.ReviewerID != doer.ID) {
-			return nil, issues_model.ErrReviewNotExist{ID: replyReviewID}
-		}
-
-		comment, err := createCodeComment(ctx,
-			doer,
-			issue.Repo,
-			issue,
-			content,
-			treePath,
-			startLine, line,
-			replyReviewID,
-			attachments,
-		)
-		if err != nil {
-			return nil, err
-		}
-
-		mentions, err := issues_model.FindAndUpdateIssueMentions(ctx, issue, doer, comment.Content)
-		if err != nil {
-			return nil, err
-		}
-
-		notify_service.CreateIssueComment(ctx, doer, issue.Repo, issue, comment, mentions)
-
-		return comment, nil
+		return replyToCodeComment(ctx, doer, issue, startLine, line, content, treePath, replyReviewID, attachments, false)
 	}
 
 	// If no existing submitted review, create a pending review and its comment in a single transaction
@@ -200,6 +173,81 @@ func CreateCodeCommentRange(ctx context.Context, doer *user_model.User, gitRepo 
 	return comment, nil
 }
 
+// ReplyAndResolveCodeComment adds a reply and resolves its conversation together.
+func ReplyAndResolveCodeComment(ctx context.Context, doer *user_model.User, permission access_model.Permission, parent *issues_model.Comment, content string, attachments []string) (*issues_model.Comment, error) {
+	if parent.Type != issues_model.CommentTypeCode || parent.ReviewID == 0 {
+		return nil, util.NewInvalidArgumentErrorf("comment is not a review comment")
+	}
+	if err := parent.LoadIssue(ctx); err != nil {
+		return nil, err
+	}
+	canMark, err := issues_model.CanMarkConversation(ctx, parent.Issue, doer, permission)
+	if err != nil {
+		return nil, err
+	}
+	if !canMark {
+		return nil, util.NewPermissionDeniedErrorf("user should have permission to resolve comment")
+	}
+	if err := checkReviewerNotBlocked(ctx, doer, parent.Issue); err != nil {
+		return nil, err
+	}
+	return replyToCodeComment(ctx, doer, parent.Issue, parent.StartLine, parent.Line, content, parent.TreePath, parent.ReviewID, attachments, true)
+}
+
+func replyToCodeComment(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, startLine, line int64, content, treePath string, reviewID int64, attachments []string, resolve bool) (*issues_model.Comment, error) {
+	review, err := issues_model.GetReviewByID(ctx, reviewID)
+	if err != nil {
+		return nil, err
+	}
+	if review.IssueID != issue.ID || (review.Type == issues_model.ReviewTypePending && review.ReviewerID != doer.ID) {
+		return nil, issues_model.ErrReviewNotExist{ID: reviewID}
+	}
+
+	var mentions []*user_model.User
+	comment, err := db.WithTx2(ctx, func(ctx context.Context) (*issues_model.Comment, error) {
+		var first *issues_model.Comment
+		if resolve {
+			first, err = findFirstCodeComment(ctx, reviewID, line, treePath)
+			if err != nil {
+				return nil, err
+			}
+		}
+		comment, err := createCodeComment(ctx, doer, issue.Repo, issue, content, treePath, startLine, line, reviewID, attachments)
+		if err != nil {
+			return nil, err
+		}
+		if first != nil {
+			if err := issues_model.MarkConversation(ctx, first, doer, true); err != nil {
+				return nil, err
+			}
+		}
+		mentions, err = issues_model.FindAndUpdateIssueMentions(ctx, issue, doer, comment.Content)
+		return comment, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	notify_service.CreateIssueComment(ctx, doer, issue.Repo, issue, comment, mentions)
+	return comment, nil
+}
+
+func findFirstCodeComment(ctx context.Context, reviewID, line int64, treePath string) (*issues_model.Comment, error) {
+	comments, err := issues_model.FindComments(ctx, &issues_model.FindCommentsOptions{
+		ReviewID:    reviewID,
+		Line:        line,
+		TreePath:    treePath,
+		Type:        issues_model.CommentTypeCode,
+		ListOptions: db.ListOptions{PageSize: 1, Page: 1},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("findFirstCodeComment: review %d line %d path %s: %w", reviewID, line, treePath, err)
+	}
+	if len(comments) == 0 {
+		return nil, util.NewNotExistErrorf("review conversation not found")
+	}
+	return comments[0], nil
+}
+
 func checkReviewerNotBlocked(ctx context.Context, doer *user_model.User, issue *issues_model.Issue) error {
 	if err := issue.LoadRepo(ctx); err != nil {
 		return err
@@ -235,26 +283,17 @@ func createCodeComment(ctx context.Context, doer *user_model.User, repo *repo_mo
 	headRef := pr.GetGitHeadRefName()
 	if line > 0 {
 		if reviewID != 0 {
-			first, err := issues_model.FindComments(ctx, &issues_model.FindCommentsOptions{
-				ReviewID: reviewID,
-				Line:     line,
-				TreePath: treePath,
-				Type:     issues_model.CommentTypeCode,
-				ListOptions: db.ListOptions{
-					PageSize: 1,
-					Page:     1,
-				},
-			})
-			if err != nil {
-				return nil, fmt.Errorf("find first comment for %d line %d path %s. Error: %w", reviewID, line, treePath, err)
+			first, err := findFirstCodeComment(ctx, reviewID, line, treePath)
+			if err != nil && !errors.Is(err, util.ErrNotExist) {
+				return nil, err
 			}
 
-			if len(first) > 0 {
+			if first != nil {
 				// if there are existing comments, use the first comment's information to create the new comment
-				commitID = first[0].CommitSHA
-				invalidated = first[0].Invalidated
-				patch = first[0].Patch
-				startLine = first[0].StartLine
+				commitID = first.CommitSHA
+				invalidated = first.Invalidated
+				patch = first.Patch
+				startLine = first.StartLine
 			} else {
 				// otherwise, try to get the commitID from the review itself
 				review, err := issues_model.GetReviewByID(ctx, reviewID)
