@@ -162,7 +162,6 @@ func (c *client) jobLogs(ctx context.Context, repoPath string, jobID int64, limi
 func lastLogLines(tail string, truncated bool) string {
 	beforeLast := strings.TrimSuffix(tail, "\n")
 	if truncated {
-		// Drop the first partial line, unless it is all we have.
 		if i := strings.IndexByte(beforeLast, '\n'); i >= 0 {
 			tail, beforeLast = tail[i+1:], beforeLast[i+1:]
 		}
