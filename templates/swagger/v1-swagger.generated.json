@@ -17917,10 +17917,10 @@
         ],
         "responses": {
           "200": {
-            "$ref": "#/responses/empty"
+            "$ref": "#/responses/PullRequest"
           },
           "201": {
-            "$ref": "#/responses/empty"
+            "description": "Auto-merge scheduled or pull request added to the merge queue"
           },
           "default": {
             "$ref": "#/responses/error"

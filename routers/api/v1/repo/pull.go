@@ -906,9 +906,9 @@ func MergePullRequest(ctx *context.APIContext) {
 	//     $ref: "#/definitions/MergePullRequestOption"
 	// responses:
 	//   "200":
-	//     "$ref": "#/responses/empty"
+	//     "$ref": "#/responses/PullRequest"
 	//   "201":
-	//     "$ref": "#/responses/empty"
+	//     description: Auto-merge scheduled or pull request added to the merge queue
 	//   default:
 	//     "$ref": "#/responses/error"
 
@@ -953,7 +953,7 @@ func MergePullRequest(ctx *context.APIContext) {
 			ctx.APIErrorAuto(err)
 			return
 		}
-		ctx.Status(http.StatusOK)
+		GetPullRequest(ctx)
 		return
 	}
 
@@ -1038,7 +1038,7 @@ func MergePullRequest(ctx *context.APIContext) {
 		}
 	}
 
-	ctx.Status(http.StatusOK)
+	GetPullRequest(ctx)
 }
 
 // parseCompareInfo returns non-nil if it succeeds, it always writes to the context and returns nil if it fails

@@ -32130,10 +32130,10 @@
         },
         "responses": {
           "200": {
-            "$ref": "#/components/responses/empty"
+            "$ref": "#/components/responses/PullRequest"
           },
           "201": {
-            "$ref": "#/components/responses/empty"
+            "description": "Auto-merge scheduled or pull request added to the merge queue"
           },
           "default": {
             "$ref": "#/components/responses/error"
