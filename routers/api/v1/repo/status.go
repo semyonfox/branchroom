@@ -12,6 +12,7 @@ import (
 	git_model "gitea.dev/models/git"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/web"
+	mcp_router "gitea.dev/routers/api/mcp"
 	"gitea.dev/routers/api/v1/utils"
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
@@ -255,19 +256,27 @@ func GetCombinedCommitStatusByRef(ctx *context.APIContext) {
 
 	repo := ctx.Repo.Repository
 	listOptions := utils.GetListOptions(ctx)
+	checkStatuses := mcp_router.CheckStatuses(ctx)
+	if checkStatuses != nil {
+		listOptions = db.ListOptionsAll
+	}
 	statuses, err := git_model.GetLatestCommitStatus(ctx, repo.ID, refCommit.Commit.ID.String(), listOptions)
 	if err != nil {
 		ctx.APIErrorInternal(fmt.Errorf("GetLatestCommitStatus[%s, %s]: %w", repo.FullName(), refCommit.CommitID, err))
 		return
 	}
 
-	count, err := git_model.CountLatestCommitStatus(ctx, repo.ID, refCommit.Commit.ID.String())
-	if err != nil {
-		ctx.APIErrorInternal(fmt.Errorf("CountLatestCommitStatus[%s, %s]: %w", repo.FullName(), refCommit.CommitID, err))
-		return
+	if checkStatuses != nil {
+		*checkStatuses = statuses
+	} else {
+		count, err := git_model.CountLatestCommitStatus(ctx, repo.ID, refCommit.Commit.ID.String())
+		if err != nil {
+			ctx.APIErrorInternal(fmt.Errorf("CountLatestCommitStatus[%s, %s]: %w", repo.FullName(), refCommit.CommitID, err))
+			return
+		}
+		ctx.SetLinkHeader(count, listOptions.PageSize)
+		ctx.SetTotalCountHeader(count)
 	}
-	ctx.SetLinkHeader(count, listOptions.PageSize)
-	ctx.SetTotalCountHeader(count)
 
 	combiStatus := convert.ToCombinedStatus(ctx, refCommit.Commit.ID.String(), statuses,
 		convert.ToRepo(ctx, repo, ctx.Repo.Permission))

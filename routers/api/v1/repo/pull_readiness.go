@@ -10,6 +10,7 @@ import (
 	issues_model "gitea.dev/models/issues"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
+	mcp_router "gitea.dev/routers/api/mcp"
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
 	pull_service "gitea.dev/services/pull"
@@ -72,6 +73,9 @@ func GetPullRequestReadiness(ctx *context.APIContext) {
 	}
 
 	git_model.CommitStatusesApplyDoerPermission(ctx, ctx.Doer, r.Statuses)
+	if checkStatuses := mcp_router.CheckStatuses(ctx); checkStatuses != nil {
+		*checkStatuses = r.Statuses
+	}
 	blockers := make([]string, len(r.Blockers))
 	for i, b := range r.Blockers {
 		blockers[i] = string(b)

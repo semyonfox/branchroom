@@ -61,26 +61,38 @@ type isolatedContext struct{ context.Context }
 
 func (isolatedContext) Value(any) any { return nil }
 
-func (c *client) request(ctx context.Context, method, path, contentType string, body io.Reader) (string, error) {
+func newRequest(ctx context.Context, method, path string, body io.Reader) (*http.Request, error) {
 	// each dispatch needs its own request data and cleanup lifecycle
 	ctx = context.WithValue(isolatedContext{ctx}, chi.RouteCtxKey, chi.NewRouteContext())
-	r, err := http.NewRequestWithContext(ctx, method, path, body)
+	return http.NewRequestWithContext(ctx, method, path, body)
+}
+
+func (c *client) request(ctx context.Context, method, path, contentType string, body io.Reader) (string, error) {
+	r, err := newRequest(ctx, method, path, body)
 	if err != nil {
 		return "", err
 	}
+	r.Header.Set("Content-Type", contentType)
+	return c.dispatch(r).text()
+}
+
+func (c *client) dispatch(r *http.Request) *response {
 	r.Header.Set("Authorization", c.authorization)
 	r.Header.Set("X-Gitea-OTP", c.otp)
-	r.Header.Set("Content-Type", contentType)
 	r.RemoteAddr = c.remoteAddr
 	w := &response{header: make(http.Header), code: http.StatusOK}
 	c.rest.ServeHTTP(w, r)
-	if w.overflow {
+	return w
+}
+
+func (r *response) text() (string, error) {
+	if r.overflow {
 		return "", errors.New("REST response exceeds 8 MiB, narrow the request")
 	}
-	if w.code < 200 || w.code >= 300 {
-		return "", fmt.Errorf("REST returned %d: %s", w.code, w.body.String())
+	if r.code < 200 || r.code >= 300 {
+		return "", fmt.Errorf("REST returned %d: %s", r.code, r.body.String())
 	}
-	return w.body.String(), nil
+	return r.body.String(), nil
 }
 
 func (c *client) json(ctx context.Context, method, path string, body any) (string, error) {
@@ -165,7 +177,7 @@ func newServer(c *client) *mcp.Server {
 		}
 		var bundle struct {
 			Pull      api.PullRequest                   `json:"pull"`
-			Readiness api.PullRequestReadiness          `json:"readiness"`
+			Readiness pullReadiness                     `json:"readiness"`
 			Reviews   []api.PullReview                  `json:"reviews"`
 			Threads   map[int64][]api.PullReviewComment `json:"threads"`
 		}
@@ -173,7 +185,7 @@ func newServer(c *client) *mcp.Server {
 			suffix string
 			target any
 		}{
-			{"", &bundle.Pull}, {"/readiness", &bundle.Readiness}, {fmt.Sprintf("/reviews?page=%d&limit=%d", a.Page, a.Limit), &bundle.Reviews},
+			{"", &bundle.Pull}, {fmt.Sprintf("/reviews?page=%d&limit=%d", a.Page, a.Limit), &bundle.Reviews},
 		} {
 			text, err := c.json(ctx, "GET", path+part.suffix, nil)
 			if err != nil {
@@ -182,6 +194,14 @@ func newServer(c *client) *mcp.Server {
 			if err := json.Unmarshal([]byte(text), part.target); err != nil {
 				return result("", err)
 			}
+		}
+		repoPath, err := a.repository.path()
+		if err != nil {
+			return result("", err)
+		}
+		bundle.Readiness.FailedJobs, err = c.checkDiagnostics(ctx, repoPath, path+"/readiness", &bundle.Readiness.PullRequestReadiness)
+		if err != nil {
+			return result("", err)
 		}
 		bundle.Threads = make(map[int64][]api.PullReviewComment)
 		for _, review := range bundle.Reviews {
@@ -226,41 +246,7 @@ func newServer(c *client) *mcp.Server {
 		text, err := c.json(ctx, "GET", path+".diff", nil)
 		return result(text, err)
 	})
-	mcp.AddTool(s, &mcp.Tool{Name: "get_checks", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}, Description: "Get commit checks with target URLs, by the head SHA from readiness."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
-		repository
-		SHA string `json:"sha"`
-	},
-	) (*mcp.CallToolResult, any, error) {
-		path, err := a.path()
-		if err != nil {
-			return result("", err)
-		}
-		if len(a.SHA) != 40 && len(a.SHA) != 64 {
-			return result("", errors.New("sha must be a full commit hash"))
-		}
-		for _, ch := range a.SHA {
-			if !strings.ContainsRune("0123456789abcdefABCDEF", ch) {
-				return result("", errors.New("invalid sha"))
-			}
-		}
-		text, err := c.json(ctx, "GET", path+"/commits/"+a.SHA+"/status", nil)
-		return result(text, err)
-	})
-	mcp.AddTool(s, &mcp.Tool{Name: "get_job_logs", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}, Description: "Get an Actions job's plain text logs."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
-		repository
-		JobID int64 `json:"job_id"`
-	},
-	) (*mcp.CallToolResult, any, error) {
-		path, err := a.path()
-		if err != nil {
-			return result("", err)
-		}
-		if a.JobID <= 0 {
-			return result("", errors.New("job_id must be positive"))
-		}
-		text, err := c.json(ctx, "GET", fmt.Sprintf("%s/actions/jobs/%d/logs", path, a.JobID), nil)
-		return result(text, err)
-	})
+	addCheckTools(s, c)
 	mcp.AddTool(s, &mcp.Tool{Name: "environments", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}, Description: "List deploy environments: rules, value names and missing names. Values are never shown, run a workflow to use them."}, func(ctx context.Context, _ *mcp.CallToolRequest, a repository) (*mcp.CallToolResult, any, error) {
 		path, err := a.path()
 		if err != nil {
