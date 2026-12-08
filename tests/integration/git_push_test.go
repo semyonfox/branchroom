@@ -16,6 +16,8 @@ import (
 	branchroom_model "gitea.dev/models/branchroom"
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
+	issues_model "gitea.dev/models/issues"
+	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
 	system_model "gitea.dev/models/system"
 	"gitea.dev/models/unittest"
@@ -214,6 +216,76 @@ func TestGitPush(t *testing.T) {
 		t.Run("Branches", func(t *testing.T) {
 			defer tests.PrintCurrentTest(t)()
 			testGitPush(t, u)
+		})
+
+		t.Run("PullRequestOptions", func(t *testing.T) {
+			defer test.MockVariableValue(&setting.Repository.PullRequest.DefaultDeleteBranchAfterMerge, false)()
+			owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+			repo, err := repo_service.CreateRepository(t.Context(), owner, owner, repo_service.CreateRepoOptions{
+				Name: "push-pull-request", AutoInit: true, DefaultBranch: "master", Readme: "Default",
+			})
+			require.NoError(t, err)
+			require.NoError(t, git_model.UpdateProtectBranch(t.Context(), repo, &git_model.ProtectedBranch{
+				RepoID: repo.ID, RuleName: "master",
+				ProtectedBranchConfig: git_model.ProtectedBranchConfig{RequiredApprovals: 1},
+			}, git_model.WhitelistOptions{}))
+			for _, name := range []string{"feature", "from push", "updated"} {
+				require.NoError(t, issues_model.NewLabel(t.Context(), &issues_model.Label{RepoID: repo.ID, Name: name, Color: "0052cc"}))
+			}
+
+			remote := *u
+			remote.Path = repo.FullName() + ".git"
+			remote.User = url.UserPassword(owner.LowerName, userPassword)
+			gitPath := t.TempDir()
+			doGitClone(gitPath, &remote)(t)
+			const head = "push-options"
+			const auto = "merge_request.merge_when_pipeline_succeeds"
+			doGitCreateBranch(gitPath, head)(t)
+			_, err = generateCommitWithNewData(t.Context(), testFileSizeSmall, gitPath, "user2@example.com", "User Two", "create-")
+			require.NoError(t, err)
+			_, stderr, err := gitcmd.NewCommand("push", "origin", head,
+				"-o", "merge_request.create", "-o", "merge_request.title=Open from Git",
+				"-o", "merge_request.label=feature", "-o", "merge_request.label=from push", "-o", "merge_request.label=missing",
+				"-o", auto, "-o", "merge_request.remove_source_branch").WithDir(gitPath).RunStdString(t.Context())
+			require.NoError(t, err, "%s", stderr)
+			t.Log(stderr)
+			pr, err := issues_model.GetUnmergedPullRequest(t.Context(), repo.ID, repo.ID, head, "master", issues_model.PullRequestFlowGithub)
+			require.NoError(t, err)
+			prURL := fmt.Sprintf("%s/pulls/%d", repo.HTMLURL(), pr.Index)
+			assert.Contains(t, stderr, prURL)
+			assert.Contains(t, stderr, `unknown label "missing"`)
+			assert.Contains(t, stderr, "auto-merge scheduled")
+			require.NoError(t, pr.LoadIssue(t.Context()))
+			assert.Equal(t, "Open from Git", pr.Issue.Title)
+			scheduled := unittest.AssertExistsAndLoadBean(t, &pull_model.AutoMerge{PullID: pr.ID})
+			assert.True(t, scheduled.DeleteBranchAfterMerge)
+
+			_, err = generateCommitWithNewData(t.Context(), testFileSizeSmall, gitPath, "user2@example.com", "User Two", "update-")
+			require.NoError(t, err)
+			withKeyFile(t, "push-options-key", func(keyFile string) {
+				keyCtx := NewAPITestContext(t, owner.Name, repo.Name, auth_model.AccessTokenScopeWriteUser)
+				doAPICreateUserKey(keyCtx, "push-options-key", keyFile)(t)
+				doGitAddRemote(gitPath, "ssh", createSSHUrl(keyCtx.GitPath(), u))(t)
+				_, stderr, err := gitcmd.NewCommand("push", "ssh", head,
+					"-o", "merge_request.create", "-o", "merge_request.target=master", "-o", "merge_request.description=Updated from Git",
+					"-o", "merge_request.label=updated", "-o", auto).WithDir(gitPath).RunStdString(t.Context())
+				require.NoError(t, err, "%s", stderr)
+				t.Log(stderr)
+				assert.Contains(t, stderr, prURL)
+				assert.Contains(t, stderr, "auto-merge already scheduled")
+			})
+			updated := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{BaseRepoID: repo.ID, HeadBranch: head})
+			assert.Equal(t, pr.ID, updated.ID)
+			assert.Equal(t, 1, unittest.GetCount(t, &issues_model.PullRequest{BaseRepoID: repo.ID, HeadBranch: head}))
+			require.NoError(t, updated.LoadIssue(t.Context()))
+			assert.Equal(t, "Updated from Git", updated.Issue.Content)
+			require.NoError(t, updated.Issue.LoadLabels(t.Context()))
+			var names []string
+			for _, label := range updated.Issue.Labels {
+				names = append(names, label.Name)
+			}
+			assert.ElementsMatch(t, []string{"feature", "from push", "updated"}, names)
+			assert.Equal(t, scheduled.ID, unittest.AssertExistsAndLoadBean(t, &pull_model.AutoMerge{PullID: updated.ID}).ID)
 		})
 
 		t.Run("VisibilityOption", func(t *testing.T) {

@@ -10,6 +10,8 @@ A normal day should stay on Branchroom. Repositories, issues, pull requests, rev
 
 Shipped on top of current Gitea:
 
+- [Open or update a pull request from `git push`](docs/branchroom/push-options.md), with options for labels, drafts and auto-merge.
+
 - Pull request lists filter by check status and review status, on the repository and on the dashboard.
 - `GET /repos/{owner}/{repo}/pulls/{index}/readiness` returns the head commit, the review decision, the check state and the blockers in one response. The fingerprint is an ETag, so polling it is cheap when nothing changed.
 - The notification inbox can mark an item done, save it, and filter by why it was sent. The API uses GitHub's `reason` field, and `DELETE /notifications/threads/{id}` marks a thread done.

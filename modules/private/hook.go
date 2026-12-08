@@ -33,6 +33,7 @@ type HookOptions struct {
 	GitAlternativeObjectDirectories string
 	GitQuarantinePath               string
 	GitPushOptions                  GitPushOptions
+	PullRequestPushOptions          []string `json:",omitempty"`
 
 	PullRequestID int64
 
@@ -54,10 +55,11 @@ type HookPostReceiveResult struct {
 
 // HookPostReceiveBranchResult represents an individual branch result from PostReceive
 type HookPostReceiveBranchResult struct {
-	Message bool
-	Create  bool
-	Branch  string
-	URL     string
+	Message            bool
+	Create             bool
+	Branch             string
+	URL                string
+	PushOptionMessages []string `json:",omitempty"`
 }
 
 // HookProcReceiveResult represents an individual result from ProcReceive
