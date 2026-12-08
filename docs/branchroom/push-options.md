@@ -20,6 +20,6 @@ git push origin my-branch \
 | `merge_request.auto_merge` | Schedules a merge once required checks and reviews pass. `merge_request.merge_when_pipeline_succeeds` is an alias. |
 | `merge_request.remove_source_branch` | Requests source branch deletion with a new auto-merge schedule. Merge queues use the repository's branch deletion setting. |
 
-You can leave out `merge_request.create` when updating an open pull request. Push options apply to each updated branch and need a ref update to run. The push output shows the pull request URL and reports any options the server could not apply. Pull request permissions, branch protection and required checks still apply.
+You can leave out `merge_request.create` when updating an open pull request. Push options apply to each updated branch, up to 10 per push, and need a ref update to run. The push output shows the pull request URL and reports any options the server could not apply. Pull request permissions, branch protection and required checks still apply.
 
 To open a pull request from a fork, follow the link in the push output to the base repository's compare page. Push options can still update a pull request within the fork.
