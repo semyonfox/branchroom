@@ -33,6 +33,26 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func callMCPTool(t *testing.T, token, tool string, args map[string]any) (text string, isError bool) {
+	t.Helper()
+	req := NewRequestWithJSON(t, "POST", "/api/mcp", map[string]any{
+		"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+		"params": map[string]any{"name": tool, "arguments": args},
+	}).AddTokenAuth(token)
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	req.Header.Set("MCP-Protocol-Version", "2025-06-18")
+	resp := DecodeJSON(t, MakeRequest(t, req, http.StatusOK), struct {
+		Result struct {
+			IsError bool `json:"isError"`
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"result"`
+	}{})
+	require.Len(t, resp.Result.Content, 1)
+	return resp.Result.Content[0].Text, resp.Result.IsError
+}
+
 func TestMCPRepositoryToken(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 	createToken := func(name, repository string) string {
@@ -92,7 +112,12 @@ func TestMCPGetChecks(t *testing.T) {
 	job := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunJob{ID: 199})
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: run.RepoID})
 	run.Repo = repo
-	const sha = "1032bbf17fbc0d9c95bb5418dabe8f8c99278700"
+	owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: repo.OwnerID})
+	apiCtx := NewAPITestContext(t, owner.Name, repo.Name)
+	testCreateFileInBranch(t, owner, repo, createFileInBranchOptions{NewBranch: "mcp-checks"}, map[string]string{"checks.txt": "MCP checks"})
+	pr, err := doAPICreatePullRequest(apiCtx, owner.Name, repo.Name, repo.DefaultBranch, "mcp-checks")(t)
+	require.NoError(t, err)
+	sha := pr.Head.Sha
 
 	createStatus := func(creator *user_model.User, name, target string, state commitstatus.CommitStatusState) {
 		t.Helper()
@@ -102,7 +127,7 @@ func TestMCPGetChecks(t *testing.T) {
 	}
 	createStatus(user_model.NewActionsUser(), "CI / test", fmt.Sprintf("%s/jobs/%d", run.Link(), job.ID), commitstatus.CommitStatusFailure)
 	createStatus(user_model.NewActionsUser(), "CI / build", run.Link()+"/jobs/198", commitstatus.CommitStatusSuccess)
-	createStatus(unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: repo.OwnerID}), "External CI", "https://ci.example.com/123", commitstatus.CommitStatusFailure)
+	createStatus(owner, "External CI", "https://ci.example.com/123", commitstatus.CommitStatusFailure)
 
 	lines := make([]string, 60)
 	for i := range lines {
@@ -110,40 +135,28 @@ func TestMCPGetChecks(t *testing.T) {
 	}
 	seedTaskLogs(t, job.TaskID, lines...)
 
-	token := getUserToken(t, repo.OwnerName, "all")
+	type failedJob struct {
+		JobID    int64  `json:"job_id"`
+		Name     string `json:"name"`
+		LogTail  string `json:"log_tail"`
+		LogError string `json:"log_error"`
+	}
 	type diagnostics struct {
 		api.CombinedStatus
-		FailedJobs []struct {
-			JobID    int64  `json:"job_id"`
-			LogTail  string `json:"log_tail"`
-			LogError string `json:"log_error"`
-		} `json:"failed_jobs"`
+		FailedJobs []failedJob `json:"failed_jobs"`
 	}
 	call := func(token string) diagnostics {
 		t.Helper()
-		req := NewRequestWithJSON(t, "POST", "/api/mcp", map[string]any{
-			"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-			"params": map[string]any{"name": "get_checks", "arguments": map[string]string{
-				"owner": repo.OwnerName, "repo": repo.Name, "sha": sha,
-			}},
-		}).AddTokenAuth(token)
-		req.Header.Set("Accept", "application/json, text/event-stream")
-		req.Header.Set("MCP-Protocol-Version", "2025-06-18")
-		got := DecodeJSON(t, MakeRequest(t, req, http.StatusOK), new(struct {
-			Result struct {
-				IsError bool `json:"isError"`
-				Content []struct {
-					Text string `json:"text"`
-				} `json:"content"`
-			} `json:"result"`
-		}))
-		require.False(t, got.Result.IsError, "%+v", got.Result.Content)
-		require.Len(t, got.Result.Content, 1)
+		text, isError := callMCPTool(t, token, "get_checks", map[string]any{
+			"owner": repo.OwnerName, "repo": repo.Name, "sha": sha,
+		})
+		require.False(t, isError, text)
 		var checks diagnostics
-		require.NoError(t, json.Unmarshal([]byte(got.Result.Content[0].Text), &checks))
+		require.NoError(t, json.Unmarshal([]byte(text), &checks))
 		return checks
 	}
-	checks := call(token)
+	defer test.MockVariableValue(&setting.API.DefaultPagingNum, 1)()
+	checks := call(apiCtx.Token)
 	assert.Equal(t, commitstatus.CommitStatusFailure, checks.State)
 	assert.True(t, slices.ContainsFunc(checks.Statuses, func(status *api.CommitStatus) bool {
 		return status.Context == "External CI" && status.TargetURL == "https://ci.example.com/123"
@@ -158,6 +171,20 @@ func TestMCPGetChecks(t *testing.T) {
 	assert.Contains(t, failure.LogTail, "line 11")
 	assert.Contains(t, failure.LogTail, "line 60")
 
+	text, isError := callMCPTool(t, apiCtx.Token, "read_pr", map[string]any{
+		"owner": repo.OwnerName, "repo": repo.Name, "index": pr.Index,
+	})
+	require.False(t, isError, text)
+	var readPR struct {
+		Readiness struct {
+			api.PullRequestReadiness
+			FailedJobs []failedJob `json:"failed_jobs"`
+		} `json:"readiness"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(text), &readPR))
+	assert.Equal(t, sha, readPR.Readiness.HeadSHA)
+	assert.Equal(t, []failedJob{{JobID: job.ID, Name: job.Name}}, readPR.Readiness.FailedJobs)
+
 	readChecksOnly := getUserToken(t, repo.OwnerName, auth_model.AccessTokenScopeReadCommitStatus)
 	checks = call(readChecksOnly)
 	assert.Equal(t, commitstatus.CommitStatusFailure, checks.State)
@@ -166,7 +193,7 @@ func TestMCPGetChecks(t *testing.T) {
 	task := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionTask{ID: job.TaskID})
 	task.LogExpired = true
 	require.NoError(t, actions_model.UpdateTask(ctx, task, "log_expired"))
-	checks = call(token)
+	checks = call(apiCtx.Token)
 	require.Len(t, checks.FailedJobs, 1)
 	assert.Equal(t, job.ID, checks.FailedJobs[0].JobID)
 	assert.Empty(t, checks.FailedJobs[0].LogTail)
@@ -180,14 +207,10 @@ func TestMCPReadAndCommitWithoutClone(t *testing.T) {
 func testMCPReadAndCommitWithoutClone(t *testing.T, _ *url.URL) {
 	token := getUserToken(t, "user2", "all")
 	call := func(tool string, args map[string]any) string {
-		req := NewRequestWithJSON(t, "POST", "/api/mcp", map[string]any{
-			"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": tool, "arguments": args},
-		}).AddTokenAuth(token)
-		req.Header.Set("Accept", "application/json, text/event-stream")
-		req.Header.Set("MCP-Protocol-Version", "2025-06-18")
-		body := MakeRequest(t, req, http.StatusOK).Body.String()
-		assert.NotContains(t, body, `"isError":true`, tool)
-		return body
+		t.Helper()
+		text, isError := callMCPTool(t, token, tool, args)
+		require.False(t, isError, text)
+		return text
 	}
 	with := func(extra map[string]any) map[string]any {
 		args := map[string]any{"owner": "user2", "repo": "repo1"}
@@ -196,7 +219,7 @@ func testMCPReadAndCommitWithoutClone(t *testing.T, _ *url.URL) {
 	}
 
 	assert.Contains(t, call("read_path", with(map[string]any{"path": "README.md"})), "Description for repo1")
-	assert.Contains(t, call("read_path", with(nil)), `\"name\":\"README.md\"`)
+	assert.Contains(t, call("read_path", with(nil)), `"name":"README.md"`)
 	call("commit_files", with(map[string]any{"new_branch": "agent/notes", "message": "add notes", "files": []map[string]any{{"operation": "create", "path": "docs/notes.md", "content": "written by an agent"}}}))
 	assert.Contains(t, call("read_path", with(map[string]any{"path": "docs/notes.md", "ref": "agent/notes"})), "written by an agent")
 	assert.Contains(t, call("compare", with(map[string]any{"base": "master", "head": "agent/notes"})), "+written by an agent")
@@ -214,25 +237,10 @@ func TestMCPMerge(t *testing.T) {
 		token := DecodeJSON(t, MakeRequest(t, req, http.StatusCreated), api.AccessToken{})
 		call := func(pr api.PullRequest, headSHA string, whenChecksSucceed bool) (string, bool) {
 			t.Helper()
-			req := NewRequestWithJSON(t, "POST", "/api/mcp", map[string]any{
-				"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-				"params": map[string]any{"name": "merge", "arguments": map[string]any{
-					"owner": owner.Name, "repo": repo.Name, "index": pr.Index, "head_sha": headSHA,
-					"when_checks_succeed": whenChecksSucceed, "delete_branch": false,
-				}},
-			}).AddTokenAuth(token.Token)
-			req.Header.Set("Accept", "application/json, text/event-stream")
-			req.Header.Set("MCP-Protocol-Version", "2025-06-18")
-			resp := DecodeJSON(t, MakeRequest(t, req, http.StatusOK), struct {
-				Result struct {
-					IsError bool `json:"isError"`
-					Content []struct {
-						Text string `json:"text"`
-					} `json:"content"`
-				} `json:"result"`
-			}{})
-			require.Len(t, resp.Result.Content, 1)
-			return resp.Result.Content[0].Text, resp.Result.IsError
+			return callMCPTool(t, token.Token, "merge", map[string]any{
+				"owner": owner.Name, "repo": repo.Name, "index": pr.Index, "head_sha": headSHA,
+				"when_checks_succeed": whenChecksSucceed, "delete_branch": false,
+			})
 		}
 		createPR := func(branch string) api.PullRequest {
 			t.Helper()

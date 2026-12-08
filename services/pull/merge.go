@@ -452,7 +452,7 @@ func doMergeTreeAndPush(ctx context.Context, pr *issues_model.PullRequest, doer 
 	if err != nil {
 		return "", err
 	}
-	headCommitID, err := GetHeadCommitID(ctx, pr)
+	headCommitID, err := git.GetFullCommitID(ctx, pr.HeadRepo, getPullHeadRef(pr))
 	if err != nil {
 		return "", err
 	}

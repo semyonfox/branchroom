@@ -586,17 +586,26 @@ func TestPullReviewRangeComment(t *testing.T) {
 		token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteRepository)
 		apiReq := NewRequestWithJSON(t, "POST", reviewsURL, &api.CreatePullReviewOptions{
 			Event:    api.ReviewStateComment,
-			Comments: []api.CreatePullReviewComment{{Path: "range.txt", Body: "API range", StartLine: 1, NewLineNum: 2}},
+			Comments: []api.CreatePullReviewComment{{Path: "range.txt", Body: "API range", StartLine: 1, NewLineNum: 3}},
 		}).AddTokenAuth(token)
 		review := DecodeJSON(t, MakeRequest(t, apiReq, http.StatusOK), &api.PullReview{})
 		apiReq = NewRequest(t, "GET", fmt.Sprintf("%s/%d/comments", reviewsURL, review.ID)).AddTokenAuth(token)
 		comments := DecodeJSON(t, MakeRequest(t, apiReq, http.StatusOK), &[]api.PullReviewComment{})
 		require.Len(t, *comments, 1)
 		assert.EqualValues(t, 1, (*comments)[0].StartLine)
-		assert.EqualValues(t, 2, (*comments)[0].LineNum)
+		assert.EqualValues(t, 3, (*comments)[0].LineNum)
 
 		page := session.MakeRequest(t, NewRequest(t, "GET", pr.Issue.Link()), http.StatusOK)
 		assert.Contains(t, page.Body.String(), "lines 1 to 3")
+
+		resp := session.MakeRequest(t, NewRequestWithValues(t, "POST", pr.Issue.Link()+"/files/reviews/comments", map[string]string{
+			"path": "range.txt", "line": "3", "start_line": "1", "side": "proposed", "single_review": "true",
+			"content": "Range reply", "origin": "timeline", "reply": strconv.FormatInt(comment.ReviewID, 10),
+			"resolve_comment_id": strconv.FormatInt(comment.ID, 10),
+		}), http.StatusOK)
+		assert.Contains(t, resp.Body.String(), "Range reply")
+		assert.NotContains(t, resp.Body.String(), "API range")
+		assert.Equal(t, "UnResolve", NewHTMLParser(t, resp.Body).Find(".resolve-conversation").AttrOr("data-action", ""))
 	})
 }
 

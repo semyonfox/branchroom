@@ -65,7 +65,8 @@ func (c *client) merge(ctx context.Context, _ *mcp.CallToolRequest, a mergeInput
 	}
 	request.Header.Set("Content-Type", "application/json")
 	response := c.dispatch(request)
-	if _, err := response.text(); err != nil {
+	text, err := response.text()
+	if err != nil {
 		return result("", err)
 	}
 
@@ -81,10 +82,6 @@ func (c *client) merge(ctx context.Context, _ *mcp.CallToolRequest, a mergeInput
 		}
 	} else {
 		bundle.State = "merged"
-		text, err := c.json(ctx, http.MethodGet, path, nil)
-		if err != nil {
-			return result("", fmt.Errorf("PR merged. Could not read merge commit: %w", err))
-		}
 		var pr api.PullRequest
 		if err := json.Unmarshal([]byte(text), &pr); err != nil {
 			return result("", fmt.Errorf("PR merged. Could not read merge commit: %w", err))
@@ -94,7 +91,7 @@ func (c *client) merge(ctx context.Context, _ *mcp.CallToolRequest, a mergeInput
 		}
 		bundle.MergeCommitSHA = *pr.MergedCommitID
 	}
-	text, err := c.json(ctx, http.MethodGet, path+"/readiness", nil)
+	text, err = c.json(ctx, http.MethodGet, path+"/readiness", nil)
 	if err != nil {
 		return result("", fmt.Errorf("PR %s. Could not read readiness: %w", bundle.State, err))
 	}
