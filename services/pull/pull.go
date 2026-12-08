@@ -432,18 +432,24 @@ func DisableAutoMergeIfNotWriter(ctx context.Context, doer *user_model.User, pr 
 }
 
 type TestPullRequestOptions struct {
-	RepoID      int64
-	Doer        *user_model.User
-	Branch      string
-	IsSync      bool // True means it's a pull request synchronization, false means it's triggered for pull request merging or updating
-	IsForcePush bool
-	OldCommitID string
-	NewCommitID string
+	RepoID                int64
+	Doer                  *user_model.User
+	Branch                string
+	IsSync                bool // True means it's a pull request synchronization, false means it's triggered for pull request merging or updating
+	IsForcePush           bool
+	OldCommitID           string
+	NewCommitID           string
+	SkipHeadPullRequestID int64
 }
 
 // AddTestPullRequestTask adds new test tasks by given head/base repository and head/base branch,
 // and generate new patch for testing as needed.
 func AddTestPullRequestTask(opts TestPullRequestOptions) {
+	_ = SyncPullRequestPush(opts)
+}
+
+// SyncPullRequestPush applies the usual push updates and reports failures that affect merge readiness.
+func SyncPullRequestPush(opts TestPullRequestOptions) (syncErr error) {
 	log.Trace("AddTestPullRequestTask [head_repo_id: %d, head_branch: %s]: finding pull requests", opts.RepoID, opts.Branch)
 	graceful.GetManager().RunWithShutdownContext(func(ctx context.Context) {
 		// this function does a lot of operations to various models, if the process gets killed in the middle,
@@ -451,13 +457,21 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 		repo, err := repo_model.GetRepositoryByID(ctx, opts.RepoID)
 		if err != nil {
 			log.Error("GetRepositoryByID: %v", err)
+			syncErr = err
 			return
 		}
 		// GetUnmergedPullRequestsByHeadInfo() only return open and unmerged PR.
 		headBranchPRs, err := issues_model.GetUnmergedPullRequestsByHeadInfo(ctx, opts.RepoID, opts.Branch)
 		if err != nil {
 			log.Error("Find pull requests [head_repo_id: %d, head_branch: %s]: %v", opts.RepoID, opts.Branch, err)
+			syncErr = err
 			return
+		}
+
+		if opts.SkipHeadPullRequestID != 0 {
+			headBranchPRs = slices.DeleteFunc(headBranchPRs, func(pr *issues_model.PullRequest) bool {
+				return pr.ID == opts.SkipHeadPullRequestID
+			})
 		}
 
 		for _, pr := range headBranchPRs {
@@ -466,7 +480,10 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 			if pr.Flow == issues_model.PullRequestFlowGithub {
 				if err := PushToBaseRepo(ctx, opts.Doer, pr); err != nil {
 					log.Error("PushToBaseRepo: %v", err)
-					StartPullRequestCheckImmediately(ctx, pr) // the check refuses the new head too, so the pull request stops being mergeable
+					syncErr = errors.Join(syncErr, err)
+					if !opts.IsSync {
+						StartPullRequestCheckImmediately(ctx, pr)
+					}
 					continue
 				}
 			} else {
@@ -491,12 +508,15 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 
 			// The caller can be in a goroutine or a "push queue", "conflict check" can be time-consuming,
 			// and the concurrency should be limited, so the conflict check will be done in another queue
-			StartPullRequestCheckImmediately(ctx, pr)
+			if !opts.IsSync {
+				StartPullRequestCheckImmediately(ctx, pr)
+			}
 		}
 
 		if opts.IsSync {
 			if err = headBranchPRs.LoadAttributes(ctx); err != nil {
 				log.Error("PullRequestList.LoadAttributes: %v", err)
+				syncErr = errors.Join(syncErr, err)
 			}
 			if invalidationErr := InvalidateCodeComments(ctx, headBranchPRs, repo, opts.Branch); invalidationErr != nil {
 				log.Error("InvalidateCodeComments: %v", invalidationErr)
@@ -508,6 +528,7 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 						changed, newMergeBase, err := checkIfPRContentChanged(ctx, pr, opts.OldCommitID, opts.NewCommitID)
 						if err != nil {
 							log.Error("checkIfPRContentChanged: %v", err)
+							syncErr = errors.Join(syncErr, err)
 						}
 						if newMergeBase != "" && pr.MergeBase != newMergeBase {
 							pr.MergeBase = newMergeBase
@@ -519,16 +540,19 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 							// Mark old reviews as stale if diff to mergebase has changed
 							if err := issues_model.MarkReviewsAsStale(ctx, pr.IssueID); err != nil {
 								log.Error("MarkReviewsAsStale: %v", err)
+								syncErr = errors.Join(syncErr, err)
 							}
 
 							// dismiss all approval reviews if protected branch rule item enabled.
 							pb, err := git_model.GetFirstMatchProtectedBranchRule(ctx, pr.BaseRepoID, pr.BaseBranch)
 							if err != nil {
 								log.Error("GetFirstMatchProtectedBranchRule: %v", err)
+								syncErr = errors.Join(syncErr, err)
 							}
 							if pb != nil && pb.DismissStaleApprovals {
 								if err := DismissApprovalReviews(ctx, opts.Doer, pr); err != nil {
 									log.Error("DismissApprovalReviews: %v", err)
+									syncErr = errors.Join(syncErr, err)
 								}
 							}
 						}
@@ -553,6 +577,10 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 					notify_service.PullRequestSynchronized(ctx, opts.Doer, pr, opts.OldCommitID, opts.NewCommitID)
 				}
 			}
+			// finish invalidating reviews before a conflict check can trigger auto-merge
+			for _, pr := range headBranchPRs {
+				StartPullRequestCheckImmediately(ctx, pr)
+			}
 		}
 
 		log.Trace("AddTestPullRequestTask [base_repo_id: %d, base_branch: %s]: finding pull requests", opts.RepoID, opts.Branch)
@@ -576,6 +604,7 @@ func AddTestPullRequestTask(opts TestPullRequestOptions) {
 			StartPullRequestCheckDelayable(ctx, pr)
 		}
 	})
+	return syncErr
 }
 
 // checkIfPRContentChanged checks if diff to target branch has changed by push

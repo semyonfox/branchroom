@@ -17,9 +17,11 @@ type PushUpdateOptions struct {
 
 	// FIXME: this struct's design is not right, the changed commits should be in a separate slice
 
-	RefFullName git.RefName // branch, tag or other name to push
-	OldCommitID string
-	NewCommitID string
+	RefFullName           git.RefName // branch, tag or other name to push
+	OldCommitID           string
+	NewCommitID           string
+	PullRequestsSynced    bool
+	SkipHeadPullRequestID int64
 }
 
 // IsNewRef return true if it's a first-time push to a branch, tag or etc.

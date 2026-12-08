@@ -279,25 +279,40 @@ func pushUpdateBranch(ctx context.Context, repo *repo_model.Repository, gitRepo 
 		return nil, fmt.Errorf("newCommit.CommitsBeforeUntil: %w", err)
 	}
 
-	branch := opts.RefFullName.BranchName()
-
-	isForcePush, err := newCommit.IsForcePush(ctx, gitRepo, opts.OldCommitID)
-	if err != nil {
-		log.Error("IsForcePush %s:%s failed: %v", repo.FullName(), branch, err)
+	if !opts.PullRequestsSynced {
+		update, err := pushedPullRequestUpdate(ctx, repo, gitRepo, pusher, opts, newCommit)
+		if err != nil {
+			log.Error("IsForcePush %s:%s failed: %v", repo.FullName(), update.Branch, err)
+		}
+		go pull_service.AddTestPullRequestTask(update)
 	}
-
-	// only update branch can trigger pull request task because the pull request hasn't been created yet when creating a branch
-	go pull_service.AddTestPullRequestTask(pull_service.TestPullRequestOptions{
-		RepoID:      repo.ID,
-		Doer:        pusher,
-		Branch:      branch,
-		IsSync:      true,
-		IsForcePush: isForcePush,
-		OldCommitID: opts.OldCommitID,
-		NewCommitID: opts.NewCommitID,
-	})
 	git.RemoveCommitsCountCache(repo, opts.RefFullName)
 	return l, nil
+}
+
+func pushedPullRequestUpdate(ctx context.Context, repo *repo_model.Repository, gitRepo *git.Repository, pusher *user_model.User, opts *repo_module.PushUpdateOptions, newCommit *git.Commit) (pull_service.TestPullRequestOptions, error) {
+	isForcePush, err := newCommit.IsForcePush(ctx, gitRepo, opts.OldCommitID)
+	return pull_service.TestPullRequestOptions{
+		RepoID:                repo.ID,
+		Doer:                  pusher,
+		Branch:                opts.RefName(),
+		IsSync:                true,
+		IsForcePush:           isForcePush,
+		OldCommitID:           opts.OldCommitID,
+		NewCommitID:           opts.NewCommitID,
+		SkipHeadPullRequestID: opts.SkipHeadPullRequestID,
+	}, err
+}
+
+// SyncPushedPullRequests updates review state before a push option can schedule an auto-merge.
+func SyncPushedPullRequests(ctx context.Context, repo *repo_model.Repository, gitRepo *git.Repository, pusher *user_model.User, opts *repo_module.PushUpdateOptions, newCommit *git.Commit) error {
+	update, err := pushedPullRequestUpdate(ctx, repo, gitRepo, pusher, opts, newCommit)
+	if err != nil {
+		return err
+	}
+	err = pull_service.SyncPullRequestPush(update)
+	opts.PullRequestsSynced = true
+	return err
 }
 
 func pushDeleteBranch(ctx context.Context, repo *repo_model.Repository, pusher *user_model.User, opts *repo_module.PushUpdateOptions) {

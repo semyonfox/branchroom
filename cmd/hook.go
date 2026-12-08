@@ -409,6 +409,11 @@ Gitea or set your environment appropriately.`, "")
 		UserName:        os.Getenv(repo_module.EnvPusherName),
 		UserExtDoerData: os.Getenv(repo_module.EnvPusherExtDoerData),
 	}
+	for option := range gitPushOptionLines {
+		if strings.HasPrefix(option, private.PullRequestPushOptionPrefix) {
+			hookOptions.PullRequestPushOptions = append(hookOptions.PullRequestPushOptions, option)
+		}
+	}
 
 	oldCommitIDs := make([]string, 0, hookBatchSize)
 	newCommitIDs := make([]string, 0, hookBatchSize)
@@ -469,6 +474,15 @@ Gitea or set your environment appropriately.`, "")
 
 func hookPrintResults(results []private.HookPostReceiveBranchResult) {
 	for _, res := range results {
+		if len(res.PushOptionMessages) > 0 {
+			if res.Branch != "" {
+				fmt.Fprintf(os.Stderr, "Pull request options for %q:\n", res.Branch)
+			}
+			for _, message := range res.PushOptionMessages {
+				fmt.Fprintf(os.Stderr, "  %s\n", message)
+			}
+			continue
+		}
 		hookPrintResult(res.Message, res.Create, res.Branch, res.URL)
 	}
 }
@@ -491,16 +505,24 @@ func hookPrintResult(output, isCreate bool, branch, url string) {
 
 func pushOptions() map[string]string {
 	opts := make(map[string]string)
-	if pushCount, err := strconv.Atoi(os.Getenv(private.GitPushOptionCount)); err == nil {
-		for idx := range pushCount {
-			opt := os.Getenv(fmt.Sprintf("GIT_PUSH_OPTION_%d", idx))
-			kv := strings.SplitN(opt, "=", 2)
-			if len(kv) == 2 {
-				opts[kv[0]] = kv[1]
-			}
+	for option := range gitPushOptionLines {
+		if key, value, ok := strings.Cut(option, "="); ok {
+			opts[key] = value
 		}
 	}
 	return opts
+}
+
+func gitPushOptionLines(yield func(string) bool) {
+	count, err := strconv.Atoi(os.Getenv(private.GitPushOptionCount))
+	if err != nil {
+		return
+	}
+	for index := range count {
+		if !yield(os.Getenv(fmt.Sprintf("GIT_PUSH_OPTION_%d", index))) {
+			return
+		}
+	}
 }
 
 func runHookProcReceive(ctx context.Context, c *cli.Command) error {
