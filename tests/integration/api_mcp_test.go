@@ -21,11 +21,13 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/commitstatus"
+	"gitea.dev/modules/git"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
 	"gitea.dev/routers"
+	repo_service "gitea.dev/services/repository"
 	commitstatus_service "gitea.dev/services/repository/commitstatus"
 	"gitea.dev/tests"
 
@@ -113,10 +115,17 @@ func TestMCPGetChecks(t *testing.T) {
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: run.RepoID})
 	run.Repo = repo
 	owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: repo.OwnerID})
+	gitRepo, err := git.OpenRepository(ctx, repo)
+	require.NoError(t, err)
+	defer gitRepo.Close()
+	require.NoError(t, repo_service.SyncBranchesToDB(ctx, repo, owner.ID, gitRepo, []string{repo.DefaultBranch}))
+
 	apiCtx := NewAPITestContext(t, owner.Name, repo.Name)
+	doAPIEditRepository(apiCtx, &api.EditRepoOption{HasPullRequests: new(true), HasActions: new(true)})(t)
 	testCreateFileInBranch(t, owner, repo, createFileInBranchOptions{NewBranch: "mcp-checks"}, map[string]string{"checks.txt": "MCP checks"})
 	pr, err := doAPICreatePullRequest(apiCtx, owner.Name, repo.Name, repo.DefaultBranch, "mcp-checks")(t)
 	require.NoError(t, err)
+	require.NotNil(t, pr.Head)
 	sha := pr.Head.Sha
 
 	createStatus := func(creator *user_model.User, name, target string, state commitstatus.CommitStatusState) {
