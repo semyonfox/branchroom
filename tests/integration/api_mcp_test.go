@@ -15,6 +15,8 @@ import (
 	actions_model "gitea.dev/models/actions"
 	auth_model "gitea.dev/models/auth"
 	git_model "gitea.dev/models/git"
+	issues_model "gitea.dev/models/issues"
+	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
@@ -198,4 +200,94 @@ func testMCPReadAndCommitWithoutClone(t *testing.T, _ *url.URL) {
 	call("commit_files", with(map[string]any{"new_branch": "agent/notes", "message": "add notes", "files": []map[string]any{{"operation": "create", "path": "docs/notes.md", "content": "written by an agent"}}}))
 	assert.Contains(t, call("read_path", with(map[string]any{"path": "docs/notes.md", "ref": "agent/notes"})), "written by an agent")
 	assert.Contains(t, call("compare", with(map[string]any{"base": "master", "head": "agent/notes"})), "+written by an agent")
+}
+
+func TestMCPMerge(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
+		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+		owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: repo.OwnerID})
+		apiCtx := NewAPITestContext(t, owner.Name, repo.Name, auth_model.AccessTokenScopeWriteRepository)
+		identity := &api.AgentIdentity{Agent: "Merge helper", Model: "Test model", Harness: "Test harness"}
+		req := NewRequestWithJSON(t, "POST", "/api/v1/users/user2/tokens", api.CreateAccessTokenOption{
+			Name: "mcp-merge", Scopes: []string{"write:repository"}, AgentIdentity: identity,
+		}).AddBasicAuth("user2")
+		token := DecodeJSON(t, MakeRequest(t, req, http.StatusCreated), api.AccessToken{})
+		call := func(pr api.PullRequest, headSHA string, whenChecksSucceed bool) (string, bool) {
+			t.Helper()
+			req := NewRequestWithJSON(t, "POST", "/api/mcp", map[string]any{
+				"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+				"params": map[string]any{"name": "merge", "arguments": map[string]any{
+					"owner": owner.Name, "repo": repo.Name, "index": pr.Index, "head_sha": headSHA,
+					"when_checks_succeed": whenChecksSucceed, "delete_branch": false,
+				}},
+			}).AddTokenAuth(token.Token)
+			req.Header.Set("Accept", "application/json, text/event-stream")
+			req.Header.Set("MCP-Protocol-Version", "2025-06-18")
+			resp := DecodeJSON(t, MakeRequest(t, req, http.StatusOK), struct {
+				Result struct {
+					IsError bool `json:"isError"`
+					Content []struct {
+						Text string `json:"text"`
+					} `json:"content"`
+				} `json:"result"`
+			}{})
+			require.Len(t, resp.Result.Content, 1)
+			return resp.Result.Content[0].Text, resp.Result.IsError
+		}
+		createPR := func(branch string) api.PullRequest {
+			t.Helper()
+			testCreateFileInBranch(t, owner, repo, createFileInBranchOptions{NewBranch: branch}, map[string]string{branch + ".txt": "MCP merge"})
+			pr, err := doAPICreatePullRequest(apiCtx, owner.Name, repo.Name, repo.DefaultBranch, branch)(t)
+			require.NoError(t, err)
+			return pr
+		}
+		type mergeResult struct {
+			State          string                   `json:"state"`
+			MergeCommitSHA string                   `json:"merge_commit_sha"`
+			Readiness      api.PullRequestReadiness `json:"readiness"`
+		}
+		expectState := func(pr api.PullRequest, state string) mergeResult {
+			t.Helper()
+			body, isError := call(pr, pr.Head.Sha, state == "scheduled")
+			require.False(t, isError, body)
+			var result mergeResult
+			require.NoError(t, json.Unmarshal([]byte(body), &result))
+			assert.Equal(t, state, result.State)
+			assert.Equal(t, pr.Head.Sha, result.Readiness.HeadSHA)
+			assert.NotEmpty(t, result.Readiness.Fingerprint)
+			return result
+		}
+
+		pr := createPR("mcp-merge")
+		body, isError := call(pr, pr.Base.Sha, false)
+		assert.True(t, isError, body)
+		assert.Contains(t, body, "REST returned 409")
+		merged := expectState(pr, "merged")
+		mergedPR := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID, HasMerged: true})
+		assert.Equal(t, mergedPR.MergedCommitID, merged.MergeCommitSHA)
+		assert.NotEmpty(t, merged.MergeCommitSHA)
+		assert.Contains(t, merged.Readiness.Blockers, "closed")
+		comment := unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: mergedPR.IssueID, Type: issues_model.CommentTypeMergePull})
+		credit, err := comment.AgentIdentity(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, token.AgentIdentity, credit)
+
+		pr = createPR("mcp-schedule")
+		protectMergeQueue(t)
+		setMergeQueueStatus(t, pr.Head.Sha, commitstatus.CommitStatusPending)
+		body, isError = call(pr, pr.Base.Sha, true)
+		assert.True(t, isError, body)
+		assert.Contains(t, body, "REST returned 409")
+		unittest.AssertNotExistsBean(t, &pull_model.AutoMerge{PullID: pr.ID})
+		scheduled := expectState(pr, "scheduled")
+		assert.Empty(t, scheduled.MergeCommitSHA)
+		assert.Contains(t, scheduled.Readiness.Blockers, "checks_pending")
+		unittest.AssertExistsAndLoadBean(t, &pull_model.AutoMerge{PullID: pr.ID})
+
+		pr = createPR("mcp-queue")
+		setMergeQueueStatus(t, pr.Head.Sha, commitstatus.CommitStatusSuccess)
+		queued := expectState(pr, "queued")
+		assert.Empty(t, queued.MergeCommitSHA)
+		unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueEntry{PullID: pr.ID, HeadSHA: pr.Head.Sha})
+	})
 }

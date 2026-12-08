@@ -991,6 +991,17 @@ func MergePullRequest(ctx *context.APIContext) {
 	}
 
 	if form.MergeWhenChecksSucceed {
+		if form.HeadCommitID != "" {
+			headSHA, err := pull_service.GetHeadCommitID(ctx, pr)
+			if err != nil {
+				writeMergeError(ctx, err)
+				return
+			}
+			if headSHA != form.HeadCommitID {
+				ctx.APIError(http.StatusConflict, "head out of date")
+				return
+			}
+		}
 		if err := automerge.ScheduleAutoMerge(ctx, ctx.Doer, pr, repo_model.MergeStyle(form.Do), message, deleteBranchAfterMerge); err != nil {
 			ctx.APIErrorAuto(err)
 		} else {

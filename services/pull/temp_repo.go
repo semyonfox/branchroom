@@ -53,6 +53,20 @@ func getPullHeadRef(pr *issues_model.PullRequest) string {
 	return pr.GetGitHeadRefName()
 }
 
+// GetHeadCommitID resolves the current head of a pull request.
+func GetHeadCommitID(ctx context.Context, pr *issues_model.PullRequest) (string, error) {
+	if err := pr.LoadHeadRepo(ctx); err != nil {
+		return "", err
+	}
+	if pr.HeadRepo == nil {
+		return "", &repo_model.ErrRepoNotExist{ID: pr.HeadRepoID}
+	}
+	if err := pr.LoadBaseRepo(ctx); err != nil {
+		return "", err
+	}
+	return git.GetFullCommitID(ctx, pr.HeadRepo, getPullHeadRef(pr))
+}
+
 // createTemporaryRepoForPR creates a temporary repo with "base" for pr.BaseBranch and "tracking" for  pr.HeadBranch
 // it also create a second base branch called "original_base"
 func createTemporaryRepoForPR(ctx context.Context, pr *issues_model.PullRequest) (prCtx *prTmpRepoContext, cancel context.CancelFunc, retErr error) {
