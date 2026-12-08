@@ -138,6 +138,9 @@ func hookPostReceiveQueueUpdates(updates ...*repo_module.PushUpdateOptions) {
 	}
 }
 
+// same limit as GitLab, so a push of many branches can't open a PR for each inside the hook
+const maxPullRequestOptionBranches = 10
+
 func hookPostReceivePullRequestOptions(ctx *gitea_context.PrivateContext, lines []string, updates []*repo_module.PushUpdateOptions) []private.HookPostReceiveBranchResult {
 	opts, warnings := private.ParsePullRequestPushOptions(lines)
 	var results []private.HookPostReceiveBranchResult
@@ -157,6 +160,12 @@ func hookPostReceivePullRequestOptions(ctx *gitea_context.PrivateContext, lines 
 		}
 	}
 	hookPostReceiveQueueUpdates(otherRefs...)
+	if len(branches) > maxPullRequestOptionBranches {
+		hookPostReceiveQueueUpdates(branches...)
+		return append(results, private.HookPostReceiveBranchResult{PushOptionMessages: []string{
+			fmt.Sprintf("Pull request options were ignored: they apply to at most %d branches per push.", maxPullRequestOptionBranches),
+		}})
+	}
 	for _, update := range branches {
 		if messages := hookPostReceiveApplyPullRequestOptions(ctx, update, opts); len(messages) > 0 {
 			results = append(results, private.HookPostReceiveBranchResult{Branch: update.RefName(), PushOptionMessages: messages})

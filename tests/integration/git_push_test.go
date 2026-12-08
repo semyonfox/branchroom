@@ -363,6 +363,15 @@ func TestGitPush(t *testing.T) {
 			assert.Contains(t, resp.Header().Get("Location"), repo.Link()+"/compare/master...")
 			unittest.AssertNotExistsBean(t, &issues_model.PullRequest{HeadRepoID: fork.ID, HeadBranch: forkBranch})
 			unittest.AssertExistsAndLoadBean(t, &repo_model.Release{RepoID: fork.ID, TagName: forkTag})
+
+			var refspecs []string
+			for i := range 11 {
+				refspecs = append(refspecs, fmt.Sprintf("HEAD:refs/heads/many-%d", i))
+			}
+			_, stderr, err = gitcmd.NewCommand("push", "origin", "-o", "merge_request.create").AddDynamicArguments(refspecs...).WithDir(gitPath).RunStdString(t.Context())
+			require.NoError(t, err, "%s", stderr)
+			assert.Contains(t, stderr, "at most 10 branches per push")
+			unittest.AssertNotExistsBean(t, &issues_model.PullRequest{BaseRepoID: repo.ID, HeadBranch: "many-0"})
 		})
 
 		t.Run("VisibilityOption", func(t *testing.T) {
