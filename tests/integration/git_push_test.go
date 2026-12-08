@@ -6,6 +6,7 @@ package integration
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
@@ -24,6 +25,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
+	"gitea.dev/modules/queue"
 	"gitea.dev/modules/secretscan"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
@@ -225,10 +227,11 @@ func TestGitPush(t *testing.T) {
 				Name: "push-pull-request", AutoInit: true, DefaultBranch: "master", Readme: "Default",
 			})
 			require.NoError(t, err)
-			require.NoError(t, git_model.UpdateProtectBranch(t.Context(), repo, &git_model.ProtectedBranch{
+			protection := &git_model.ProtectedBranch{
 				RepoID: repo.ID, RuleName: "master",
-				ProtectedBranchConfig: git_model.ProtectedBranchConfig{RequiredApprovals: 1},
-			}, git_model.WhitelistOptions{}))
+				ProtectedBranchConfig: git_model.ProtectedBranchConfig{RequiredApprovals: 1, IgnoreStaleApprovals: true},
+			}
+			require.NoError(t, git_model.UpdateProtectBranch(t.Context(), repo, protection, git_model.WhitelistOptions{}))
 			for _, name := range []string{"feature", "from push", "updated"} {
 				require.NoError(t, issues_model.NewLabel(t.Context(), &issues_model.Label{RepoID: repo.ID, Name: name, Color: "0052cc"}))
 			}
@@ -260,6 +263,16 @@ func TestGitPush(t *testing.T) {
 			scheduled := unittest.AssertExistsAndLoadBean(t, &pull_model.AutoMerge{PullID: pr.ID})
 			assert.True(t, scheduled.DeleteBranchAfterMerge)
 
+			require.NoError(t, queue.GetManager().FlushAll(t.Context(), 5*time.Second))
+			reviewer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
+			headSHA, err := git.GetFullCommitID(t.Context(), repo, git.BranchPrefix+head)
+			require.NoError(t, err)
+			review, err := issues_model.CreateReview(t.Context(), issues_model.CreateReviewOptions{
+				Issue: pr.Issue, Reviewer: reviewer, Type: issues_model.ReviewTypeApprove, CommitID: headSHA, Official: true,
+			})
+			require.NoError(t, err)
+			require.True(t, issues_model.HasEnoughApprovals(t.Context(), protection, pr))
+
 			_, err = generateCommitWithNewData(t.Context(), testFileSizeSmall, gitPath, "user2@example.com", "User Two", "update-")
 			require.NoError(t, err)
 			withKeyFile(t, "push-options-key", func(keyFile string) {
@@ -286,6 +299,70 @@ func TestGitPush(t *testing.T) {
 			}
 			assert.ElementsMatch(t, []string{"feature", "from push", "updated"}, names)
 			assert.Equal(t, scheduled.ID, unittest.AssertExistsAndLoadBean(t, &pull_model.AutoMerge{PullID: updated.ID}).ID)
+			assert.True(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: review.ID}).Stale)
+			require.NoError(t, queue.GetManager().FlushAll(t.Context(), 5*time.Second))
+			assert.False(t, unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID}).HasMerged)
+
+			const stacked = "stacked"
+			doGitCreateBranch(gitPath, stacked)(t)
+			doGitPushTestRepository(gitPath, "origin", stacked)(t)
+			_, err = generateCommitWithNewData(t.Context(), testFileSizeSmall, gitPath, "user2@example.com", "User Two", "stacked-")
+			require.NoError(t, err)
+			doGitPushTestRepository(gitPath, "origin", stacked, "-o", "merge_request.create", "-o", "merge_request.target="+head)(t)
+			stackedPR, err := issues_model.GetUnmergedPullRequest(t.Context(), repo.ID, repo.ID, stacked, head, issues_model.PullRequestFlowGithub)
+			require.NoError(t, err)
+
+			token := &auth_model.AccessToken{UID: owner.ID, Name: "push-options-repository", Scope: auth_model.AccessTokenScopeWriteRepository}
+			require.NoError(t, auth_model.NewAccessToken(t.Context(), token))
+			tokenRemote := remote
+			tokenRemote.User = url.UserPassword(owner.LowerName, token.Token)
+			doGitAddRemote(gitPath, "scoped", &tokenRemote)(t)
+			_, err = generateCommitWithNewData(t.Context(), testFileSizeSmall, gitPath, "user2@example.com", "User Two", "stacked-update-")
+			require.NoError(t, err)
+			_, stderr, err = gitcmd.NewCommand("push", "scoped", stacked,
+				"-o", "merge_request.create", "-o", "merge_request.description=Still stacked",
+				"-o", "merge_request.label=feature").WithDir(gitPath).RunStdString(t.Context())
+			require.NoError(t, err)
+			assert.Contains(t, stderr, "requires a token with write:issue scope")
+			assert.Equal(t, 1, unittest.GetCount(t, &issues_model.PullRequest{BaseRepoID: repo.ID, HeadBranch: stacked}))
+			require.NoError(t, stackedPR.LoadIssue(t.Context()))
+			assert.Equal(t, "Still stacked", stackedPR.Issue.Content)
+			require.NoError(t, stackedPR.Issue.LoadLabels(t.Context()))
+			assert.Empty(t, stackedPR.Issue.Labels)
+
+			stackedSHA, err := git.GetFullCommitID(t.Context(), repo, git.BranchPrefix+stacked)
+			require.NoError(t, err)
+			ctx := t.Context()
+			require.EventuallyWithT(t, func(t *assert.CollectT) {
+				comments, err := issues_model.FindComments(ctx, &issues_model.FindCommentsOptions{
+					IssueID: stackedPR.IssueID, Type: issues_model.CommentTypePullRequestPush,
+				})
+				require.NoError(t, err)
+				require.Len(t, comments, 2)
+				push, err := comments[1].GetPushActionContent()
+				require.NoError(t, err)
+				assert.Equal(t, []string{stackedSHA}, push.CommitIDs)
+			}, 5*time.Second, 10*time.Millisecond)
+
+			fork, err := repo_service.ForkRepository(t.Context(), reviewer, reviewer, repo_service.ForkRepoOptions{
+				BaseRepo: repo, Name: "push-pull-request-fork",
+			})
+			require.NoError(t, err)
+			forkRemote := *u
+			forkRemote.Path = fork.FullName() + ".git"
+			forkRemote.User = url.UserPassword(reviewer.LowerName, userPassword)
+			doGitAddRemote(gitPath, "fork", &forkRemote)(t)
+			const forkBranch = "fork-topic"
+			const forkTag = "fork-options-tag"
+			require.NoError(t, gitcmd.NewCommand("tag", forkTag).WithDir(gitPath).RunWithStderr(t.Context()))
+			_, stderr, err = gitcmd.NewCommand("push", "fork", stacked+":"+forkBranch, forkTag, "-o", "merge_request.create").WithDir(gitPath).RunStdString(t.Context())
+			require.NoError(t, err, "%s", stderr)
+			assert.Contains(t, stderr, "base repository's compare page")
+			assert.Contains(t, stderr, fork.HTMLURL()+"/pulls/new/"+forkBranch)
+			resp := MakeRequest(t, NewRequest(t, "GET", fork.Link()+"/pulls/new/"+forkBranch), http.StatusSeeOther)
+			assert.Contains(t, resp.Header().Get("Location"), repo.Link()+"/compare/master...")
+			unittest.AssertNotExistsBean(t, &issues_model.PullRequest{HeadRepoID: fork.ID, HeadBranch: forkBranch})
+			unittest.AssertExistsAndLoadBean(t, &repo_model.Release{RepoID: fork.ID, TagName: forkTag})
 		})
 
 		t.Run("VisibilityOption", func(t *testing.T) {

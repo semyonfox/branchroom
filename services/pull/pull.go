@@ -432,13 +432,14 @@ func DisableAutoMergeIfNotWriter(ctx context.Context, doer *user_model.User, pr 
 }
 
 type TestPullRequestOptions struct {
-	RepoID      int64
-	Doer        *user_model.User
-	Branch      string
-	IsSync      bool // True means it's a pull request synchronization, false means it's triggered for pull request merging or updating
-	IsForcePush bool
-	OldCommitID string
-	NewCommitID string
+	RepoID                int64
+	Doer                  *user_model.User
+	Branch                string
+	IsSync                bool // True means it's a pull request synchronization, false means it's triggered for pull request merging or updating
+	IsForcePush           bool
+	OldCommitID           string
+	NewCommitID           string
+	SkipHeadPullRequestID int64
 }
 
 // AddTestPullRequestTask adds new test tasks by given head/base repository and head/base branch,
@@ -467,6 +468,12 @@ func SyncPullRequestPush(opts TestPullRequestOptions) (syncErr error) {
 			return
 		}
 
+		if opts.SkipHeadPullRequestID != 0 {
+			headBranchPRs = slices.DeleteFunc(headBranchPRs, func(pr *issues_model.PullRequest) bool {
+				return pr.ID == opts.SkipHeadPullRequestID
+			})
+		}
+
 		for _, pr := range headBranchPRs {
 			log.Trace("Updating PR[%d]: composing new test task", pr.ID)
 			pr.HeadRepo = repo // avoid loading again
@@ -474,7 +481,9 @@ func SyncPullRequestPush(opts TestPullRequestOptions) (syncErr error) {
 				if err := PushToBaseRepo(ctx, opts.Doer, pr); err != nil {
 					log.Error("PushToBaseRepo: %v", err)
 					syncErr = errors.Join(syncErr, err)
-					StartPullRequestCheckImmediately(ctx, pr) // the check refuses the new head too, so the pull request stops being mergeable
+					if !opts.IsSync {
+						StartPullRequestCheckImmediately(ctx, pr)
+					}
 					continue
 				}
 			} else {
@@ -494,13 +503,14 @@ func SyncPullRequestPush(opts TestPullRequestOptions) (syncErr error) {
 			if opts.IsForcePush {
 				if err := RemoveScheduledAutoMerge(ctx, opts.Doer, pr, "force_pushed"); err != nil {
 					log.Error("RemoveScheduledAutoMerge: %v", err)
-					syncErr = errors.Join(syncErr, err)
 				}
 			}
 
 			// The caller can be in a goroutine or a "push queue", "conflict check" can be time-consuming,
 			// and the concurrency should be limited, so the conflict check will be done in another queue
-			StartPullRequestCheckImmediately(ctx, pr)
+			if !opts.IsSync {
+				StartPullRequestCheckImmediately(ctx, pr)
+			}
 		}
 
 		if opts.IsSync {
@@ -524,7 +534,6 @@ func SyncPullRequestPush(opts TestPullRequestOptions) (syncErr error) {
 							pr.MergeBase = newMergeBase
 							if _, err := pr.UpdateColsIfNotMerged(ctx, "merge_base"); err != nil {
 								log.Error("Update merge base for %-v: %v", pr, err)
-								syncErr = errors.Join(syncErr, err)
 							}
 						}
 						if changed {
@@ -549,11 +558,9 @@ func SyncPullRequestPush(opts TestPullRequestOptions) (syncErr error) {
 						}
 						if err := issues_model.MarkReviewsAsNotStale(ctx, pr.IssueID, opts.NewCommitID); err != nil {
 							log.Error("MarkReviewsAsNotStale: %v", err)
-							syncErr = errors.Join(syncErr, err)
 						}
 						if err = syncCommitDivergence(ctx, pr); err != nil {
 							log.Error("syncCommitDivergence: %v", err)
-							syncErr = errors.Join(syncErr, err)
 						}
 					}
 
@@ -561,7 +568,6 @@ func SyncPullRequestPush(opts TestPullRequestOptions) (syncErr error) {
 						reviewNotifiers, err := issue_service.PullRequestCodeOwnersReview(ctx, pr)
 						if err != nil {
 							log.Error("PullRequestCodeOwnersReview: %v", err)
-							syncErr = errors.Join(syncErr, err)
 						}
 						if len(reviewNotifiers) > 0 {
 							issue_service.ReviewRequestNotify(ctx, pr.Issue, opts.Doer, reviewNotifiers)
@@ -570,6 +576,10 @@ func SyncPullRequestPush(opts TestPullRequestOptions) (syncErr error) {
 
 					notify_service.PullRequestSynchronized(ctx, opts.Doer, pr, opts.OldCommitID, opts.NewCommitID)
 				}
+			}
+			// finish invalidating reviews before a conflict check can trigger auto-merge
+			for _, pr := range headBranchPRs {
+				StartPullRequestCheckImmediately(ctx, pr)
 			}
 		}
 

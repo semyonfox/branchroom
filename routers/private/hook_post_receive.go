@@ -118,25 +118,24 @@ func HookPostReceive(ctx *gitea_context.PrivateContext) {
 	hookPostReceiveUpdateRepoByOptions(ctx, opts, repo) // push options are only honored while the repo is still empty
 	hookPostReceiveSyncDatabaseBranches(ctx, opts, repo, updates)
 
-	var pullRequestResults []private.HookPostReceiveBranchResult
 	if len(opts.PullRequestPushOptions) > 0 {
-		pullRequestResults = hookPostReceivePullRequestOptions(ctx, opts.PullRequestPushOptions, updates)
-	}
-
-	// handle async updates (e.g.: notification, cache management, repo update time, etc.)
-	if err := repo_service.PushUpdates(updates...); err != nil {
-		log.Error("failed to push updates: %v", err)
-	}
-
-	if len(pullRequestResults) > 0 {
-		ctx.JSON(http.StatusOK, private.HookPostReceiveResult{Results: pullRequestResults})
+		results := hookPostReceivePullRequestOptions(ctx, opts.PullRequestPushOptions, updates)
+		ctx.JSON(http.StatusOK, private.HookPostReceiveResult{Results: results})
 		return
 	}
+	hookPostReceiveQueueUpdates(updates...)
+
 	if wasEmpty && !repo.IsFork {
 		ctx.JSON(http.StatusOK, private.HookPostReceiveResult{})
 		return
 	}
 	hookPostReceiveRespondWithTrailer(ctx, opts, repo)
+}
+
+func hookPostReceiveQueueUpdates(updates ...*repo_module.PushUpdateOptions) {
+	if err := repo_service.PushUpdates(updates...); err != nil {
+		log.Error("failed to push updates: %v", err)
+	}
 }
 
 func hookPostReceivePullRequestOptions(ctx *gitea_context.PrivateContext, lines []string, updates []*repo_module.PushUpdateOptions) []private.HookPostReceiveBranchResult {
@@ -145,18 +144,39 @@ func hookPostReceivePullRequestOptions(ctx *gitea_context.PrivateContext, lines 
 	if len(warnings) > 0 {
 		results = append(results, private.HookPostReceiveBranchResult{PushOptionMessages: warnings})
 	}
+	if !opts.Create && opts.Target == "" && opts.Title == nil && opts.Description == nil && !opts.Draft && len(opts.Labels) == 0 && !opts.AutoMerge && !opts.RemoveSourceBranch {
+		hookPostReceiveQueueUpdates(updates...)
+		return results
+	}
+	var branches, otherRefs []*repo_module.PushUpdateOptions
 	for _, update := range updates {
 		if update.RefFullName.IsBranch() && !update.IsDelRef() {
-			messages := pullpush.Apply(ctx, ctx.Repo.Repository, ctx.Repo.GitRepo, ctx.Repo.Permission, ctx.Doer, update, opts)
-			if len(messages) > 0 {
-				results = append(results, private.HookPostReceiveBranchResult{Branch: update.RefName(), PushOptionMessages: messages})
-			}
+			branches = append(branches, update)
+		} else {
+			otherRefs = append(otherRefs, update)
+		}
+	}
+	hookPostReceiveQueueUpdates(otherRefs...)
+	for _, update := range branches {
+		if messages := hookPostReceiveApplyPullRequestOptions(ctx, update, opts); len(messages) > 0 {
+			results = append(results, private.HookPostReceiveBranchResult{Branch: update.RefName(), PushOptionMessages: messages})
 		}
 	}
 	if len(results) == 0 {
 		results = append(results, private.HookPostReceiveBranchResult{PushOptionMessages: []string{"Pull request options require a branch update."}})
 	}
 	return results
+}
+
+func hookPostReceiveApplyPullRequestOptions(ctx *gitea_context.PrivateContext, update *repo_module.PushUpdateOptions, opts private.PullRequestPushOptions) (messages []string) {
+	defer hookPostReceiveQueueUpdates(update)
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			log.Error("apply pull request push options to %s:%s: %v\n%s", update.RepoFullName(), update.RefName(), recovered, log.Stack(2))
+			messages = []string{"Could not apply pull request options."}
+		}
+	}()
+	return pullpush.Apply(ctx, ctx.Repo.Repository, ctx.Repo.GitRepo, ctx.Repo.Permission, ctx.Doer, update, opts)
 }
 
 func hookPostReceiveUpdateRepoByOptions(ctx *gitea_context.PrivateContext, opts *private.HookOptions, repo *repo_model.Repository) {

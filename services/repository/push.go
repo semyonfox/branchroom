@@ -293,13 +293,14 @@ func pushUpdateBranch(ctx context.Context, repo *repo_model.Repository, gitRepo 
 func pushedPullRequestUpdate(ctx context.Context, repo *repo_model.Repository, gitRepo *git.Repository, pusher *user_model.User, opts *repo_module.PushUpdateOptions, newCommit *git.Commit) (pull_service.TestPullRequestOptions, error) {
 	isForcePush, err := newCommit.IsForcePush(ctx, gitRepo, opts.OldCommitID)
 	return pull_service.TestPullRequestOptions{
-		RepoID:      repo.ID,
-		Doer:        pusher,
-		Branch:      opts.RefName(),
-		IsSync:      true,
-		IsForcePush: isForcePush,
-		OldCommitID: opts.OldCommitID,
-		NewCommitID: opts.NewCommitID,
+		RepoID:                repo.ID,
+		Doer:                  pusher,
+		Branch:                opts.RefName(),
+		IsSync:                true,
+		IsForcePush:           isForcePush,
+		OldCommitID:           opts.OldCommitID,
+		NewCommitID:           opts.NewCommitID,
+		SkipHeadPullRequestID: opts.SkipHeadPullRequestID,
 	}, err
 }
 
@@ -309,8 +310,9 @@ func SyncPushedPullRequests(ctx context.Context, repo *repo_model.Repository, gi
 	if err != nil {
 		return err
 	}
+	err = pull_service.SyncPullRequestPush(update)
 	opts.PullRequestsSynced = true
-	return pull_service.SyncPullRequestPush(update)
+	return err
 }
 
 func pushDeleteBranch(ctx context.Context, repo *repo_model.Repository, pusher *user_model.User, opts *repo_module.PushUpdateOptions) {

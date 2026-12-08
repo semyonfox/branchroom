@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	auth_model "gitea.dev/models/auth"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
@@ -31,21 +32,16 @@ import (
 )
 
 func Apply(ctx context.Context, repo *repo_model.Repository, gitRepo *git.Repository, perm access_model.Permission, doer *user_model.User, update *repo_module.PushUpdateOptions, opts private.PullRequestPushOptions) []string {
-	if !opts.Create && opts.Target == "" && opts.Title == nil && opts.Description == nil && !opts.Draft && len(opts.Labels) == 0 && !opts.AutoMerge && !opts.RemoveSourceBranch {
-		return nil
-	}
-	if !repo.AllowsPulls(ctx) {
-		return []string{"Pull requests are disabled in this repository."}
-	}
-	if !perm.CanRead(unit.TypePullRequests) || !perm.CanWrite(unit.TypeCode) {
+	head := update.RefName()
+	canPush := perm.CanWrite(unit.TypeCode)
+	if allowsPulls := repo.AllowsPulls(ctx); !allowsPulls || !perm.CanRead(unit.TypePullRequests) || !canPush {
+		if repo.IsFork && opts.Create && canPush {
+			return forkPullRequestMessage(ctx, repo, head)
+		}
+		if !allowsPulls {
+			return []string{"Pull requests are disabled in this repository."}
+		}
 		return []string{"Permission denied to manage pull requests with this credential."}
-	}
-	head, target := update.RefName(), util.IfZero(opts.Target, repo.DefaultBranch)
-	if head == target {
-		return []string{"The source and target branch must differ."}
-	}
-	if !git.IsBranchExist(ctx, repo, target) {
-		return []string{fmt.Sprintf("Target branch %q does not exist.", target)}
 	}
 
 	release, err := globallock.Lock(ctx, fmt.Sprintf("pull_push_%d:%s", repo.ID, head))
@@ -54,6 +50,27 @@ func Apply(ctx context.Context, repo *repo_model.Repository, gitRepo *git.Reposi
 	}
 	defer release()
 
+	pr, err := findPullRequest(ctx, repo, head, opts.Target)
+	if err != nil && !issues_model.IsErrPullRequestNotExist(err) {
+		return []string{optionFailure("look up pull request", err)}
+	}
+	if pr == nil && opts.Create && repo.IsFork {
+		return forkPullRequestMessage(ctx, repo, head)
+	}
+	target := util.IfZero(opts.Target, repo.DefaultBranch)
+	if pr != nil {
+		target = pr.BaseBranch
+	}
+	if head == target {
+		return []string{"The source and target branch must differ."}
+	}
+	if !git.IsBranchExist(ctx, repo, target) {
+		return []string{fmt.Sprintf("Target branch %q does not exist.", target)}
+	}
+	if pr == nil && !opts.Create {
+		return []string{fmt.Sprintf("No open pull request targets %q. Use merge_request.create to open one.", target)}
+	}
+
 	commit, err := gitRepo.GetBranchCommit(ctx, head)
 	if err != nil {
 		return []string{optionFailure("read source branch", err)}
@@ -61,26 +78,17 @@ func Apply(ctx context.Context, repo *repo_model.Repository, gitRepo *git.Reposi
 	if commit.ID.String() != update.NewCommitID {
 		return []string{"The source branch changed again before the pull request options could be applied."}
 	}
+
 	var messages []string
-	if opts.Draft && len(setting.Repository.PullRequest.WorkInProgressPrefixes) == 0 {
-		messages = append(messages, "merge_request.draft: no draft title prefix is configured")
-		if opts.AutoMerge {
-			messages = append(messages, "merge_request.auto_merge: draft pull requests cannot be merged")
-		}
-		opts.Draft, opts.AutoMerge = false, false
-	}
-	if opts.AutoMerge && update.IsUpdateRef() {
+	if pr != nil && opts.AutoMerge && update.IsUpdateRef() {
 		if err := repo_service.SyncPushedPullRequests(ctx, repo, gitRepo, doer, update, commit); err != nil {
 			messages = append(messages, optionFailure("synchronise pull request before auto-merge", err))
 			opts.AutoMerge = false
 		}
-	}
-	pr, err := issues_model.GetUnmergedPullRequest(ctx, repo.ID, repo.ID, head, target, issues_model.PullRequestFlowGithub)
-	if err != nil && !issues_model.IsErrPullRequestNotExist(err) {
-		return append(messages, optionFailure("look up pull request", err))
-	}
-	if pr == nil && !opts.Create {
-		return append(messages, fmt.Sprintf("No open pull request targets %q. Use merge_request.create to open one.", target))
+		pr, err = issues_model.GetPullRequestByID(ctx, pr.ID)
+		if err != nil {
+			return append(messages, optionFailure("load pull request", err))
+		}
 	}
 
 	cfg := repo.MustGetUnit(ctx, unit.TypePullRequests).PullRequestsConfig()
@@ -89,16 +97,8 @@ func Apply(ctx context.Context, repo *repo_model.Repository, gitRepo *git.Reposi
 		if err != nil {
 			return append(messages, optionFailure("merge_request.create", err))
 		}
+		update.SkipHeadPullRequestID = pr.ID
 		messages = append(messages, fmt.Sprintf("Created %s (target %q)", pr.Issue.HTMLURL(ctx), target))
-		if opts.Title != nil {
-			messages = append(messages, "merge_request.title applied")
-		}
-		if opts.Description != nil {
-			messages = append(messages, "merge_request.description applied")
-		}
-		if opts.Draft {
-			messages = append(messages, "merge_request.draft applied")
-		}
 	} else {
 		if err := pr.LoadIssue(ctx); err != nil {
 			return append(messages, optionFailure("load pull request", err))
@@ -117,6 +117,30 @@ func Apply(ctx context.Context, repo *repo_model.Repository, gitRepo *git.Reposi
 		messages = append(messages, scheduleAutoMerge(ctx, gitRepo, perm, doer, pr, cfg, opts)...)
 	}
 	return messages
+}
+
+func findPullRequest(ctx context.Context, repo *repo_model.Repository, head, target string) (*issues_model.PullRequest, error) {
+	if target == "" {
+		prs, err := issues_model.GetUnmergedPullRequestsByHeadInfo(ctx, repo.ID, head)
+		if err != nil {
+			return nil, err
+		}
+		prs = slices.DeleteFunc(prs, func(pr *issues_model.PullRequest) bool { return pr.BaseRepoID != repo.ID })
+		if len(prs) == 1 {
+			return prs[0], nil
+		}
+		for _, pr := range prs {
+			if pr.BaseBranch == repo.DefaultBranch {
+				return pr, nil
+			}
+		}
+		return nil, issues_model.ErrPullRequestNotExist{HeadRepoID: repo.ID, BaseRepoID: repo.ID, HeadBranch: head, BaseBranch: repo.DefaultBranch}
+	}
+	return issues_model.GetUnmergedPullRequest(ctx, repo.ID, repo.ID, head, target, issues_model.PullRequestFlowGithub)
+}
+
+func forkPullRequestMessage(ctx context.Context, repo *repo_model.Repository, head string) []string {
+	return []string{"Open the pull request from the base repository's compare page: " + repo.HTMLURL(ctx) + "/pulls/new/" + util.PathEscapeSegments(head)}
 }
 
 func createPullRequest(ctx context.Context, repo *repo_model.Repository, gitRepo *git.Repository, perm access_model.Permission, doer *user_model.User, cfg *repo_model.PullRequestsConfig, head, target string, commit *git.Commit, opts private.PullRequestPushOptions) (*issues_model.PullRequest, error) {
@@ -166,41 +190,29 @@ func draftTitle(title string) string {
 }
 
 func editPullRequest(ctx context.Context, perm access_model.Permission, doer *user_model.User, issue *issues_model.Issue, opts private.PullRequestPushOptions) (messages []string) {
-	canEdit := issue.IsPoster(doer.ID) || perm.CanWrite(unit.TypePullRequests)
+	if opts.Title == nil && !opts.Draft && opts.Description == nil {
+		return nil
+	}
+	if !issue.IsPoster(doer.ID) && !perm.CanWrite(unit.TypePullRequests) {
+		return []string{"Permission denied to edit the pull request."}
+	}
 	if opts.Title != nil || opts.Draft {
-		option := "merge_request.title"
-		if opts.Draft {
-			option = "merge_request.draft"
-			if opts.Title != nil {
-				option = "merge_request.title and merge_request.draft"
-			}
-		}
-		title := issue.Title
+		oldTitle := issue.Title
+		title := oldTitle
 		if opts.Title != nil {
 			title = *opts.Title
 		}
-		if opts.Draft || issues_model.HasWorkInProgressPrefix(issue.Title) {
+		if opts.Draft || issues_model.HasWorkInProgressPrefix(oldTitle) {
 			title = draftTitle(title)
 		}
-		if !canEdit {
-			messages = append(messages, option+": permission denied")
-		} else {
-			oldTitle := issue.Title
-			if err := issue_service.ChangeTitle(ctx, issue, doer, title); err != nil {
-				issue.Title = oldTitle
-				messages = append(messages, optionFailure(option, err))
-			} else {
-				messages = append(messages, option+" applied")
-			}
+		if err := issue_service.ChangeTitle(ctx, issue, doer, title); err != nil {
+			issue.Title = oldTitle
+			messages = append(messages, optionFailure("Pull request title", err))
 		}
 	}
 	if opts.Description != nil {
-		if !canEdit {
-			messages = append(messages, "merge_request.description: permission denied")
-		} else if err := issue_service.ChangeContent(ctx, issue, doer, *opts.Description, issue.ContentVersion); err != nil {
+		if err := issue_service.ChangeContent(ctx, issue, doer, *opts.Description, issue.ContentVersion); err != nil {
 			messages = append(messages, optionFailure("merge_request.description", err))
-		} else {
-			messages = append(messages, "merge_request.description applied")
 		}
 	}
 	return messages
@@ -210,15 +222,19 @@ func applyLabels(ctx context.Context, perm access_model.Permission, doer *user_m
 	if len(names) == 0 {
 		return nil
 	}
+	if !perm.CanWrite(unit.TypePullRequests) {
+		return []string{"merge_request.label: permission denied"}
+	}
+	if scope, isToken := user_model.GetDoerTokenScope(doer); isToken {
+		if allowed, err := scope.HasScope(auth_model.AccessTokenScopeWriteIssue); err != nil || !allowed {
+			return []string{"merge_request.label requires a token with write:issue scope."}
+		}
+	}
 	if err := issue.Repo.LoadOwner(ctx); err != nil {
 		return []string{optionFailure("merge_request.label", err)}
 	}
 	for _, name := range names {
 		option := fmt.Sprintf("merge_request.label=%q", name)
-		if !perm.CanWrite(unit.TypePullRequests) {
-			messages = append(messages, option+": permission denied")
-			continue
-		}
 		label, err := issues_model.GetLabelInRepoByName(ctx, issue.RepoID, name)
 		if errors.Is(err, util.ErrNotExist) && issue.Repo.Owner.IsOrganization() {
 			label, err = issues_model.GetLabelInOrgByName(ctx, issue.Repo.OwnerID, name)
@@ -247,15 +263,6 @@ func applyLabels(ctx context.Context, perm access_model.Permission, doer *user_m
 }
 
 func scheduleAutoMerge(ctx context.Context, gitRepo *git.Repository, perm access_model.Permission, doer *user_model.User, pr *issues_model.PullRequest, cfg *repo_model.PullRequestsConfig, opts private.PullRequestPushOptions) (messages []string) {
-	var removalMessage string
-	if opts.RemoveSourceBranch {
-		removalMessage = "merge_request.remove_source_branch: source branch removal could not be scheduled"
-	}
-	defer func() {
-		if removalMessage != "" {
-			messages = append(messages, removalMessage)
-		}
-	}()
 	if opts.Draft {
 		return []string{"merge_request.auto_merge: draft pull requests cannot be merged"}
 	}
@@ -289,12 +296,12 @@ func scheduleAutoMerge(ctx context.Context, gitRepo *git.Repository, perm access
 	var remove *bool
 	if opts.RemoveSourceBranch {
 		if err := repo_service.CanDeleteBranchWithPermission(ctx, pr.HeadRepo, pr.HeadBranch, doer, perm); err != nil {
-			removalMessage = optionFailure("merge_request.remove_source_branch", err)
+			messages = append(messages, optionFailure("merge_request.remove_source_branch", err))
 			remove = new(false)
 		} else if rule, err := git_model.GetFirstMatchProtectedBranchRule(ctx, pr.BaseRepoID, pr.BaseBranch); err != nil {
-			removalMessage = optionFailure("merge_request.remove_source_branch", err)
+			messages = append(messages, optionFailure("merge_request.remove_source_branch", err))
 		} else if rule != nil && rule.RequireMergeQueue {
-			removalMessage = "merge_request.remove_source_branch: the merge queue uses the repository's branch deletion setting"
+			messages = append(messages, "merge_request.remove_source_branch: the merge queue uses the repository's branch deletion setting")
 		} else {
 			remove = new(true)
 		}
@@ -305,21 +312,15 @@ func scheduleAutoMerge(ctx context.Context, gitRepo *git.Repository, perm access
 	}
 	if err := automerge.ScheduleAutoMerge(ctx, doer, pr, style, message, deleteBranch); pull_model.IsErrAlreadyScheduledToAutoMerge(err) {
 		messages = append(messages, "auto-merge already scheduled")
-		if opts.RemoveSourceBranch && remove != nil && *remove {
-			exists, scheduled, err := pull_model.GetScheduledMergeByPullID(ctx, pr.ID)
-			if err == nil && exists && scheduled.DeleteBranchAfterMerge {
-				removalMessage = "Source branch removal already requested after merge"
-			} else {
-				removalMessage = "merge_request.remove_source_branch: existing auto-merge settings were not changed"
-			}
+		if remove != nil && *remove {
+			messages = append(messages, "merge_request.remove_source_branch only applies to a new auto-merge schedule.")
 		}
 	} else if err != nil {
 		messages = append(messages, optionFailure("merge_request.auto_merge", err))
+	} else if remove != nil && *remove {
+		messages = append(messages, "auto-merge scheduled with source branch removal")
 	} else {
 		messages = append(messages, "auto-merge scheduled")
-		if remove != nil && *remove {
-			removalMessage = "Source branch removal requested after merge"
-		}
 	}
 	return messages
 }
