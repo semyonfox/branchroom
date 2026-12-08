@@ -611,6 +611,23 @@ func testAPIPullReviewCommentReply(t *testing.T) {
 	assert.Equal(t, "the reply", reply.Body)
 	assert.Equal(t, parent.ReviewID, reply.ReviewID)
 	assert.Equal(t, "README.md", reply.Path)
+	unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: parent.ID}, "resolve_doer_id = 0")
+
+	resolveReply := &api.CreatePullReviewCommentReplyOptions{Body: "reply and resolve", Resolve: true}
+	unauthorizedUser := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5})
+	unauthorizedToken := getUserToken(t, unauthorizedUser.Name, auth_model.AccessTokenScopeWriteRepository)
+	req = NewRequestWithJSON(t, http.MethodPost, url, resolveReply).AddTokenAuth(unauthorizedToken)
+	resp = MakeRequest(t, req, http.StatusForbidden)
+	assert.Contains(t, resp.Body.String(), "permission to resolve")
+	unittest.AssertNotExistsBean(t, &issues_model.Comment{IssueID: pullIssue.ID, Content: "reply and resolve"})
+
+	replyURL := fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/comments/%d/replies", repo.OwnerName, repo.Name, pullIssue.Index, reply.ID)
+	req = NewRequestWithJSON(t, http.MethodPost, replyURL, resolveReply).AddTokenAuth(token)
+	resp = MakeRequest(t, req, http.StatusCreated)
+	assert.Equal(t, "reply and resolve", DecodeJSON(t, resp, &api.PullReviewComment{}).Body)
+	resolvedParent, err := issues_model.GetCommentByID(t.Context(), parent.ID)
+	require.NoError(t, err)
+	assert.Equal(t, doer.ID, resolvedParent.ResolveDoerID)
 
 	// empty body — caught by binding
 	req = NewRequestWithJSON(t, http.MethodPost, url, &api.CreatePullReviewCommentReplyOptions{}).AddTokenAuth(token)

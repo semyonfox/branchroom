@@ -28845,6 +28845,11 @@
         "body": {
           "type": "string",
           "x-go-name": "Body"
+        },
+        "resolve": {
+          "description": "Resolve the conversation after replying. Requires permission to resolve it.",
+          "type": "boolean",
+          "x-go-name": "Resolve"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
@@ -31810,7 +31815,6 @@
     },
     "InboxAction": {
       "type": "object",
-      "title": "InboxAction links to the next step.",
       "properties": {
         "label": {
           "type": "string",
@@ -31825,7 +31829,6 @@
     },
     "InboxAgent": {
       "type": "object",
-      "title": "InboxAgent identifies the recorded agent and sponsor.",
       "properties": {
         "harness": {
           "type": "string",
@@ -31875,7 +31878,6 @@
     },
     "InboxItem": {
       "type": "object",
-      "title": "InboxItem is an issue or pull request needing attention.",
       "properties": {
         "action": {
           "$ref": "#/definitions/InboxAction"

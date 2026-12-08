@@ -268,12 +268,18 @@ func CreatePullReviewCommentReply(ctx *context.APIContext) {
 		return
 	}
 
-	comment, err := pull_service.CreateCodeComment(ctx,
-		ctx.Doer, ctx.Repo.GitRepo, parent.Issue,
-		parent.Line, opts.Body, parent.TreePath,
-		false, parent.ReviewID,
-		"", nil,
-	)
+	var comment *issues_model.Comment
+	var err error
+	if opts.Resolve {
+		comment, err = pull_service.ReplyAndResolveCodeComment(ctx, ctx.Doer, ctx.Repo.Permission, parent, opts.Body, nil)
+	} else {
+		comment, err = pull_service.CreateCodeComment(ctx,
+			ctx.Doer, ctx.Repo.GitRepo, parent.Issue,
+			parent.Line, opts.Body, parent.TreePath,
+			false, parent.ReviewID,
+			"", nil,
+		)
+	}
 	if err != nil {
 		ctx.APIErrorAuto(err)
 		return

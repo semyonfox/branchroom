@@ -308,10 +308,11 @@ func newServer(c *client) *mcp.Server {
 		text, err := c.json(ctx, "POST", path+"/reviews", api.CreatePullReviewOptions{Event: a.Event, Body: a.Body, CommitID: a.CommitID, Comments: a.Comments})
 		return result(text, err)
 	})
-	mcp.AddTool(s, &mcp.Tool{Name: "reply_to_thread", Description: "Reply to an inline comment by ID."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
+	mcp.AddTool(s, &mcp.Tool{Name: "reply_to_thread", Description: "Reply to an inline PR review comment and optionally resolve the thread."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
 		pullInput
 		CommentID int64  `json:"comment_id"`
 		Body      string `json:"body"`
+		Resolve   bool   `json:"resolve,omitempty"`
 	},
 	) (*mcp.CallToolResult, any, error) {
 		path, err := a.path("pulls")
@@ -321,7 +322,7 @@ func newServer(c *client) *mcp.Server {
 		if a.CommentID <= 0 {
 			return result("", errors.New("comment_id must be positive"))
 		}
-		text, err := c.json(ctx, "POST", fmt.Sprintf("%s/comments/%d/replies", path, a.CommentID), api.CreatePullReviewCommentReplyOptions{Body: a.Body})
+		text, err := c.json(ctx, "POST", fmt.Sprintf("%s/comments/%d/replies", path, a.CommentID), api.CreatePullReviewCommentReplyOptions{Body: a.Body, Resolve: a.Resolve})
 		return result(text, err)
 	})
 	mcp.AddTool(s, &mcp.Tool{Name: "resolve_thread", Description: "Set an inline thread's resolved state by comment ID."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {

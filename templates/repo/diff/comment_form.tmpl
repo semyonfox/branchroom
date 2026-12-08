@@ -31,8 +31,14 @@
 		{{end}}
 
 		<div class="field footer">
-			<div class="flex-text-block tw-justify-end">
+			<div class="flex-text-block tw-justify-end tw-flex-wrap">
 				{{if $replyReviewComment}}
+					{{if .CanResolveOnReply}}
+						<label class="flex-text-inline">
+							<input type="checkbox" name="resolve_comment_id" value="{{$replyReviewComment.ID}}">
+							{{ctx.Locale.Tr "repo.issues.review.resolve_conversation"}}
+						</label>
+					{{end}}
 					<button class="ui submit primary tiny button" type="submit">{{ctx.Locale.Tr "repo.diff.comment.reply"}}</button>
 					<input type="hidden" name="reply" value="{{$replyReviewComment.ReviewID}}">
 					<input type="hidden" name="single_review" value="true">

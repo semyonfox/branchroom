@@ -93,6 +93,26 @@ func CreateCodeComment(ctx *context.Context) {
 		attachments = form.Files
 	}
 
+	if form.ResolveCommentID != 0 {
+		parent, err := issues_model.GetCommentByID(ctx, form.ResolveCommentID)
+		if err != nil {
+			ctx.JSONErrorAuto(err)
+			return
+		}
+		if parent.IssueID != issue.ID {
+			ctx.JSONErrorNotFound()
+			return
+		}
+		parent.Issue = issue
+		comment, err := pull_service.ReplyAndResolveCodeComment(ctx, ctx.Doer, ctx.Repo.Permission, parent, form.Content, attachments)
+		if err != nil {
+			ctx.JSONErrorAuto(err)
+			return
+		}
+		renderConversation(ctx, comment, form.Origin)
+		return
+	}
+
 	comment, err := pull_service.CreateCodeCommentRange(ctx,
 		ctx.Doer,
 		ctx.Repo.GitRepo,
@@ -175,8 +195,12 @@ func UpdateResolveConversation(ctx *context.Context) {
 func renderConversation(ctx *context.Context, comment *issues_model.Comment, origin string) {
 	ctx.Data["PageIsPullFiles"] = origin == "diff"
 
+	var reviewID int64
+	if origin == "timeline" {
+		reviewID = comment.ReviewID
+	}
 	showOutdatedComments := origin == "timeline" || GetShowOutdatedComments(ctx)
-	comments, err := issues_model.FetchCodeCommentsByLine(ctx, comment.Issue, ctx.Doer, comment.TreePath, comment.Line, showOutdatedComments)
+	comments, err := issues_model.FetchCodeCommentsByLine(ctx, comment.Issue, ctx.Doer, comment.TreePath, comment.Line, reviewID, showOutdatedComments)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
