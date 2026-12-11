@@ -518,7 +518,16 @@ func GetIssue(ctx *context.APIContext) {
 		ctx.APIErrorInternal(err)
 		return
 	}
-	ctx.JSON(http.StatusOK, convert.ToAPIIssue(ctx, ctx.Doer, issue))
+	apiIssue := convert.ToAPIIssue(ctx, ctx.Doer, issue)
+	if parent, err := issues_model.GetParentIssue(ctx, issue.ID); err == nil && parent != nil {
+		apiIssue.ParentIssue = convert.ToIssueRef(ctx, parent)
+	}
+	if summaries, err := issues_model.GetSubIssueSummaries(ctx, []int64{issue.ID}); err == nil {
+		if sum, ok := summaries[issue.ID]; ok && sum.Total > 0 {
+			apiIssue.SubIssuesSummary = &api.SubIssuesSummary{Total: sum.Total, Completed: sum.Completed}
+		}
+	}
+	ctx.JSON(http.StatusOK, apiIssue)
 }
 
 func loadAssigneeUserIDs(ctx *context.APIContext, oneAssignee string, multipleAssignees []string) []int64 {
@@ -603,6 +612,13 @@ func CreateIssue(ctx *context.APIContext) {
 			return
 		}
 		issue.MilestoneID = form.Milestone
+		if form.Priority != nil {
+			if !issues_model.ValidPriority(*form.Priority) {
+				ctx.APIError(http.StatusUnprocessableEntity, "invalid priority")
+				return
+			}
+			issue.Priority = *form.Priority
+		}
 		assigneeIDs = loadAssigneeUserIDs(ctx, form.Assignee, form.Assignees)
 		if ctx.Written() {
 			return
@@ -624,6 +640,18 @@ func CreateIssue(ctx *context.APIContext) {
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
+	}
+
+	if form.ParentIndex != nil && *form.ParentIndex > 0 && ctx.Repo.Permission.CanWrite(unit.TypeIssues) {
+		parent, err := issues_model.GetIssueByIndex(ctx, ctx.Repo.Repository.ID, *form.ParentIndex)
+		if err != nil {
+			ctx.APIErrorAuto(err)
+			return
+		}
+		if err := issue_service.AddSubIssue(ctx, parent, issue, ctx.Doer); err != nil {
+			ctx.APIErrorAuto(err)
+			return
+		}
 	}
 
 	if form.Closed && !issue.IsClosed {
@@ -811,6 +839,16 @@ func EditIssue(ctx *context.APIContext) {
 			} else {
 				ctx.APIErrorInternal(err)
 			}
+			return
+		}
+	}
+	if canWrite && form.Priority != nil {
+		if !issues_model.ValidPriority(*form.Priority) {
+			ctx.APIError(http.StatusUnprocessableEntity, "invalid priority")
+			return
+		}
+		if err := issue_service.ChangePriority(ctx, issue, ctx.Doer, *form.Priority); err != nil {
+			ctx.APIErrorInternal(err)
 			return
 		}
 	}

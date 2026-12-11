@@ -46,6 +46,7 @@ type IssuesOptions struct { //nolint:revive // export stutter
 	IncludeMilestones  []string
 	SortType           string
 	IssueIDs           []int64
+	Priorities         []int
 	PullChecks         PullChecksFilter
 	PullReview         PullReviewFilter
 	UpdatedAfterUnix   int64
@@ -100,6 +101,8 @@ func applySorts(sess db.Session, sortType string, priorityRepoID int64) {
 		sess.Asc("issue.num_comments").Desc("issue.created_unix").Desc("issue.id")
 	case "priority":
 		sess.Desc("issue.priority").Desc("issue.created_unix").Desc("issue.id")
+	case "leastpriority":
+		sess.Asc("issue.priority").Desc("issue.created_unix").Desc("issue.id")
 	case "nearduedate":
 		// 253370764800 is 01/01/9999 @ 12:00am (UTC)
 		sess.Join("LEFT", "milestone", "issue.milestone_id = milestone.id").
@@ -230,6 +233,9 @@ func applyRepoConditions(sess db.Session, opts *IssuesOptions) {
 func applyConditions(sess db.Session, opts *IssuesOptions) {
 	if len(opts.IssueIDs) > 0 {
 		sess.In("issue.id", opts.IssueIDs)
+	}
+	if len(opts.Priorities) > 0 {
+		sess.In("issue.priority", opts.Priorities)
 	}
 
 	applyRepoConditions(sess, opts)

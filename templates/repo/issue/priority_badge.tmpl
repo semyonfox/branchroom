@@ -1,0 +1,9 @@
+{{if gt . 0}}
+<span class="task-priority-badge task-priority-{{.}}" title="{{ctx.Locale.Tr "repo.issues.priority"}}">
+	{{- if eq . 4}}{{ctx.Locale.Tr "repo.issues.priority_urgent"}}
+	{{- else if eq . 3}}{{ctx.Locale.Tr "repo.issues.priority_high"}}
+	{{- else if eq . 2}}{{ctx.Locale.Tr "repo.issues.priority_medium"}}
+	{{- else if eq . 1}}{{ctx.Locale.Tr "repo.issues.priority_low"}}
+	{{- end -}}
+</span>
+{{end}}

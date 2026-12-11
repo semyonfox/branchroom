@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	issues_model "gitea.dev/models/issues"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/templates"
@@ -65,6 +66,11 @@ func InboxAction(ctx *context.Context) {
 		return
 	}
 	opts := api.InboxStateOptions{Action: ctx.FormString("action"), Reason: ctx.FormString("reason")}
+	if rawPriority := ctx.FormString("priority"); rawPriority != "" {
+		if p, ok := issues_model.ParsePriority(rawPriority); ok {
+			opts.Priority = &p
+		}
+	}
 	for _, raw := range ids {
 		id, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || id <= 0 {

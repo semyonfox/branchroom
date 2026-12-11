@@ -487,6 +487,7 @@ func prepareBranchroomMigrationTasks() []*migration {
 		newMigration(20, "Add Branchroom environments", v29.AddBranchroomEnvironments),
 		newMigration(21, "Add Branchroom restricted reviews", v29.AddBranchroomReviews),
 		newMigration(22, "Add Branchroom restricted publications", v29.AddBranchroomPublications),
+		newMigration(23, "Add task management schema", v29.AddTaskManagementSchema),
 	}
 }
 

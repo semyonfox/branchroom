@@ -303,6 +303,14 @@ func ViewProject(ctx *context.Context) {
 
 	assigneeID := ctx.FormString("assignee")
 	milestoneID := ctx.FormInt64("milestone")
+	priorityFilter := ctx.FormString("priority")
+	priorities := parsePriorityFilter(priorityFilter)
+	viewMode := ctx.FormString("view")
+	if viewMode != "table" && viewMode != "timeline" {
+		viewMode = "board"
+	}
+	ctx.Data["ProjectViewMode"] = viewMode
+	ctx.Data["PriorityFilter"] = priorityFilter
 
 	var milestoneIDs []int64
 	if milestoneID > 0 {
@@ -316,13 +324,29 @@ func ViewProject(ctx *context.Context) {
 		LabelIDs:     preparedLabelFilter.SelectedLabelIDs,
 		AssigneeID:   assigneeID,
 		MilestoneIDs: milestoneIDs,
+		Priorities:   priorities,
 	})
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
+	var allProjectIssueIDs []int64
 	for _, column := range columns {
 		column.NumIssues = int64(len(issuesMap[column.ID]))
+		for _, iss := range issuesMap[column.ID] {
+			if !iss.IsPull {
+				allProjectIssueIDs = append(allProjectIssueIDs, iss.ID)
+			}
+		}
+	}
+	subSummaries, err := issues_model.GetSubIssueSummaries(ctx, allProjectIssueIDs)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	ctx.Data["SubIssueSummaries"] = subSummaries
+	if viewMode == "timeline" {
+		ctx.Data["ProjectTimeline"] = buildProjectTimeline(columns, issuesMap)
 	}
 
 	if project.CardType != project_model.CardTypeTextOnly {

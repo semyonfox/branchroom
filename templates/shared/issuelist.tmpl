@@ -4,7 +4,7 @@
 	{{$approvalCounts := $root.ApprovalCounts}}
 	{{range $issue := $root.Issues}}
 		{{$queued := and $issue.IsPull $root.QueuedPulls ($root.QueuedPulls.Contains $issue.PullRequest.ID)}}
-		<div class="item">
+		<div class="item js-task-list-row" tabindex="-1" data-issue-index="{{$issue.Index}}" data-issue-priority="{{$issue.Priority}}" data-issue-peek-url="{{if $root.RepoLink}}{{$root.RepoLink}}{{else}}{{$issue.Repo.Link}}{{end}}/issues/{{$issue.Index}}/peek" data-issue-priority-url="{{if $root.RepoLink}}{{$root.RepoLink}}{{else}}{{$issue.Repo.Link}}{{end}}/issues/{{$issue.Index}}/priority">
 
 			<div class="item-leading">
 				{{/* using some tw helpers is the only way to align the checkbox */}}
@@ -20,6 +20,7 @@
 				<div class="item-header">
 					<div class="tw-min-w-0">
 						<a class="list-item-large-title" href="{{if $issue.Link}}{{$issue.Link}}{{else}}{{$root.Link}}/{{$issue.Index}}{{end}}">{{$issue.Title | ctx.RenderUtils.RenderIssueSimpleTitle}}</a>
+						{{template "repo/issue/priority_badge" $issue.Priority}}
 						{{if $issue.IsPull}}
 							{{if (index $root.CommitStatuses $issue.PullRequest.ID)}}
 								{{template "repo/commit_statuses" dict "Status" (index $root.CommitLastStatus $issue.PullRequest.ID) "Statuses" (index $root.CommitStatuses $issue.PullRequest.ID) "AdditionalClasses" "tw-text-16 tw-align-[calc(0.5cap-9px)]"}}
@@ -111,6 +112,14 @@
 							{{svg "octicon-checklist" 14}}{{$tasksDone}} / {{$tasks}}
 							<progress value="{{$tasksDone}}" max="{{$tasks}}"></progress>
 						</span>
+					{{end}}
+					{{if $root.SubIssueSummaries}}
+						{{$subSum := index $root.SubIssueSummaries $issue.ID}}
+						{{if gt $subSum.Total 0}}
+							<span class="task-sub-pill flex-text-inline" title="{{ctx.Locale.Tr "repo.issues.sub_issues"}}">
+								{{svg "octicon-checklist" 12}} {{$subSum.Completed}}/{{$subSum.Total}}
+							</span>
+						{{end}}
 					{{end}}
 					{{if ne $issue.DeadlineUnix 0}}
 						<span class="due-date flex-text-inline {{if $issue.IsOverdue}}tw-text-red{{end}}" data-tooltip-content="{{ctx.Locale.Tr "repo.issues.due_date"}}">

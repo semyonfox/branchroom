@@ -69,6 +69,8 @@ func toIssue(ctx context.Context, doer *user_model.User, issue *issues_model.Iss
 
 		TimeEstimate:   issue.TimeEstimate,
 		ContentVersion: issue.ContentVersion,
+		Priority:       issue.Priority,
+		PriorityLabel:  issues_model.PriorityName(issue.Priority),
 	}
 
 	if issue.Repo != nil {
@@ -139,6 +141,25 @@ func toIssue(ctx context.Context, doer *user_model.User, issue *issues_model.Iss
 	return apiIssue
 }
 
+// ToIssueRef converts an issue into a compact parent/child reference.
+func ToIssueRef(ctx context.Context, issue *issues_model.Issue) *api.IssueRef {
+	if issue == nil {
+		return nil
+	}
+	ref := &api.IssueRef{
+		ID:       issue.ID,
+		Index:    issue.Index,
+		Title:    issue.Title,
+		State:    issue.State(),
+		Priority: issue.Priority,
+		HTMLURL:  issue.HTMLURL(ctx),
+	}
+	if issue.Repo != nil {
+		ref.Repo = issue.Repo.FullName()
+	}
+	return ref
+}
+
 // ToIssueList converts an IssueList to API format
 func ToIssueList(ctx context.Context, doer *user_model.User, il issues_model.IssueList) []*api.Issue {
 	result := make([]*api.Issue, len(il))
@@ -153,8 +174,18 @@ func ToIssueList(ctx context.Context, doer *user_model.User, il issues_model.Iss
 func ToAPIIssueList(ctx context.Context, doer *user_model.User, il issues_model.IssueList) []*api.Issue {
 	result := make([]*api.Issue, len(il))
 	_ = il.LoadPinOrder(ctx)
+	ids := make([]int64, 0, len(il))
+	for _, iss := range il {
+		if !iss.IsPull {
+			ids = append(ids, iss.ID)
+		}
+	}
+	summaries, _ := issues_model.GetSubIssueSummaries(ctx, ids)
 	for i := range il {
 		result[i] = ToAPIIssue(ctx, doer, il[i])
+		if sum, ok := summaries[il[i].ID]; ok && sum.Total > 0 {
+			result[i].SubIssuesSummary = &api.SubIssuesSummary{Total: sum.Total, Completed: sum.Completed}
+		}
 	}
 	return result
 }

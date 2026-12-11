@@ -22,6 +22,9 @@
 			<a class="ui small button" href="{{.RepoLink}}/milestones">{{ctx.Locale.Tr "repo.milestones"}}</a>
 
 			{{if $.ShowNewIssueButton}}
+				<button type="button" class="ui small button js-task-quick-add-trigger" data-quick-add-url="{{.RepoLink}}/issues/quick" data-palette-action="{{ctx.Locale.Tr "repo.issues.quick_add"}}" data-palette-key="c">
+					{{svg "octicon-zap" 14}} {{ctx.Locale.Tr "repo.issues.quick_add"}} <kbd>c</kbd>
+				</button>
 				<a class="ui small primary button issue-list-new" href="{{.RepoLink}}/issues/new{{if .NewIssueChooseTemplate}}/choose{{end}}">{{ctx.Locale.Tr "repo.issues.new"}}</a>
 			{{else if $.ShowNewPullButton}}
 				<a class="ui small primary button new-pr-button issue-list-new" href="{{.PullRequestCtx.MakeDefaultCompareLink .Repository.DefaultBranch}}">{{ctx.Locale.Tr "repo.pulls.new"}}</a>
@@ -29,6 +32,36 @@
 				<a class="ui small primary button issue-list-new" href="{{.PullRequestCtx.MakeDefaultCompareLink .Repository.DefaultBranch}}">{{ctx.Locale.Tr "action.compare_commits_general"}}</a>
 			{{end}}
 		</div>
+
+		{{if and (not .PageIsPullList) (or .SavedViews .IsSigned)}}
+		<div class="task-saved-views-bar flex-text-block tw-mb-3">
+			<span class="tw-text-text-light tw-text-12 tw-font-semibold">{{ctx.Locale.Tr "repo.issues.saved_views"}}:</span>
+			{{range $view := .SavedViews}}
+				<span class="task-saved-view-pill">
+					<a href="{{$.RepoLink}}/issues{{if $view.Query}}?{{$view.Query}}{{end}}" class="muted" data-palette-action="{{ctx.Locale.Tr "repo.issues.saved_views"}}: {{$view.Name}}">{{$view.Name}}</a>
+					{{if and $.IsSigned (or (eq $view.UserID $.SignedUserID) $.CanWriteIssuesOrPulls)}}
+						<form method="post" action="{{$.RepoLink}}/issues/views/{{$view.ID}}/delete" class="tw-inline">
+							<button type="submit" class="task-saved-view-del btn" title="{{ctx.Locale.Tr "repo.issues.delete_view"}}" aria-label="{{ctx.Locale.Tr "repo.issues.delete_view"}}">{{svg "octicon-x" 12}}</button>
+						</form>
+					{{end}}
+				</span>
+			{{end}}
+			{{if .IsSigned}}
+				<details class="task-save-view-details">
+					<summary class="ui mini basic button">{{svg "octicon-bookmark" 12}} {{ctx.Locale.Tr "repo.issues.save_view"}}</summary>
+					<form method="post" action="{{$.RepoLink}}/issues/views" class="task-save-view-form ui form">
+						<input type="hidden" name="query" value="{{.CurrentQuery}}">
+						<input type="hidden" name="sort_type" value="{{.SortType}}">
+						<input type="text" name="name" required maxlength="80" placeholder="{{ctx.Locale.Tr "repo.issues.save_view_name"}}">
+						{{if .CanWriteIssuesOrPulls}}
+							<label class="flex-text-inline tw-text-12"><input type="checkbox" name="is_shared" value="true"> {{ctx.Locale.Tr "repo.issues.save_view_shared"}}</label>
+						{{end}}
+						<button type="submit" class="ui tiny primary button">{{ctx.Locale.Tr "save"}}</button>
+					</form>
+				</details>
+			{{end}}
+		</div>
+		{{end}}
 
 		{{template "repo/issue/filters" .}}
 

@@ -108,6 +108,16 @@ func get(ctx context.Context, doer *user_model.User, kinds []string) (*api.Inbox
 		if err != nil {
 			return nil, fmt.Errorf("get: %w", err)
 		}
+		var nonPullIDs []int64
+		for _, issue := range issues {
+			if !issue.IsPull {
+				nonPullIDs = append(nonPullIDs, issue.ID)
+			}
+		}
+		subSummaries, err := issues_model.GetSubIssueSummaries(ctx, nonPullIDs)
+		if err != nil {
+			return nil, fmt.Errorf("get: %w", err)
+		}
 		reviewed := map[int64]bool{}
 		agentReviews := map[int64]string{}
 		if kind == "decision" {
@@ -152,7 +162,10 @@ func get(ctx context.Context, doer *user_model.User, kinds []string) (*api.Inbox
 			}
 		}
 		for _, issue := range issues {
-			item := api.InboxItem{ID: issue.ID, CreatedAt: issue.CreatedUnix.AsTime(), Kind: "issue", Repo: issue.Repo.FullName(), Index: issue.Index, Title: issue.Title, HTMLURL: issue.HTMLURL(ctx), UpdatedAt: issue.UpdatedUnix.AsTime()}
+			item := api.InboxItem{ID: issue.ID, CreatedAt: issue.CreatedUnix.AsTime(), Kind: "issue", Repo: issue.Repo.FullName(), Index: issue.Index, Title: issue.Title, HTMLURL: issue.HTMLURL(ctx), UpdatedAt: issue.UpdatedUnix.AsTime(), Priority: issue.Priority, PriorityLabel: issues_model.PriorityName(issue.Priority)}
+			if sum, ok := subSummaries[issue.ID]; ok && sum.Total > 0 {
+				item.SubIssues = &api.SubIssuesSummary{Total: sum.Total, Completed: sum.Completed}
+			}
 			if issue.IsPull {
 				item.Kind = "pull"
 			}

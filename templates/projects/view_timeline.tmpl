@@ -1,0 +1,44 @@
+{{$tl := .ProjectTimeline}}
+<div class="ui container task-timeline-wrap">
+	{{if and $tl $tl.Scheduled}}
+		<div class="task-timeline-axis">
+			<span>{{$tl.StartLabel}}</span>
+			<span>{{$tl.EndLabel}}</span>
+		</div>
+		<div class="task-timeline-rows">
+			{{if $tl.ShowToday}}
+				<div class="task-timeline-today" style="--today-pct: {{$tl.TodayPct}}" aria-hidden="true"></div>
+			{{end}}
+			{{range $row := $tl.Scheduled}}
+				<div class="task-timeline-row">
+					<div class="task-timeline-label">
+						<a href="{{$row.Issue.Link}}" class="muted gt-ellipsis">#{{$row.Issue.Index}} {{$row.Issue.Title}}</a>
+						<span class="tw-text-text-light tw-text-12">{{$row.ColumnName}}</span>
+					</div>
+					<div class="task-timeline-track">
+						<a href="{{$row.Issue.Link}}" class="task-timeline-bar{{if $row.IsOverdue}} is-overdue{{end}}{{if $row.Issue.IsClosed}} is-closed{{end}} task-priority-bar-{{$row.Issue.Priority}}" style="left: {{$row.LeftPct}}%; width: {{$row.WidthPct}}%" title="#{{$row.Issue.Index}} {{$row.Issue.Title}} ({{$row.DueDate}})">
+							<span class="gt-ellipsis">{{$row.DueDate}}</span>
+						</a>
+					</div>
+				</div>
+			{{end}}
+		</div>
+	{{else}}
+		<div class="ui message">{{ctx.Locale.Tr "repo.projects.timeline_empty"}}</div>
+	{{end}}
+
+	{{if and $tl $tl.Unscheduled}}
+		<details class="task-timeline-unscheduled tw-mt-4">
+			<summary class="tw-cursor-pointer tw-font-semibold">{{ctx.Locale.Tr "repo.projects.timeline_unscheduled"}} ({{len $tl.Unscheduled}})</summary>
+			<ul class="task-sub-list tw-mt-2">
+				{{range $iss := $tl.Unscheduled}}
+					<li class="task-sub-row">
+						{{template "shared/issueicon" $iss}}
+						<a class="task-sub-link muted" href="{{$iss.Link}}">#{{$iss.Index}} {{$iss.Title}}</a>
+						{{template "repo/issue/priority_badge" $iss.Priority}}
+					</li>
+				{{end}}
+			</ul>
+		</details>
+	{{end}}
+</div>

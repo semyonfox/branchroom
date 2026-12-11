@@ -16,6 +16,23 @@
 	{{end}}
 
 	{{if .Conversation.Linked}}<section class="forge-linked-list"><strong>{{ctx.Locale.Tr "repo.conversation.linked"}}</strong>{{range .Conversation.Linked}}<a class="tw-block tw-py-2" href="{{.Link}}">#{{.Index}} {{.Title}}</a>{{end}}</section>{{end}}
+	{{if or $canEdit (gt .Issue.Priority 0)}}
+		<div class="task-sidebar-priority">
+			<span class="text"><strong>{{ctx.Locale.Tr "repo.issues.priority"}}</strong></span>
+			{{if $canEdit}}
+				<select class="task-inline-select js-task-priority-select tw-mt-1 tw-w-full" data-url="{{$.RepoLink}}/issues/{{.Issue.Index}}/priority" aria-label="{{ctx.Locale.Tr "repo.issues.priority"}}">
+					<option value="0" {{if eq .Issue.Priority 0}}selected{{end}}>{{ctx.Locale.Tr "repo.issues.priority_none"}}</option>
+					<option value="1" {{if eq .Issue.Priority 1}}selected{{end}}>{{ctx.Locale.Tr "repo.issues.priority_low"}}</option>
+					<option value="2" {{if eq .Issue.Priority 2}}selected{{end}}>{{ctx.Locale.Tr "repo.issues.priority_medium"}}</option>
+					<option value="3" {{if eq .Issue.Priority 3}}selected{{end}}>{{ctx.Locale.Tr "repo.issues.priority_high"}}</option>
+					<option value="4" {{if eq .Issue.Priority 4}}selected{{end}}>{{ctx.Locale.Tr "repo.issues.priority_urgent"}}</option>
+				</select>
+			{{else}}
+				<div class="tw-mt-1">{{template "repo/issue/priority_badge" .Issue.Priority}}</div>
+			{{end}}
+		</div>
+		<div class="divider"></div>
+	{{end}}
 	{{if or $canEdit .Issue.Labels}}
 		{{template "repo/issue/sidebar/label_list" $meta}}
 	{{end}}

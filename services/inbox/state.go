@@ -114,6 +114,17 @@ func applyItem(ctx context.Context, doer *user_model.User, id int64, opts api.In
 			return errors.New("choose a close reason")
 		}
 		return issue_service.CloseIssueWithComment(ctx, issue, doer, "Close reason: "+opts.Reason+".")
+	case "priority":
+		if issue.Repo.IsArchived {
+			return errors.New("repository is archived")
+		}
+		if !permission.CanWriteIssuesOrPulls(issue.IsPull) {
+			return errors.New("cannot change priority on this item")
+		}
+		if opts.Priority == nil || !issues_model.ValidPriority(*opts.Priority) {
+			return errors.New("invalid priority")
+		}
+		return issue_service.ChangePriority(ctx, issue, doer, *opts.Priority)
 	default:
 		return errors.New("unknown inbox action")
 	}

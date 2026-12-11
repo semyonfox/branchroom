@@ -75,14 +75,14 @@ type Issue struct {
 	isMilestoneLoaded bool                     `xorm:"-"`
 	Projects          []*project_model.Project `xorm:"-"`
 	isProjectsLoaded  bool                     `xorm:"-"`
-	Priority          int
-	AssigneeID        int64            `xorm:"-"`
-	Assignee          *user_model.User `xorm:"-"`
-	isAssigneeLoaded  bool             `xorm:"-"`
-	IsClosed          bool             `xorm:"INDEX(repo_closed_pull)"`
-	IsRead            bool             `xorm:"-"`
-	IsPull            bool             `xorm:"INDEX(repo_closed_pull)"` // Indicates whether is a pull request or not.
-	PullRequest       *PullRequest     `xorm:"-"`
+	Priority          int                      `xorm:"INDEX"`
+	AssigneeID        int64                    `xorm:"-"`
+	Assignee          *user_model.User         `xorm:"-"`
+	isAssigneeLoaded  bool                     `xorm:"-"`
+	IsClosed          bool                     `xorm:"INDEX(repo_closed_pull)"`
+	IsRead            bool                     `xorm:"-"`
+	IsPull            bool                     `xorm:"INDEX(repo_closed_pull)"` // Indicates whether is a pull request or not.
+	PullRequest       *PullRequest             `xorm:"-"`
 	NumComments       int
 
 	// TODO: ISSUE-SIDEBAR-REF-SELECTOR: see "repo/issue/branch_selector_field.tmpl"

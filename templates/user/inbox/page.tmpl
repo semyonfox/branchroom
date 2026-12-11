@@ -27,6 +27,16 @@
      <button type="submit" class="ui small button tw-min-h-[44px]" disabled name="action" value="snooze-day" data-palette-action="{{ctx.Locale.Tr "inbox.snooze_day"}}" data-palette-key="s">{{ctx.Locale.Tr "inbox.snooze_day"}} <kbd>s</kbd></button>
      <button type="submit" class="ui small button tw-min-h-[44px]" disabled name="action" value="snooze-week" data-palette-action="{{ctx.Locale.Tr "inbox.snooze_week"}}" data-palette-key="">{{ctx.Locale.Tr "inbox.snooze_week"}}</button>
      <button type="submit" class="ui small button tw-min-h-[44px]" disabled name="action" value="assign" data-palette-action="{{ctx.Locale.Tr "inbox.assign"}}" data-palette-key="a">{{ctx.Locale.Tr "inbox.assign"}}</button>
+     <label for="inbox-priority" class="tw-sr-only">{{ctx.Locale.Tr "inbox.priority"}}</label>
+     <select id="inbox-priority" name="priority" class="forge-inbox-reason">
+      <option value="">{{ctx.Locale.Tr "inbox.priority"}}</option>
+      <option value="urgent">{{ctx.Locale.Tr "repo.issues.priority_urgent"}}</option>
+      <option value="high">{{ctx.Locale.Tr "repo.issues.priority_high"}}</option>
+      <option value="medium">{{ctx.Locale.Tr "repo.issues.priority_medium"}}</option>
+      <option value="low">{{ctx.Locale.Tr "repo.issues.priority_low"}}</option>
+      <option value="none">{{ctx.Locale.Tr "repo.issues.priority_none"}}</option>
+     </select>
+     <button type="submit" class="ui small button tw-min-h-[44px]" disabled name="action" value="priority">{{ctx.Locale.Tr "inbox.set_priority"}}</button>
      <label for="inbox-close-reason" class="tw-sr-only">{{ctx.Locale.Tr "inbox.close_reason"}}</label>
      <select id="inbox-close-reason" name="reason" class="forge-inbox-reason">
       <option value="">{{ctx.Locale.Tr "inbox.choose_close_reason"}}</option>
@@ -43,7 +53,7 @@
       <label class="forge-inbox-select"><input type="checkbox" name="items" value="{{$item.ID}}" aria-label="{{ctx.Locale.Tr "inbox.select" $item.Title}}"></label>
       <div class="forge-inbox-content">
        <a class="forge-inbox-title" href="{{$item.HTMLURL}}">{{$item.Title}}</a>
-       <div class="forge-inbox-meta"><span>{{$item.Repo}} #{{$item.Index}} · {{$item.Kind}}</span>{{if $item.Size}}<span class="ui basic label">{{$item.Size}}</span>{{end}}{{if $item.Agent}}{{template "shared/agent_label" (dict "Agent" $item.Agent.Name "TaskURL" $item.Agent.TaskURL "Model" $item.Agent.Model "Harness" $item.Agent.Harness "Sponsor" $item.Agent.Sponsor)}}{{else if $item.Trust}}<span>{{$item.Trust}}</span>{{end}}{{if $item.Checks}}<span>{{ctx.Locale.Tr "inbox.checks"}}: {{$item.Checks}}</span>{{end}}{{DateUtils.TimeSince $item.CreatedAt}}</div>
+       <div class="forge-inbox-meta">{{template "repo/issue/priority_badge" $item.Priority}}{{if $item.SubIssues}}<span class="task-sub-pill">{{svg "octicon-checklist" 12}} {{$item.SubIssues.Completed}}/{{$item.SubIssues.Total}}</span>{{end}}<span>{{$item.Repo}} #{{$item.Index}} · {{$item.Kind}}</span>{{if $item.Size}}<span class="ui basic label">{{$item.Size}}</span>{{end}}{{if $item.Agent}}{{template "shared/agent_label" (dict "Agent" $item.Agent.Name "TaskURL" $item.Agent.TaskURL "Model" $item.Agent.Model "Harness" $item.Agent.Harness "Sponsor" $item.Agent.Sponsor)}}{{else if $item.Trust}}<span>{{$item.Trust}}</span>{{end}}{{if $item.Checks}}<span>{{ctx.Locale.Tr "inbox.checks"}}: {{$item.Checks}}</span>{{end}}{{DateUtils.TimeSince $item.CreatedAt}}</div>
        {{if $item.Reason}}<div class="text light-2">{{$item.Reason}}</div>{{end}}
       </div>
       <a class="ui small basic button forge-inbox-primary" href="{{AppSubUrl}}/inbox/next?view={{$.InboxView}}&to={{$item.ID}}" data-palette-action="{{$item.Action.Label}} {{$item.Title}}" data-palette-key="enter">{{$item.Action.Label}}</a>

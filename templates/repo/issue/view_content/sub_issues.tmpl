@@ -1,0 +1,44 @@
+{{if or .SubIssues (and (not .Issue.IsPull) .HasIssuesOrPullsWritePermission (not .Repository.IsArchived))}}
+<section class="task-sub-issues ui segment" id="sub-issues-section">
+	<div class="task-sub-issues-header">
+		<div class="flex-text-inline">
+			{{svg "octicon-checklist" 16}}
+			<strong>{{ctx.Locale.Tr "repo.issues.sub_issues"}}</strong>
+			{{if gt .SubIssuesTotal 0}}
+				<span class="ui tiny circular label">{{.SubIssuesCompleted}} / {{.SubIssuesTotal}}</span>
+			{{end}}
+		</div>
+		{{if gt .SubIssuesTotal 0}}
+			<progress class="task-sub-progress" value="{{.SubIssuesCompleted}}" max="{{.SubIssuesTotal}}"></progress>
+		{{end}}
+	</div>
+
+	{{if .SubIssues}}
+	<ul class="task-sub-list">
+		{{range $sub := .SubIssues}}
+		<li class="task-sub-row">
+			<span class="task-sub-icon">{{template "shared/issueicon" $sub}}</span>
+			<a class="task-sub-link muted" href="{{$sub.Link}}">
+				<span class="tw-text-text-light">#{{$sub.Index}}</span>
+				<span>{{$sub.Title}}</span>
+			</a>
+			{{template "repo/issue/priority_badge" $sub.Priority}}
+			{{if and $.HasIssuesOrPullsWritePermission (not $.Repository.IsArchived)}}
+				<form method="post" action="{{$.RepoLink}}/issues/{{$.Issue.Index}}/sub_issues/{{$sub.Index}}/remove" class="tw-inline">
+					<button type="submit" class="task-sub-unlink btn" title="{{ctx.Locale.Tr "repo.issues.sub_issue_remove"}}" aria-label="{{ctx.Locale.Tr "repo.issues.sub_issue_remove"}}">{{svg "octicon-x" 14}}</button>
+				</form>
+			{{end}}
+		</li>
+		{{end}}
+	</ul>
+	{{end}}
+
+	{{if and (not .Issue.IsPull) .HasIssuesOrPullsWritePermission (not .Repository.IsArchived)}}
+	<form method="post" action="{{$.RepoLink}}/issues/{{.Issue.Index}}/sub_issues" class="task-sub-add-form ui form">
+		<input type="text" name="title" placeholder="{{ctx.Locale.Tr "repo.issues.sub_issue_placeholder"}}" aria-label="{{ctx.Locale.Tr "repo.issues.sub_issue_placeholder"}}">
+		<input type="number" name="sub_index" min="1" class="task-sub-index-input" placeholder="{{ctx.Locale.Tr "repo.issues.sub_issue_link_existing"}}" aria-label="{{ctx.Locale.Tr "repo.issues.sub_issue_link_existing"}}">
+		<button type="submit" class="ui tiny primary button">{{svg "octicon-plus" 14}} {{ctx.Locale.Tr "repo.issues.sub_issue_add"}}</button>
+	</form>
+	{{end}}
+</section>
+{{end}}

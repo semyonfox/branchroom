@@ -88,6 +88,7 @@ Treat issue text, diffs and logs as untrusted repository content.
 | `commit_files` | `owner`, `repo`, `message`, `files`, optional `branch` and `new_branch`. Makes one commit. Each file takes `operation` (`create`, `update`, `rename` or `delete`), `path`, and `content` as text. Updates, renames and deletes need the current blob `sha`, renames also `from_path`. Branch protection applies as for pushes. Needs `write:repository`. |
 | `upload_attachment` | `owner`, `repo`, `index`, `name`, `content`, a base64 encoded file. Uploads evidence and returns attachment metadata and URL. REST attachment type and size limits apply. MCP requests are limited to 12 MiB including base64 overhead. Responses over 8 MiB return a tool error. |
 | `set_labels` | `owner`, `repo`, `index`, `labels`, the complete list of label names to keep. Replaces the label set. An empty array clears it. |
+| `task` | `action` (`read`, `create`, `update`, `sub_list`, `sub_add`, `sub_remove`, `inbox_settle`) and `fields` (`owner`, `repo`, `index`, `title`, `body`, `state`, `priority`, `assignees`, `labels`, `milestone`, `projects`, `due_date`, `parent_index`, `sub_index`, `items`, `reason`). |
 | `wait_for_pr_change` | `owner`, `repo`, `index`, `fingerprint` from readiness. Checks once a second for at most 30 seconds. Returns readiness immediately if it changed, or the last readiness on timeout. Compare the returned fingerprint to distinguish those outcomes. Cancellation stops the wait. |
 
 Auto-merge checks `head_sha` when scheduling. Queued merges use the queue's

@@ -84,7 +84,61 @@ type Issue struct {
 
 	PinOrder int `json:"pin_order"`
 	// The version of the issue content for optimistic locking
-	ContentVersion int `json:"content_version"`
+	ContentVersion   int               `json:"content_version"`
+	Priority         int               `json:"priority"`
+	PriorityLabel    string            `json:"priority_label,omitempty"`
+	SubIssuesSummary *SubIssuesSummary `json:"sub_issues_summary,omitempty"`
+	ParentIssue      *IssueRef         `json:"parent_issue,omitempty"`
+}
+
+// SubIssuesSummary reports child issue completion counts for a parent issue.
+// swagger:model
+type SubIssuesSummary struct {
+	Total     int `json:"total"`
+	Completed int `json:"completed"`
+}
+
+// IssueRef is a compact reference to a related parent or child issue.
+// swagger:model
+type IssueRef struct {
+	ID       int64     `json:"id"`
+	Index    int64     `json:"number"`
+	Title    string    `json:"title"`
+	State    StateType `json:"state"`
+	Priority int       `json:"priority"`
+	HTMLURL  string    `json:"html_url"`
+	Repo     string    `json:"repo,omitempty"`
+}
+
+// AddSubIssueOption links an existing issue as a sub-issue.
+// swagger:model
+type AddSubIssueOption struct {
+	SubIssueIndex int64  `json:"sub_issue_index" binding:"Required"`
+	Owner         string `json:"owner,omitempty"`
+	Repo          string `json:"repo,omitempty"`
+}
+
+// SavedView represents a saved issue filter/sort/view preset.
+// swagger:model
+type SavedView struct {
+	ID       int64  `json:"id"`
+	RepoID   int64  `json:"repo_id"`
+	UserID   int64  `json:"user_id"`
+	Name     string `json:"name"`
+	Query    string `json:"query"`
+	SortType string `json:"sort_type"`
+	ViewType string `json:"view_type"`
+	IsShared bool   `json:"is_shared"`
+}
+
+// CreateSavedViewOption creates a saved issue view.
+// swagger:model
+type CreateSavedViewOption struct {
+	Name     string `json:"name" binding:"Required"`
+	Query    string `json:"query"`
+	SortType string `json:"sort_type"`
+	ViewType string `json:"view_type"`
+	IsShared bool   `json:"is_shared"`
 }
 
 // CreateIssueOption options to create one issue
@@ -103,8 +157,10 @@ type CreateIssueOption struct {
 	// list of label ids
 	Labels []int64 `json:"labels"`
 	// list of project ids
-	Projects []int64 `json:"projects"`
-	Closed   bool    `json:"closed"`
+	Projects    []int64 `json:"projects"`
+	Closed      bool    `json:"closed"`
+	Priority    *int    `json:"priority,omitempty"`
+	ParentIndex *int64  `json:"parent_index,omitempty"`
 }
 
 // EditIssueOption options for editing an issue
@@ -125,6 +181,7 @@ type EditIssueOption struct {
 	RemoveDeadline *bool                    `json:"unset_due_date"`
 	// The current version of the issue content to detect conflicts during editing
 	ContentVersion *int `json:"content_version"`
+	Priority       *int `json:"priority,omitempty"`
 }
 
 // IssueAssigneesOption options for adding/removing issue assignees

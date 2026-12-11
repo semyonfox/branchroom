@@ -19,20 +19,23 @@ type InboxGroup struct {
 }
 
 type InboxItem struct {
-	ID        int64       `json:"id"`
-	CreatedAt time.Time   `json:"created_at"`
-	Size      string      `json:"size,omitempty"`
-	Trust     string      `json:"trust,omitempty"`
-	Checks    string      `json:"checks,omitempty"`
-	Kind      string      `json:"kind"`
-	Repo      string      `json:"repo"`
-	Index     int64       `json:"index"`
-	Title     string      `json:"title"`
-	HTMLURL   string      `json:"html_url"`
-	UpdatedAt time.Time   `json:"updated_at"`
-	Reason    string      `json:"reason"`
-	Action    InboxAction `json:"action"`
-	Agent     *InboxAgent `json:"agent,omitempty"`
+	ID            int64             `json:"id"`
+	CreatedAt     time.Time         `json:"created_at"`
+	Size          string            `json:"size,omitempty"`
+	Trust         string            `json:"trust,omitempty"`
+	Checks        string            `json:"checks,omitempty"`
+	Kind          string            `json:"kind"`
+	Repo          string            `json:"repo"`
+	Index         int64             `json:"index"`
+	Title         string            `json:"title"`
+	HTMLURL       string            `json:"html_url"`
+	UpdatedAt     time.Time         `json:"updated_at"`
+	Reason        string            `json:"reason"`
+	Action        InboxAction       `json:"action"`
+	Agent         *InboxAgent       `json:"agent,omitempty"`
+	Priority      int               `json:"priority,omitempty"`
+	PriorityLabel string            `json:"priority_label,omitempty"`
+	SubIssues     *SubIssuesSummary `json:"sub_issues,omitempty"`
 }
 
 type InboxAction struct {
@@ -51,9 +54,10 @@ type InboxAgent struct {
 // InboxStateOptions applies one action to at most 100 issue IDs.
 // swagger:model
 type InboxStateOptions struct {
-	Items  []int64 `json:"items"`
-	Action string  `json:"action"`
-	Reason string  `json:"reason,omitempty"`
+	Items    []int64 `json:"items"`
+	Action   string  `json:"action"`
+	Reason   string  `json:"reason,omitempty"`
+	Priority *int    `json:"priority,omitempty"`
 }
 
 // swagger:model InboxStateResult
