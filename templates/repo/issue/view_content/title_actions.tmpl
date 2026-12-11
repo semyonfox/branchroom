@@ -3,6 +3,7 @@
  <div class="menu">
 {{if not .Issue.IsPull}}<a class="item" href="{{.RepoLink}}/issues/new{{if .NewIssueChooseTemplate}}/choose{{end}}">{{ctx.Locale.Tr "repo.issues.new"}}</a>{{end}}
  <button type="button" class="item btn" data-clipboard-text="{{.Repository.FullName}}#{{.Issue.Index}}">{{ctx.Locale.Tr "repo.conversation.copy_reference"}}</button>
+ {{if not .Issue.IsPull}}<button type="button" class="item btn js-task-copy-branch" data-issue-index="{{.Issue.Index}}" data-issue-title="{{.Issue.Title}}" data-issue-type="{{if .IssueTaskMeta}}{{.IssueTaskMeta.IssueType}}{{end}}" data-palette-action="{{ctx.Locale.Tr "repo.issues.copy_branch_name"}}">{{svg "octicon-git-branch"}} {{ctx.Locale.Tr "repo.issues.copy_branch_name"}}</button>{{end}}
  {{if and .IsSigned (not .Repository.IsArchived)}}<button type="button" class="item btn reference-issue" data-target="{{.Issue.HashTag}}-raw" data-modal="#reference-issue-modal" data-poster="{{.Issue.Poster.GetDisplayName}}" data-poster-username="{{.Issue.Poster.Name}}" data-reference="{{.Issue.HTMLURL ctx}}">{{ctx.Locale.Tr "repo.issues.context.reference_issue"}}</button>{{end}}
 {{if and .IsRepoAdmin (not .Repository.IsArchived)}}
 

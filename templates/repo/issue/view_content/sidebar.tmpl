@@ -18,14 +18,7 @@
 	{{if .Conversation.Linked}}<section class="forge-linked-list"><strong>{{ctx.Locale.Tr "repo.conversation.linked"}}</strong>{{range .Conversation.Linked}}<a class="tw-block tw-py-2" href="{{.Link}}">#{{.Index}} {{.Title}}</a>{{end}}</section>{{end}}
 	{{if or $canEdit (gt .Issue.Priority 0)}}
 		<div class="task-sidebar-priority">
-			<div class="flex-text-inline tw-justify-between tw-w-full">
-				<span class="text"><strong>{{ctx.Locale.Tr "repo.issues.priority"}}</strong></span>
-				{{if not .Issue.IsPull}}
-					<button type="button" class="btn task-copy-branch-btn js-task-copy-branch" data-issue-index="{{.Issue.Index}}" data-issue-title="{{.Issue.Title}}" data-issue-type="{{if .IssueTaskMeta}}{{.IssueTaskMeta.IssueType}}{{end}}" data-palette-action="{{ctx.Locale.Tr "repo.issues.copy_branch_name"}}" title="{{ctx.Locale.Tr "repo.issues.copy_branch_name"}}">
-						{{svg "octicon-git-branch" 12}} {{ctx.Locale.Tr "repo.issues.copy_branch_name"}}
-					</button>
-				{{end}}
-			</div>
+			<span class="text"><strong>{{ctx.Locale.Tr "repo.issues.priority"}}</strong></span>
 			{{if $canEdit}}
 				<select class="task-inline-select js-task-priority-select tw-mt-1 tw-w-full" data-priority="{{.Issue.Priority}}" data-url="{{$.RepoLink}}/issues/{{.Issue.Index}}/priority" aria-label="{{ctx.Locale.Tr "repo.issues.priority"}}">
 					<option value="0" {{if eq .Issue.Priority 0}}selected{{end}}>{{ctx.Locale.Tr "repo.issues.priority_none"}}</option>

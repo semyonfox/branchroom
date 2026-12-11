@@ -4,7 +4,7 @@ import {parseQuickAddInput} from './task-quick-add.ts';
 test('parseQuickAddInput extracts priority, due date, labels, assignees, type, recurrence, and parent', () => {
   const now = new Date(2026, 11, 11);
   const parsed = parseQuickAddInput('Fix login timeout p1 type:bug every:weekly due:tomorrow @alice #bug #auth ^42', now);
-  expect(parsed).toEqual({
+  expect(parsed).toMatchObject({
     title: 'Fix login timeout',
     priority: 4,
     priorityLabel: 'urgent',
@@ -15,6 +15,9 @@ test('parseQuickAddInput extracts priority, due date, labels, assignees, type, r
     issueType: 'bug',
     recurRule: 'weekly',
   });
+  expect(parsed.chips.map((chip) => chip.token)).toEqual([
+    'p1', 'type:bug', 'every:weekly', 'due:tomorrow', '@alice', '#bug', '#auth', '^42',
+  ]);
 });
 
 test('parseQuickAddInput handles relative days, weekdays, and explicit dates', () => {
@@ -41,4 +44,21 @@ test('parseQuickAddInput preserves numeric #123 references in title', () => {
   const parsed = parseQuickAddInput('Follow up on #123 with tests');
   expect(parsed.title).toBe('Follow up on #123 with tests');
   expect(parsed.labels).toEqual([]);
+});
+
+test('parseQuickAddInput accepts prefix-free dates and bare every weekly', () => {
+  const now = new Date(2026, 11, 11);
+  const today = parseQuickAddInput('Write notes today', now);
+  expect(today).toMatchObject({title: 'Write notes', dueDate: '2026-12-11'});
+  expect(today.chips.map((chip) => chip.token)).toEqual(['today']);
+  expect(parseQuickAddInput('Write notes tomorrow', now).dueDate).toBe('2026-12-12');
+  expect(parseQuickAddInput('Write notes tmr', now).dueDate).toBe('2026-12-12');
+  expect(parseQuickAddInput('Plan nextweek', now)).toMatchObject({title: 'Plan', dueDate: '2026-12-18'});
+  expect(parseQuickAddInput('Meet mon', now).dueDate).toBe('2026-12-14');
+  expect(parseQuickAddInput('Wait 3d', now)).toMatchObject({title: 'Wait', dueDate: '2026-12-14'});
+  expect(parseQuickAddInput('Standup sun', now).dueDate).toBe('2026-12-13');
+  const weekly = parseQuickAddInput('Digest every weekly', now);
+  expect(weekly).toMatchObject({title: 'Digest', recurRule: 'weekly'});
+  expect(weekly.chips.map((chip) => chip.token)).toEqual(['every weekly']);
+  expect(parseQuickAddInput('Standup every', now).title).toBe('Standup every');
 });

@@ -34,7 +34,7 @@
 					</td>
 					<td class="collapsing">
 						{{if $canWrite}}
-							<select class="task-inline-select js-task-priority-select" data-priority="{{$issue.Priority}}" data-url="{{$issue.Repo.Link}}/issues/{{$issue.Index}}/priority" aria-label="{{ctx.Locale.Tr "repo.issues.priority"}}">
+							<select class="task-inline-select js-task-priority-select" data-priority="{{$issue.Priority}}" data-url="{{$issue.Repo.Link}}/issues/{{$issue.Index}}/priority" aria-label="{{ctx.Locale.Tr "repo.issues.priority"}} #{{$issue.Index}}">
 								<option value="0" {{if eq $issue.Priority 0}}selected{{end}}>{{ctx.Locale.Tr "repo.issues.priority_none"}}</option>
 								<option value="1" {{if eq $issue.Priority 1}}selected{{end}}>{{ctx.Locale.Tr "repo.issues.priority_low"}}</option>
 								<option value="2" {{if eq $issue.Priority 2}}selected{{end}}>{{ctx.Locale.Tr "repo.issues.priority_medium"}}</option>
@@ -47,7 +47,7 @@
 					</td>
 					<td class="collapsing">
 						{{if $canWrite}}
-							<select class="task-inline-select js-project-column-select" data-issue-id="{{$issue.ID}}" data-project-link="{{$page.Link}}" aria-label="{{ctx.Locale.Tr "repo.projects"}}">
+							<select class="task-inline-select js-project-column-select" data-issue-id="{{$issue.ID}}" data-project-link="{{$page.Link}}" aria-label="{{ctx.Locale.Tr "repo.projects.column_status"}} #{{$issue.Index}}">
 								{{range $c := $page.Columns}}
 									<option value="{{$c.ID}}" {{if eq $c.ID $col.ID}}selected{{end}}>{{$c.Title}}</option>
 								{{end}}
@@ -68,8 +68,6 @@
 							<span class="{{if and $issue.IsOverdue (not $issue.IsClosed)}}tw-text-red tw-font-semibold{{else}}tw-text-text-light{{end}}">
 								{{DateUtils.AbsoluteShort $issue.DeadlineUnix}}
 							</span>
-						{{else}}
-							<span class="tw-text-text-light">-</span>
 						{{end}}
 					</td>
 				</tr>

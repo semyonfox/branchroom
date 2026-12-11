@@ -6,9 +6,6 @@
 			<span>{{$tl.EndLabel}}</span>
 		</div>
 		<div class="task-timeline-rows">
-			{{if $tl.ShowToday}}
-				<div class="task-timeline-today" style="--today-pct: {{$tl.TodayPct}}" aria-hidden="true"></div>
-			{{end}}
 			{{range $row := $tl.Scheduled}}
 				<div class="task-timeline-row">
 					<div class="task-timeline-label">
@@ -16,9 +13,12 @@
 						<span class="tw-text-text-light tw-text-12">{{$row.ColumnName}}</span>
 					</div>
 					<div class="task-timeline-track">
-						<a href="{{$row.Issue.Link}}" class="task-timeline-bar{{if $row.IsOverdue}} is-overdue{{end}}{{if $row.Issue.IsClosed}} is-closed{{end}} task-priority-bar-{{$row.Issue.Priority}}" style="left: {{$row.LeftPct}}%; width: {{$row.WidthPct}}%" title="#{{$row.Issue.Index}} {{$row.Issue.Title}} ({{$row.DueDate}})">
+						{{if $tl.ShowToday}}
+							<div class="task-timeline-today" style="left: {{$tl.TodayPct}}%" aria-hidden="true"></div>
+						{{end}}
+						<div class="task-timeline-bar{{if $row.IsOverdue}} is-overdue{{end}}{{if $row.Issue.IsClosed}} is-closed{{end}} task-priority-bar-{{$row.Issue.Priority}}" style="left: {{$row.LeftPct}}%; width: {{$row.WidthPct}}%" title="#{{$row.Issue.Index}} {{$row.Issue.Title}} ({{$row.DueDate}})">
 							<span class="gt-ellipsis">{{$row.DueDate}}</span>
-						</a>
+						</div>
 					</div>
 				</div>
 			{{end}}

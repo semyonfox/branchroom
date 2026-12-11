@@ -2,13 +2,6 @@
 	{{$createdStr:= DateUtils.TimeSince .Issue.CreatedUnix}}
 	<div class="issue-content-left">
 		<div class="comment-list">
-			{{if .ParentIssue}}
-				<div class="task-parent-breadcrumb tw-mb-3">
-					<span class="tw-text-text-light">{{ctx.Locale.Tr "repo.issues.parent_issue"}}:</span>
-					<a href="{{.ParentIssue.Link}}" class="muted tw-font-medium">#{{.ParentIssue.Index}} {{.ParentIssue.Title}}</a>
-					{{template "repo/issue/priority_badge" .ParentIssue.Priority}}
-				</div>
-			{{end}}
 			<div id="{{.Issue.HashTag}}" class="timeline-item comment issue-content-comment">
 				{{if .Issue.OriginalAuthor}}
 				<span class="timeline-avatar">

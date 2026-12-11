@@ -1,4 +1,4 @@
-{{if or .SubIssues (and (not .Issue.IsPull) .HasIssuesOrPullsWritePermission (not .Repository.IsArchived))}}
+{{if .SubIssues}}
 <section class="task-sub-issues ui segment" id="sub-issues-section">
 	<div class="task-sub-issues-header">
 		<div class="flex-text-inline">
@@ -12,11 +12,9 @@
 			<progress class="task-sub-progress" value="{{.SubIssuesCompleted}}" max="{{.SubIssuesTotal}}"></progress>
 		{{end}}
 	</div>
-
-	{{if .SubIssues}}
 	<ul class="task-sub-list">
 		{{range $sub := .SubIssues}}
-		<li class="task-sub-row">
+		<li class="task-sub-row{{if $sub.IsClosed}} is-closed{{end}}">
 			<span class="task-sub-icon">{{template "shared/issueicon" $sub}}</span>
 			<a class="task-sub-link muted" href="{{$sub.Link}}">
 				<span class="tw-text-text-light">#{{$sub.Index}}</span>
@@ -38,8 +36,6 @@
 		</li>
 		{{end}}
 	</ul>
-	{{end}}
-
 	{{if and (not .Issue.IsPull) .HasIssuesOrPullsWritePermission (not .Repository.IsArchived)}}
 	<form method="post" action="{{$.RepoLink}}/issues/{{.Issue.Index}}/sub_issues" class="task-sub-add-form ui form">
 		<input type="text" name="title" placeholder="{{ctx.Locale.Tr "repo.issues.sub_issue_placeholder"}}" aria-label="{{ctx.Locale.Tr "repo.issues.sub_issue_placeholder"}}">
@@ -47,4 +43,12 @@
 	</form>
 	{{end}}
 </section>
+{{else if and (not .Issue.IsPull) .HasIssuesOrPullsWritePermission (not .Repository.IsArchived)}}
+<details class="task-sub-add-disclosure" id="sub-issues-section">
+	<summary>{{ctx.Locale.Tr "repo.issues.sub_issue_add"}}</summary>
+	<form method="post" action="{{$.RepoLink}}/issues/{{.Issue.Index}}/sub_issues" class="task-sub-add-form ui form">
+		<input type="text" name="title" placeholder="{{ctx.Locale.Tr "repo.issues.sub_issue_placeholder"}}" aria-label="{{ctx.Locale.Tr "repo.issues.sub_issue_placeholder"}}">
+		<button type="submit" class="ui tiny primary button">{{svg "octicon-plus" 14}} {{ctx.Locale.Tr "repo.issues.sub_issue_add"}}</button>
+	</form>
+</details>
 {{end}}

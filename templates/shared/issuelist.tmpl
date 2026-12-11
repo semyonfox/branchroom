@@ -21,27 +21,11 @@
 					<div class="tw-min-w-0">
 						<a class="list-item-large-title" href="{{if $issue.Link}}{{$issue.Link}}{{else}}{{$root.Link}}/{{$issue.Index}}{{end}}">{{$issue.Title | ctx.RenderUtils.RenderIssueSimpleTitle}}</a>
 						{{template "repo/issue/priority_badge" $issue.Priority}}
-						{{if $root.TaskMetaMap}}
-							{{$tm := index $root.TaskMetaMap $issue.ID}}
-							{{if and $tm $tm.IssueType}}<span class="task-type-pill">{{$tm.IssueType}}</span>{{end}}
-							{{if and $tm $tm.RecurRule}}<span class="task-sub-pill" title="{{ctx.Locale.Tr "repo.issues.recurrence"}}">{{svg "octicon-sync" 11}} {{$tm.RecurRule}}</span>{{end}}
-						{{end}}
 						{{if $issue.IsPull}}
 							{{if (index $root.CommitStatuses $issue.PullRequest.ID)}}
 								{{template "repo/commit_statuses" dict "Status" (index $root.CommitLastStatus $issue.PullRequest.ID) "Statuses" (index $root.CommitStatuses $issue.PullRequest.ID) "AdditionalClasses" "tw-text-16 tw-align-[calc(0.5cap-9px)]"}}
 							{{end}}
 						{{end}}
-						<span class="labels-list">
-							{{- range $label := $issue.Labels -}}
-								<a class="item" href="?q={{$root.Keyword}}&type={{$root.ViewType}}&state={{$root.State}}&labels={{$label.ID}}{{if ne $listType "milestone"}}&milestone={{$root.MilestoneID}}{{end}}&assignee={{$root.AssigneeID}}&poster={{$root.PosterID}}{{if $root.ShowArchivedLabels}}&archived=true{{end}}">{{ctx.RenderUtils.RenderLabel $label}}</a>
-							{{- end -}}
-						</span>
-						{{if $root.PullFacts}}{{$facts := index $root.PullFacts $issue.ID}}{{if $facts.Trust}}
-							<span class="forge-pull-facts">
-								{{if $facts.Size}}<span class="forge-chip" data-tooltip-content="{{ctx.Locale.Tr "forge.pull.size_hint"}}">{{$facts.Size}}</span>{{end}}
-								<span class="forge-chip{{if eq $facts.Trust "first-time contributor"}} forge-chip-new{{end}}">{{$facts.Trust}}</span>
-							</span>
-						{{end}}{{end}}
 					</div>
 					{{if $issue.TotalTrackedTime}}
 					<div class="tw-text-text-light flex-text-block">
@@ -69,6 +53,22 @@
 						{{ctx.Locale.Tr $issue.GetLastEventLabelFake $timeStr $issue.Poster.GetDisplayName}}
 					{{end}}
 					</div>
+					{{if $root.TaskMetaMap}}
+						{{$tm := index $root.TaskMetaMap $issue.ID}}
+						{{if and $tm $tm.IssueType}}<span class="task-type-pill">{{$tm.IssueType}}</span>{{end}}
+						{{if and $tm $tm.RecurRule}}<span class="task-sub-pill" title="{{$tm.RecurRule}}">{{svg "octicon-sync" 11}}</span>{{end}}
+					{{end}}
+					<span class="labels-list">
+						{{- range $label := $issue.Labels -}}
+							<a class="item" href="?q={{$root.Keyword}}&type={{$root.ViewType}}&state={{$root.State}}&labels={{$label.ID}}{{if ne $listType "milestone"}}&milestone={{$root.MilestoneID}}{{end}}&assignee={{$root.AssigneeID}}&poster={{$root.PosterID}}{{if $root.ShowArchivedLabels}}&archived=true{{end}}">{{ctx.RenderUtils.RenderLabel $label}}</a>
+						{{- end -}}
+					</span>
+					{{if $root.PullFacts}}{{$facts := index $root.PullFacts $issue.ID}}{{if $facts.Trust}}
+						<span class="forge-pull-facts">
+							{{if $facts.Size}}<span class="forge-chip" data-tooltip-content="{{ctx.Locale.Tr "forge.pull.size_hint"}}">{{$facts.Size}}</span>{{end}}
+							<span class="forge-chip{{if eq $facts.Trust "first-time contributor"}} forge-chip-new{{end}}">{{$facts.Trust}}</span>
+						</span>
+					{{end}}{{end}}
 					{{if $queued}}
 						<a class="flex-text-inline muted" href="{{$issue.PullRequest.BaseRepo.Link}}/queue/{{PathEscapeSegments $issue.PullRequest.BaseBranch}}" aria-label="{{ctx.Locale.Tr "repo.pulls.merge_queue.view_queued"}}">{{svg "octicon-git-merge-queue" 14}}{{ctx.Locale.Tr "repo.pulls.merge_queue.state.queued"}}</a>
 					{{end}}
@@ -127,7 +127,7 @@
 						{{end}}
 					{{end}}
 					{{if ne $issue.DeadlineUnix 0}}
-						<span class="due-date flex-text-inline {{if $issue.IsOverdue}}tw-text-red{{end}}" data-tooltip-content="{{ctx.Locale.Tr "repo.issues.due_date"}}">
+						<span class="due-date flex-text-inline {{if and $issue.IsOverdue (not $issue.IsClosed)}}tw-text-red tw-font-semibold{{end}}" data-tooltip-content="{{ctx.Locale.Tr "repo.issues.due_date"}}">
 							{{svg "octicon-calendar" 14}}
 							{{DateUtils.AbsoluteShort $issue.DeadlineUnix}}
 						</span>
