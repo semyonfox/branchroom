@@ -16,7 +16,6 @@ import (
 
 const MaxSubIssueDepth = 8
 
-// IssueSubIssue links a child issue under a single parent issue.
 type IssueSubIssue struct {
 	ID          int64              `xorm:"pk autoincr"`
 	ParentID    int64              `xorm:"INDEX NOT NULL"`
@@ -29,7 +28,6 @@ func init() {
 	db.RegisterModel(new(IssueSubIssue))
 }
 
-// SubIssueSummary holds aggregate completion counts for a parent issue.
 type SubIssueSummary struct {
 	Total     int `json:"total"`
 	Completed int `json:"completed"`
@@ -42,7 +40,6 @@ var (
 	ErrSubIssueNotExist    = util.NewNotExistErrorf("sub-issue link does not exist")
 )
 
-// AddSubIssue attaches child under parent, enforcing tree invariants and max depth.
 func AddSubIssue(ctx context.Context, parentID, childID int64) error {
 	if parentID <= 0 || childID <= 0 {
 		return util.NewInvalidArgumentErrorf("invalid parent or child issue id")
@@ -62,7 +59,6 @@ func AddSubIssue(ctx context.Context, parentID, childID int64) error {
 			return ErrSubIssueAlreadyLink
 		}
 
-		// walk ancestors of parentID to detect cycles and enforce depth
 		depth := 1
 		cur := parentID
 		for depth <= MaxSubIssueDepth {
@@ -84,7 +80,6 @@ func AddSubIssue(ctx context.Context, parentID, childID int64) error {
 			return ErrSubIssueDepthLimit
 		}
 
-		// check child's own subtree height so total depth stays within MaxSubIssueDepth
 		childHeight, err := subtreeDepth(ctx, childID, MaxSubIssueDepth-depth+1)
 		if err != nil {
 			return fmt.Errorf("AddSubIssue: %w", err)
@@ -126,7 +121,6 @@ func subtreeDepth(ctx context.Context, rootID int64, limit int) (int, error) {
 	return height, nil
 }
 
-// RemoveSubIssue detaches a child issue from its parent.
 func RemoveSubIssue(ctx context.Context, parentID, childID int64) error {
 	deleted, err := db.GetEngine(ctx).Where(builder.Eq{"parent_id": parentID, "child_id": childID}).Delete(new(IssueSubIssue))
 	if err != nil {
@@ -138,7 +132,6 @@ func RemoveSubIssue(ctx context.Context, parentID, childID int64) error {
 	return nil
 }
 
-// GetSubIssues returns ordered child issues for a parent issue.
 func GetSubIssues(ctx context.Context, parentID int64) (IssueList, error) {
 	var links []IssueSubIssue
 	if err := db.GetEngine(ctx).Where(builder.Eq{"parent_id": parentID}).OrderBy("position ASC, id ASC").Find(&links); err != nil {
@@ -168,10 +161,12 @@ func GetSubIssues(ctx context.Context, parentID int64) (IssueList, error) {
 	if _, err := ordered.LoadRepositories(ctx); err != nil {
 		return nil, fmt.Errorf("GetSubIssues: %w", err)
 	}
+	if err := ordered.LoadAssignees(ctx); err != nil {
+		return nil, fmt.Errorf("GetSubIssues: %w", err)
+	}
 	return ordered, nil
 }
 
-// GetParentIssue returns the parent issue of childID, or nil if it has none.
 func GetParentIssue(ctx context.Context, childID int64) (*Issue, error) {
 	var link IssueSubIssue
 	has, err := db.GetEngine(ctx).Where(builder.Eq{"child_id": childID}).Get(&link)
@@ -194,7 +189,6 @@ func GetParentIssue(ctx context.Context, childID int64) (*Issue, error) {
 	return parent, nil
 }
 
-// GetSubIssueSummaries returns total and completed child counts for the given parent issue IDs in one query.
 func GetSubIssueSummaries(ctx context.Context, parentIDs []int64) (map[int64]SubIssueSummary, error) {
 	res := make(map[int64]SubIssueSummary)
 	if len(parentIDs) == 0 {

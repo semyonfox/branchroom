@@ -1811,6 +1811,7 @@ func Routes() (rest, mcp *web.Router) {
 					m.Combo("/{id}").Get(repo.GetMilestone).
 						Patch(reqToken(), reqRepoWriter(unit.TypeIssues, unit.TypePullRequests), bind(api.EditMilestoneOption{}), repo.EditMilestone).
 						Delete(reqToken(), reqRepoWriter(unit.TypeIssues, unit.TypePullRequests), repo.DeleteMilestone)
+					m.Post("/{id}/rollover", reqToken(), reqRepoWriter(unit.TypeIssues, unit.TypePullRequests), repo.RolloverMilestoneAPI)
 				})
 				m.Group("/projects", func() {
 					addProjectRoutes(m, reqToken(), reqRepoWriter(unit.TypeProjects))

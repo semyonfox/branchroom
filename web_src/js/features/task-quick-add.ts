@@ -9,7 +9,12 @@ export type ParsedQuickAdd = {
   labels: string[];
   assignees: string[];
   parentIndex: number;
+  issueType: string;
+  recurRule: string;
 };
+
+const ISSUE_TYPES = new Set(['bug', 'feature', 'task', 'epic', 'chore']);
+const RECUR_RULES = new Set(['daily', 'weekly', 'biweekly', 'monthly']);
 
 const PRIORITY_TOKENS: Record<string, {level: number; label: string}> = {
   'p1': {level: 4, label: 'urgent'},
@@ -70,6 +75,8 @@ export function parseQuickAddInput(raw: string, now = new Date()): ParsedQuickAd
   const labels: string[] = [];
   const assignees: string[] = [];
   let parentIndex = 0;
+  let issueType = '';
+  let recurRule = '';
 
   for (const word of words) {
     const lower = word.toLowerCase();
@@ -77,6 +84,20 @@ export function parseQuickAddInput(raw: string, now = new Date()): ParsedQuickAd
       priority = PRIORITY_TOKENS[lower]!.level;
       priorityLabel = PRIORITY_TOKENS[lower]!.label;
       continue;
+    }
+    if (lower.startsWith('type:')) {
+      const t = lower.slice(5);
+      if (ISSUE_TYPES.has(t)) {
+        issueType = t;
+        continue;
+      }
+    }
+    if (lower.startsWith('every:')) {
+      const r = lower.slice(6);
+      if (RECUR_RULES.has(r)) {
+        recurRule = r;
+        continue;
+      }
     }
     if (lower.startsWith('due:')) {
       const parsed = parseDueToken(word.slice(4), now);
@@ -111,6 +132,8 @@ export function parseQuickAddInput(raw: string, now = new Date()): ParsedQuickAd
     labels,
     assignees,
     parentIndex,
+    issueType,
+    recurRule,
   };
 }
 
@@ -163,6 +186,8 @@ function renderChips(container: HTMLElement, parsed: ParsedQuickAdd) {
     container.append(span);
   };
   if (parsed.priority > 0) addChip(`priority: ${parsed.priorityLabel}`, `task-priority-${parsed.priority}`);
+  if (parsed.issueType) addChip(`type: ${parsed.issueType}`);
+  if (parsed.recurRule) addChip(`every: ${parsed.recurRule}`);
   if (parsed.dueDate) addChip(`due: ${parsed.dueDate}`);
   for (const label of parsed.labels) addChip(`#${label}`);
   for (const user of parsed.assignees) addChip(`@${user}`);
@@ -209,6 +234,8 @@ export function openQuickAddDialog(opts: {url: string; projectId?: string; colum
       if (parsed.labels.length > 0) fd.set('labels', parsed.labels.join(','));
       if (parsed.assignees.length > 0) fd.set('assignees', parsed.assignees.join(','));
       if (parsed.parentIndex > 0) fd.set('parent_index', String(parsed.parentIndex));
+      if (parsed.issueType) fd.set('issue_type', parsed.issueType);
+      if (parsed.recurRule) fd.set('recur_rule', parsed.recurRule);
       const projectId = form.getAttribute('data-project-id');
       const columnId = form.getAttribute('data-column-id');
       if (projectId) fd.set('project_id', projectId);

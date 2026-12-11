@@ -15,7 +15,6 @@ import (
 	"xorm.io/builder"
 )
 
-// SavedView stores a reusable issue filter/sort/view preset for a repository.
 type SavedView struct {
 	ID          int64              `xorm:"pk autoincr"`
 	RepoID      int64              `xorm:"INDEX NOT NULL"`
@@ -35,7 +34,6 @@ func init() {
 
 var ErrSavedViewNotExist = util.NewNotExistErrorf("saved view does not exist")
 
-// CreateSavedView validates and inserts a new saved view.
 func CreateSavedView(ctx context.Context, view *SavedView) error {
 	view.Name = strings.TrimSpace(view.Name)
 	if view.Name == "" || len(view.Name) > 80 {
@@ -55,7 +53,6 @@ func CreateSavedView(ctx context.Context, view *SavedView) error {
 	return nil
 }
 
-// GetSavedViewByID fetches a single saved view by ID.
 func GetSavedViewByID(ctx context.Context, id int64) (*SavedView, error) {
 	v := new(SavedView)
 	has, err := db.GetEngine(ctx).ID(id).Get(v)
@@ -68,7 +65,6 @@ func GetSavedViewByID(ctx context.Context, id int64) (*SavedView, error) {
 	return v, nil
 }
 
-// ListSavedViews returns shared views for repoID plus personal views created by userID.
 func ListSavedViews(ctx context.Context, repoID, userID int64) ([]*SavedView, error) {
 	var cond builder.Cond = builder.Eq{"repo_id": repoID}
 	if userID > 0 {
@@ -83,7 +79,6 @@ func ListSavedViews(ctx context.Context, repoID, userID int64) ([]*SavedView, er
 	return views, nil
 }
 
-// DeleteSavedView deletes a saved view by ID.
 func DeleteSavedView(ctx context.Context, id int64) error {
 	deleted, err := db.GetEngine(ctx).ID(id).Delete(new(SavedView))
 	if err != nil {

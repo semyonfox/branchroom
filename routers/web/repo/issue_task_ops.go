@@ -5,6 +5,7 @@ package repo
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,7 +23,6 @@ import (
 	issue_service "gitea.dev/services/issue"
 )
 
-// parsePriorityFilter parses a comma-separated list of priority names/numbers.
 func parsePriorityFilter(raw string) []int {
 	if strings.TrimSpace(raw) == "" {
 		return nil
@@ -38,7 +38,6 @@ func parsePriorityFilter(raw string) []int {
 	return out
 }
 
-// UpdateIssuePriority updates an issue's priority from the web UI (sidebar, list, or project table).
 func UpdateIssuePriority(ctx *context.Context) {
 	issue := GetActionIssue(ctx)
 	if ctx.Written() {
@@ -64,7 +63,6 @@ func UpdateIssuePriority(ctx *context.Context) {
 	})
 }
 
-// QuickCreateIssue creates an issue in one round trip from the Quick Add dialog or project column.
 func QuickCreateIssue(ctx *context.Context) {
 	if !ctx.IsSigned || ctx.Repo.Repository.IsArchived || !ctx.Repo.Permission.CanRead(unit.TypeIssues) {
 		ctx.HTTPError(http.StatusForbidden)
@@ -149,6 +147,18 @@ func QuickCreateIssue(ctx *context.Context) {
 				_ = issue_service.AddSubIssue(ctx, parent, issue, ctx.Doer)
 			}
 		}
+		issueType := ctx.FormString("issue_type")
+		recurRule := ctx.FormString("recur_rule")
+		startRaw := strings.TrimSpace(ctx.FormString("start_date"))
+		if issueType != "" || recurRule != "" || startRaw != "" {
+			meta := &issues_model.IssueTaskMeta{IssueID: issue.ID, IssueType: issueType, RecurRule: recurRule}
+			if startRaw != "" {
+				if t, err := time.Parse("2006-01-02", startRaw); err == nil {
+					meta.StartUnix = timeutil.TimeStamp(t.Unix())
+				}
+			}
+			_ = issues_model.UpsertIssueTaskMeta(ctx, meta)
+		}
 	}
 
 	ctx.JSON(http.StatusCreated, map[string]any{
@@ -162,7 +172,6 @@ func QuickCreateIssue(ctx *context.Context) {
 	})
 }
 
-// AddSubIssueWeb links an existing issue or creates a new child issue under the current issue.
 func AddSubIssueWeb(ctx *context.Context) {
 	parent := GetActionIssue(ctx)
 	if ctx.Written() {
@@ -175,14 +184,21 @@ func AddSubIssueWeb(ctx *context.Context) {
 
 	var child *issues_model.Issue
 	var err error
-	if subIdx := ctx.FormInt64("sub_index"); subIdx > 0 {
+	subIdx := ctx.FormInt64("sub_index")
+	title := strings.TrimSpace(ctx.FormString("title"))
+	if subIdx == 0 && strings.HasPrefix(title, "#") {
+		if parsed, parseErr := strconv.ParseInt(strings.TrimPrefix(title, "#"), 10, 64); parseErr == nil && parsed > 0 {
+			subIdx = parsed
+		}
+	}
+	if subIdx > 0 {
 		child, err = issues_model.GetIssueByIndex(ctx, ctx.Repo.Repository.ID, subIdx)
 		if err != nil {
 			ctx.Flash.Error(ctx.Tr("repo.issues.sub_issue_not_found"))
 			ctx.Redirect(parent.Link())
 			return
 		}
-	} else if title := strings.TrimSpace(ctx.FormString("title")); title != "" {
+	} else if title != "" {
 		child = &issues_model.Issue{
 			RepoID:   ctx.Repo.Repository.ID,
 			Repo:     ctx.Repo.Repository,
@@ -211,7 +227,6 @@ func AddSubIssueWeb(ctx *context.Context) {
 	ctx.Redirect(parent.Link())
 }
 
-// RemoveSubIssueWeb detaches a child issue from its parent.
 func RemoveSubIssueWeb(ctx *context.Context) {
 	parent := GetActionIssue(ctx)
 	if ctx.Written() {
@@ -232,7 +247,6 @@ func RemoveSubIssueWeb(ctx *context.Context) {
 	ctx.Redirect(parent.Link())
 }
 
-// PeekIssue returns a compact JSON payload for the Space-bar quick peek modal.
 func PeekIssue(ctx *context.Context) {
 	issue := GetActionIssue(ctx)
 	if ctx.Written() {
@@ -268,6 +282,7 @@ func PeekIssue(ctx *context.Context) {
 	if issue.DeadlineUnix != 0 {
 		due = issue.DeadlineUnix.AsTime().Format("2006-01-02")
 	}
+	agent, _ := issue.AgentIdentity(ctx)
 	ctx.JSON(http.StatusOK, map[string]any{
 		"index":          issue.Index,
 		"title":          issue.Title,
@@ -280,6 +295,7 @@ func PeekIssue(ctx *context.Context) {
 		"labels":         labels,
 		"due_date":       due,
 		"url":            issue.Link(),
+		"agent":          agent,
 		"can_write":      ctx.IsSigned && ctx.Repo.Permission.CanWriteIssuesOrPulls(issue.IsPull) && !ctx.Repo.Repository.IsArchived,
 		"parent":         convert.ToIssueRef(ctx, parent),
 		"sub_issues":     subRefs,
@@ -287,7 +303,6 @@ func PeekIssue(ctx *context.Context) {
 	})
 }
 
-// CreateSavedViewWeb creates a saved view from the issue list toolbar.
 func CreateSavedViewWeb(ctx *context.Context) {
 	if !ctx.IsSigned {
 		ctx.HTTPError(http.StatusForbidden)
@@ -313,7 +328,65 @@ func CreateSavedViewWeb(ctx *context.Context) {
 	ctx.Redirect(redirect)
 }
 
-// DeleteSavedViewWeb deletes a saved view.
+func UpdateIssueTaskMeta(ctx *context.Context) {
+	issue := GetActionIssue(ctx)
+	if ctx.Written() {
+		return
+	}
+	if issue.IsPull || !ctx.Repo.Permission.CanWrite(unit.TypeIssues) || ctx.Repo.Repository.IsArchived {
+		ctx.HTTPError(http.StatusForbidden)
+		return
+	}
+	meta, err := issues_model.GetIssueTaskMeta(ctx, issue.ID)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	if _, has := ctx.Req.PostForm["issue_type"]; has {
+		meta.IssueType = ctx.FormString("issue_type")
+	}
+	if _, has := ctx.Req.PostForm["recur_rule"]; has {
+		meta.RecurRule = ctx.FormString("recur_rule")
+	}
+	if _, has := ctx.Req.PostForm["start_date"]; has {
+		raw := strings.TrimSpace(ctx.FormString("start_date"))
+		if raw == "" {
+			meta.StartUnix = 0
+		} else if t, parseErr := time.Parse("2006-01-02", raw); parseErr == nil {
+			meta.StartUnix = timeutil.TimeStamp(t.Unix())
+		}
+	}
+	if err := issues_model.UpsertIssueTaskMeta(ctx, meta); err != nil {
+		ctx.JSONError(err.Error())
+		return
+	}
+	ctx.JSON(http.StatusOK, map[string]any{
+		"ok":         true,
+		"issue_type": meta.IssueType,
+		"recur_rule": meta.RecurRule,
+	})
+}
+
+func RolloverMilestoneWeb(ctx *context.Context) {
+	if !ctx.Repo.Permission.CanWrite(unit.TypeIssues) || ctx.Repo.Repository.IsArchived {
+		ctx.HTTPError(http.StatusForbidden)
+		return
+	}
+	source, err := issues_model.GetMilestoneByRepoID(ctx, ctx.Repo.Repository.ID, ctx.PathParamInt64("id"))
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	target, moved, err := issue_service.RolloverMilestone(ctx, ctx.Repo.Repository, source, ctx.Doer, ctx.FormInt64("target_milestone_id"))
+	if err != nil {
+		ctx.Flash.Error(err.Error())
+		ctx.Redirect(ctx.Repo.RepoLink + "/milestones")
+		return
+	}
+	ctx.Flash.Success(ctx.Tr("repo.milestones.rollover_success", moved, target.Name))
+	ctx.Redirect(ctx.Repo.RepoLink + "/milestones")
+}
+
 func DeleteSavedViewWeb(ctx *context.Context) {
 	if !ctx.IsSigned {
 		ctx.HTTPError(http.StatusForbidden)

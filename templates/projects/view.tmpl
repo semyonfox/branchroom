@@ -1,16 +1,16 @@
 {{$canWriteProject := and .CanWriteProjects (or (not .Repository) (not .Repository.IsArchived))}}
 
 <div class="ui container fluid padded projects-view" data-global-init="initRepoProjectsView">
-	<div class="ui container flex-text-block project-header">
-		<h2>{{.Project.Title}}</h2>
+	<div class="ui container flex-text-block project-header task-project-header">
+		<h2 class="tw-m-0">{{.Project.Title}}</h2>
+		{{$queryLink := QueryBuild "?" "view" $.ProjectViewMode "labels" .SelectLabels "assignee" $.AssigneeID "milestone" $.MilestoneID "priority" $.PriorityFilter "archived_labels" (Iif $.ShowArchivedLabels "true")}}
+		<div class="task-view-switcher" role="tablist" aria-label="{{ctx.Locale.Tr "repo.projects"}}">
+			<a class="ui mini button {{if eq $.ProjectViewMode "board"}}primary{{else}}basic{{end}}" href="{{QueryBuild $queryLink "view" "board"}}">{{svg "octicon-project" 14}} {{ctx.Locale.Tr "repo.projects.view_board"}}</a>
+			<a class="ui mini button {{if eq $.ProjectViewMode "table"}}primary{{else}}basic{{end}}" href="{{QueryBuild $queryLink "view" "table"}}">{{svg "octicon-table" 14}} {{ctx.Locale.Tr "repo.projects.view_table"}}</a>
+			<a class="ui mini button {{if eq $.ProjectViewMode "timeline"}}primary{{else}}basic{{end}}" href="{{QueryBuild $queryLink "view" "timeline"}}">{{svg "octicon-calendar" 14}} {{ctx.Locale.Tr "repo.projects.view_timeline"}}</a>
+		</div>
 		<div class="tw-flex-1"></div>
 		<div class="list-header-filters ui secondary menu tw-m-0">
-			{{$queryLink := QueryBuild "?" "view" $.ProjectViewMode "labels" .SelectLabels "assignee" $.AssigneeID "milestone" $.MilestoneID "priority" $.PriorityFilter "archived_labels" (Iif $.ShowArchivedLabels "true")}}
-			<div class="item task-view-switcher" role="tablist" aria-label="{{ctx.Locale.Tr "repo.projects"}}">
-				<a class="ui mini button {{if eq $.ProjectViewMode "board"}}primary{{else}}basic{{end}}" href="{{QueryBuild $queryLink "view" "board"}}">{{svg "octicon-project" 14}} {{ctx.Locale.Tr "repo.projects.view_board"}}</a>
-				<a class="ui mini button {{if eq $.ProjectViewMode "table"}}primary{{else}}basic{{end}}" href="{{QueryBuild $queryLink "view" "table"}}">{{svg "octicon-table" 14}} {{ctx.Locale.Tr "repo.projects.view_table"}}</a>
-				<a class="ui mini button {{if eq $.ProjectViewMode "timeline"}}primary{{else}}basic{{end}}" href="{{QueryBuild $queryLink "view" "timeline"}}">{{svg "octicon-calendar" 14}} {{ctx.Locale.Tr "repo.projects.view_timeline"}}</a>
-			</div>
 			<div class="item ui dropdown jump">
 				<span class="text">{{ctx.Locale.Tr "repo.issues.filter_priority"}}</span>
 				{{svg "octicon-triangle-down" 14 "dropdown icon"}}
@@ -39,54 +39,52 @@
 				"ClosedMilestones" .ClosedMilestones
 			}}
 		</div>
-		<div class="ui compact mini menu">
-			<a class="item" href="{{.Link}}/workflows">
-				{{svg "octicon-workflow"}}
-				{{ctx.Locale.Tr "projects.workflows"}}
-			</a>
-			{{if $canWriteProject}}
-				<a class="item screen-full">
-					{{svg "octicon-screen-full"}}
-					{{ctx.Locale.Tr "projects.enter_fullscreen"}}
-				</a>
-				<a class="item screen-normal tw-hidden">
-					{{svg "octicon-screen-normal"}}
-					{{ctx.Locale.Tr "projects.exit_fullscreen"}}
-				</a>
-				<a class="item" href="{{.Link}}/edit?redirect=project">
-					{{svg "octicon-pencil"}}
-					{{ctx.Locale.Tr "repo.issues.label_edit"}}
-				</a>
-				{{if .Project.IsClosed}}
-					<button type="button" class="item btn link-action" data-url="{{.Link}}/open">
-						{{svg "octicon-check"}}
-						{{ctx.Locale.Tr "repo.projects.open"}}
-					</button>
-				{{else}}
-					<button type="button" class="item btn link-action" data-url="{{.Link}}/close">
-						{{svg "octicon-skip"}}
-						{{ctx.Locale.Tr "repo.projects.close"}}
+		<div class="ui dropdown icon mini basic button task-project-overflow" aria-label="{{ctx.Locale.Tr "repo.projects"}}">
+			{{svg "octicon-kebab-horizontal" 16}}
+			<div class="menu left">
+				{{if $canWriteProject}}
+					<button type="button" class="item btn show-modal show-project-column-modal-edit" data-modal="#project-column-modal-edit"
+						data-modal-header="{{ctx.Locale.Tr "repo.projects.column.new"}}"
+						data-modal-project-column-title-label="{{ctx.Locale.Tr "repo.projects.column.new_title"}}"
+						data-modal-project-column-button-save="{{ctx.Locale.Tr "repo.projects.column.new_submit"}}"
+						data-modal-project-column-id=""
+						data-modal-project-column-title-input=""
+						data-modal-project-column-color-input=""
+					>
+						{{svg "octicon-plus"}} {{ctx.Locale.Tr "new_project_column"}}
 					</button>
 				{{end}}
-				<button type="button" class="item btn link-action negative" data-url="{{.Link}}/delete?id={{.Project.ID}}"
-								data-modal-confirm-header="{{ctx.Locale.Tr "repo.projects.deletion"}}"
-								data-modal-confirm-content="{{ctx.Locale.Tr "repo.projects.deletion_desc"}}"
-				>
-					{{svg "octicon-trash"}}
-					{{ctx.Locale.Tr "repo.issues.label_delete"}}
-				</button>
-				<button type="button" class="item btn show-modal show-project-column-modal-edit" data-modal="#project-column-modal-edit"
-								data-modal-header="{{ctx.Locale.Tr "repo.projects.column.new"}}"
-								data-modal-project-column-title-label="{{ctx.Locale.Tr "repo.projects.column.new_title"}}"
-								data-modal-project-column-button-save="{{ctx.Locale.Tr "repo.projects.column.new_submit"}}"
-								data-modal-project-column-id=""
-								data-modal-project-column-title-input=""
-								data-modal-project-column-color-input=""
-				>
-					{{svg "octicon-plus"}}
-					{{ctx.Locale.Tr "new_project_column"}}
-				</button>
-			{{end}}
+				<a class="item" href="{{.Link}}/workflows">
+					{{svg "octicon-workflow"}} {{ctx.Locale.Tr "projects.workflows"}}
+				</a>
+				{{if $canWriteProject}}
+					<a class="item screen-full">
+						{{svg "octicon-screen-full"}} {{ctx.Locale.Tr "projects.enter_fullscreen"}}
+					</a>
+					<a class="item screen-normal tw-hidden">
+						{{svg "octicon-screen-normal"}} {{ctx.Locale.Tr "projects.exit_fullscreen"}}
+					</a>
+					<a class="item" href="{{.Link}}/edit?redirect=project">
+						{{svg "octicon-pencil"}} {{ctx.Locale.Tr "repo.issues.label_edit"}}
+					</a>
+					<div class="divider"></div>
+					{{if .Project.IsClosed}}
+						<button type="button" class="item btn link-action" data-url="{{.Link}}/open">
+							{{svg "octicon-check"}} {{ctx.Locale.Tr "repo.projects.open"}}
+						</button>
+					{{else}}
+						<button type="button" class="item btn link-action" data-url="{{.Link}}/close">
+							{{svg "octicon-skip"}} {{ctx.Locale.Tr "repo.projects.close"}}
+						</button>
+					{{end}}
+					<button type="button" class="item btn link-action negative" data-url="{{.Link}}/delete?id={{.Project.ID}}"
+						data-modal-confirm-header="{{ctx.Locale.Tr "repo.projects.deletion"}}"
+						data-modal-confirm-content="{{ctx.Locale.Tr "repo.projects.deletion_desc"}}"
+					>
+						{{svg "octicon-trash"}} {{ctx.Locale.Tr "repo.issues.label_delete"}}
+					</button>
+				{{end}}
+			</div>
 		</div>
 	</div>
 

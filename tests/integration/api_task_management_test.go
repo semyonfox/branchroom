@@ -25,7 +25,6 @@ func TestAPITaskManagementPrioritySubIssuesAndSavedViews(t *testing.T) {
 	session := loginUser(t, user2.Name)
 	token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteIssue, auth_model.AccessTokenScopeWriteRepository)
 
-	// 1. Create parent issue with priority Urgent (4)
 	urgent := 4
 	req := NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/issues", &api.CreateIssueOption{
 		Title:    "Parent Epic Issue",
@@ -38,7 +37,6 @@ func TestAPITaskManagementPrioritySubIssuesAndSavedViews(t *testing.T) {
 	assert.Equal(t, 4, parent.Priority)
 	assert.Equal(t, "urgent", parent.PriorityLabel)
 
-	// 2. Create child issue directly linked via parent_index
 	high := 3
 	req = NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/issues", &api.CreateIssueOption{
 		Title:       "Child Task One",
@@ -50,7 +48,6 @@ func TestAPITaskManagementPrioritySubIssuesAndSavedViews(t *testing.T) {
 	DecodeJSON(t, resp, &child)
 	assert.Equal(t, 3, child.Priority)
 
-	// 3. List sub-issues on parent
 	req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/user2/repo1/issues/%d/sub_issues", parent.Index)).AddTokenAuth(token)
 	resp = MakeRequest(t, req, http.StatusOK)
 	var subIssues []api.IssueRef
@@ -58,7 +55,6 @@ func TestAPITaskManagementPrioritySubIssuesAndSavedViews(t *testing.T) {
 	require.Len(t, subIssues, 1)
 	assert.Equal(t, child.Index, subIssues[0].Index)
 
-	// 4. Verify parent summary and child parent_issue reference on GET
 	req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/user2/repo1/issues/%d", parent.Index)).AddTokenAuth(token)
 	resp = MakeRequest(t, req, http.StatusOK)
 	var fetchedParent api.Issue
@@ -74,7 +70,6 @@ func TestAPITaskManagementPrioritySubIssuesAndSavedViews(t *testing.T) {
 	require.NotNil(t, fetchedChild.ParentIssue)
 	assert.Equal(t, parent.Index, fetchedChild.ParentIssue.Index)
 
-	// 5. Update child priority via PATCH
 	low := 1
 	req = NewRequestWithJSON(t, "PATCH", fmt.Sprintf("/api/v1/repos/user2/repo1/issues/%d", child.Index), &api.EditIssueOption{
 		Priority: &low,
@@ -85,11 +80,9 @@ func TestAPITaskManagementPrioritySubIssuesAndSavedViews(t *testing.T) {
 	assert.Equal(t, 1, updatedChild.Priority)
 	assert.Equal(t, "low", updatedChild.PriorityLabel)
 
-	// 6. Detach sub-issue
 	req = NewRequest(t, "DELETE", fmt.Sprintf("/api/v1/repos/user2/repo1/issues/%d/sub_issues/%d", parent.Index, child.Index)).AddTokenAuth(token)
 	MakeRequest(t, req, http.StatusNoContent)
 
-	// 7. Saved views CRUD
 	req = NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/issues/saved_views", &api.CreateSavedViewOption{
 		Name:     "Urgent Open",
 		Query:    "priority=urgent&state=open",
@@ -111,7 +104,6 @@ func TestAPITaskManagementPrioritySubIssuesAndSavedViews(t *testing.T) {
 	req = NewRequest(t, "DELETE", fmt.Sprintf("/api/v1/repos/user2/repo1/issues/saved_views/%d", view.ID)).AddTokenAuth(token)
 	MakeRequest(t, req, http.StatusNoContent)
 
-	// 8. MCP task tool: create, read, update
 	text, isErr := callMCPTool(t, token, "task", map[string]any{
 		"action": "create",
 		"fields": map[string]any{"owner": "user2", "repo": "repo1", "title": "MCP Created Sub", "priority": "high", "parent_index": parent.Index},
@@ -132,4 +124,34 @@ func TestAPITaskManagementPrioritySubIssuesAndSavedViews(t *testing.T) {
 	})
 	require.False(t, isErr, text)
 	assert.Contains(t, text, `"priority":2`)
+
+	text, isErr = callMCPTool(t, token, "find_work", map[string]any{
+		"query": "type=issues&state=open&priority=medium",
+	})
+	require.False(t, isErr, text)
+	assert.Contains(t, text, "Parent Epic Issue")
+
+	req = NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/issues", &api.CreateIssueOption{
+		Title:     "Weekly Cert Check",
+		IssueType: "chore",
+		RecurRule: "weekly",
+		Priority:  &high,
+	}).AddTokenAuth(token)
+	resp = MakeRequest(t, req, http.StatusCreated)
+	var recurring api.Issue
+	DecodeJSON(t, resp, &recurring)
+	closedState := "closed"
+	req = NewRequestWithJSON(t, "PATCH", fmt.Sprintf("/api/v1/repos/user2/repo1/issues/%d", recurring.Index), &api.EditIssueOption{
+		State: &closedState,
+	}).AddTokenAuth(token)
+	MakeRequest(t, req, http.StatusCreated)
+
+	req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/user2/repo1/issues/%d", recurring.Index+1)).AddTokenAuth(token)
+	resp = MakeRequest(t, req, http.StatusOK)
+	var nextOccurrence api.Issue
+	DecodeJSON(t, resp, &nextOccurrence)
+	assert.Equal(t, "Weekly Cert Check", nextOccurrence.Title)
+	assert.Equal(t, "open", string(nextOccurrence.State))
+	assert.Equal(t, "chore", nextOccurrence.IssueType)
+	assert.Equal(t, "weekly", nextOccurrence.RecurRule)
 }

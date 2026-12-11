@@ -1,5 +1,3 @@
-/* Task management UI: priority badges, sub-issues, saved views, quick add, peek, table & timeline */
-
 .task-priority-badge {
   display: inline-flex;
   align-items: center;
@@ -34,6 +32,40 @@
   background: color-mix(in srgb, var(--color-blue) 14%, transparent);
   color: var(--color-blue);
   border: 1px solid color-mix(in srgb, var(--color-blue) 32%, transparent);
+}
+
+.task-type-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: var(--border-radius);
+  font-size: 11px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-light);
+  background: var(--color-box-header);
+  border: 1px solid var(--color-light-border);
+  vertical-align: middle;
+}
+
+.task-sidebar-meta-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.task-copy-branch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--color-text-light);
+  padding: 2px 6px;
+  border-radius: var(--border-radius);
+}
+
+.task-copy-branch-btn:hover {
+  color: var(--color-text);
+  background: var(--color-hover);
 }
 
 .task-sub-pill {
@@ -108,6 +140,13 @@
 .task-sub-unlink {
   color: var(--color-text-light);
   padding: 2px;
+  opacity: 0.25;
+  transition: opacity 0.12s ease;
+}
+
+.task-sub-row:hover .task-sub-unlink,
+.task-sub-row:focus-within .task-sub-unlink {
+  opacity: 1;
 }
 
 .task-sub-unlink:hover {
@@ -141,16 +180,28 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 8px;
+  padding: 3px 10px;
   border-radius: 999px;
   background: var(--color-box-header);
   border: 1px solid var(--color-light-border);
   font-size: 12px;
 }
 
+.task-saved-view-pill.is-active {
+  border-color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 16%, transparent);
+}
+
 .task-saved-view-del {
   color: var(--color-text-light);
   padding: 0 2px;
+  opacity: 0.25;
+  transition: opacity 0.12s ease;
+}
+
+.task-saved-view-pill:hover .task-saved-view-del,
+.task-saved-view-pill:focus-within .task-saved-view-del {
+  opacity: 1;
 }
 
 .task-save-view-details {
@@ -194,6 +245,35 @@
   background: var(--color-input-background);
   color: var(--color-input-text);
   font-size: 12px;
+}
+
+.task-inline-select[data-priority="4"] {
+  border-color: color-mix(in srgb, var(--color-red) 55%, transparent);
+  color: var(--color-red);
+}
+
+.task-inline-select[data-priority="3"] {
+  border-color: color-mix(in srgb, var(--color-orange) 55%, transparent);
+  color: var(--color-orange);
+}
+
+.task-inline-select[data-priority="2"] {
+  border-color: color-mix(in srgb, var(--color-yellow) 55%, transparent);
+  color: var(--color-yellow);
+}
+
+.task-inline-select[data-priority="1"] {
+  border-color: color-mix(in srgb, var(--color-blue) 45%, transparent);
+  color: var(--color-blue);
+}
+
+.task-project-header {
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.task-project-overflow {
+  padding: 6px 8px;
 }
 
 .task-view-switcher {

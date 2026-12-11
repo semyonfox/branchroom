@@ -5,6 +5,7 @@ package repo
 
 import (
 	"net/http"
+	"strings"
 
 	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
@@ -16,7 +17,21 @@ import (
 	issue_service "gitea.dev/services/issue"
 )
 
-// ListSubIssues lists child issues linked under a parent issue.
+func parseAPIPriorities(raw string) []int {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	var out []int
+	seen := make(map[int]bool)
+	for part := range strings.SplitSeq(raw, ",") {
+		if p, ok := issues_model.ParsePriority(part); ok && !seen[p] {
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 func ListSubIssues(ctx *context.APIContext) {
 	parent := getRepoIssueByIndexForDoer(ctx, ctx.PathParamInt64("index"))
 	if parent == nil {
@@ -34,7 +49,6 @@ func ListSubIssues(ctx *context.APIContext) {
 	ctx.JSON(http.StatusOK, refs)
 }
 
-// AddSubIssue links an existing issue (same repo or cross-repo) as a sub-issue.
 func AddSubIssue(ctx *context.APIContext) {
 	parent := getRepoIssueByIndexForDoer(ctx, ctx.PathParamInt64("index"))
 	if parent == nil {
@@ -67,7 +81,6 @@ func AddSubIssue(ctx *context.APIContext) {
 	ctx.JSON(http.StatusCreated, convert.ToIssueRef(ctx, child))
 }
 
-// RemoveSubIssue detaches a child issue from its parent.
 func RemoveSubIssue(ctx *context.APIContext) {
 	parent := getRepoIssueByIndexForDoer(ctx, ctx.PathParamInt64("index"))
 	if parent == nil {
@@ -89,7 +102,6 @@ func RemoveSubIssue(ctx *context.APIContext) {
 	ctx.Status(http.StatusNoContent)
 }
 
-// ListSavedViews lists shared repository views and the doer's personal views.
 func ListSavedViews(ctx *context.APIContext) {
 	var userID int64
 	if ctx.Doer != nil {
@@ -107,7 +119,6 @@ func ListSavedViews(ctx *context.APIContext) {
 	ctx.JSON(http.StatusOK, out)
 }
 
-// CreateSavedView creates a personal or shared repository view.
 func CreateSavedView(ctx *context.APIContext) {
 	form := web.GetForm[*api.CreateSavedViewOption](ctx)
 	if form.IsShared && !ctx.Repo.Permission.CanWrite(unit.TypeIssues) {
@@ -130,7 +141,6 @@ func CreateSavedView(ctx *context.APIContext) {
 	ctx.JSON(http.StatusCreated, toAPISavedView(v))
 }
 
-// DeleteSavedView deletes a saved view owned by the doer or any shared view for repo writers.
 func DeleteSavedView(ctx *context.APIContext) {
 	v, err := issues_model.GetSavedViewByID(ctx, ctx.PathParamInt64("id"))
 	if err != nil {
@@ -150,6 +160,28 @@ func DeleteSavedView(ctx *context.APIContext) {
 		return
 	}
 	ctx.Status(http.StatusNoContent)
+}
+
+func RolloverMilestoneAPI(ctx *context.APIContext) {
+	if !ctx.Repo.Permission.CanWrite(unit.TypeIssues) || ctx.Repo.Repository.IsArchived {
+		ctx.Status(http.StatusForbidden)
+		return
+	}
+	source, err := issues_model.GetMilestoneByRepoID(ctx, ctx.Repo.Repository.ID, ctx.PathParamInt64("id"))
+	if err != nil {
+		ctx.APIErrorAuto(err)
+		return
+	}
+	targetID := ctx.FormInt64("target_milestone_id")
+	target, moved, err := issue_service.RolloverMilestone(ctx, ctx.Repo.Repository, source, ctx.Doer, targetID)
+	if err != nil {
+		ctx.APIErrorAuto(err)
+		return
+	}
+	ctx.JSON(http.StatusOK, map[string]any{
+		"target_milestone": convert.ToAPIMilestone(target),
+		"moved_issues":     moved,
+	})
 }
 
 func toAPISavedView(v *issues_model.SavedView) *api.SavedView {

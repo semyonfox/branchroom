@@ -37,6 +37,16 @@ type savedViewMigration struct {
 
 func (savedViewMigration) TableName() string { return "saved_view" }
 
+type issueTaskMetaMigration struct {
+	IssueID     int64              `xorm:"pk"`
+	IssueType   string             `xorm:"VARCHAR(32) INDEX NOT NULL DEFAULT ''"`
+	StartUnix   timeutil.TimeStamp `xorm:"NOT NULL DEFAULT 0"`
+	RecurRule   string             `xorm:"VARCHAR(32) NOT NULL DEFAULT ''"`
+	UpdatedUnix timeutil.TimeStamp `xorm:"updated"`
+}
+
+func (issueTaskMetaMigration) TableName() string { return "issue_task_meta" }
+
 type issuePriorityIndexMigration struct {
 	Priority int `xorm:"INDEX"`
 }
@@ -44,7 +54,7 @@ type issuePriorityIndexMigration struct {
 func (issuePriorityIndexMigration) TableName() string { return "issue" }
 
 func AddTaskManagementSchema(_ context.Context, x base.EngineMigration) error {
-	if err := x.Sync(new(issueSubIssueMigration), new(savedViewMigration)); err != nil {
+	if err := x.Sync(new(issueSubIssueMigration), new(savedViewMigration), new(issueTaskMetaMigration)); err != nil {
 		return err
 	}
 	_, err := x.SyncWithOptions(xorm.SyncOptions{

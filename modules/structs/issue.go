@@ -87,6 +87,9 @@ type Issue struct {
 	ContentVersion   int               `json:"content_version"`
 	Priority         int               `json:"priority"`
 	PriorityLabel    string            `json:"priority_label,omitempty"`
+	IssueType        string            `json:"issue_type,omitempty"`
+	RecurRule        string            `json:"recur_rule,omitempty"`
+	StartDate        *time.Time        `json:"start_date,omitempty"`
 	SubIssuesSummary *SubIssuesSummary `json:"sub_issues_summary,omitempty"`
 	ParentIssue      *IssueRef         `json:"parent_issue,omitempty"`
 }
@@ -161,6 +164,9 @@ type CreateIssueOption struct {
 	Closed      bool    `json:"closed"`
 	Priority    *int    `json:"priority,omitempty"`
 	ParentIndex *int64  `json:"parent_index,omitempty"`
+	IssueType   string  `json:"issue_type,omitempty"`
+	RecurRule   string  `json:"recur_rule,omitempty"`
+	StartDate   string  `json:"start_date,omitempty"`
 }
 
 // EditIssueOption options for editing an issue
@@ -180,8 +186,11 @@ type EditIssueOption struct {
 	Deadline       optional.Option[*string] `json:"due_date,omitzero"`
 	RemoveDeadline *bool                    `json:"unset_due_date"`
 	// The current version of the issue content to detect conflicts during editing
-	ContentVersion *int `json:"content_version"`
-	Priority       *int `json:"priority,omitempty"`
+	ContentVersion *int    `json:"content_version"`
+	Priority       *int    `json:"priority,omitempty"`
+	IssueType      *string `json:"issue_type,omitempty"`
+	RecurRule      *string `json:"recur_rule,omitempty"`
+	StartDate      *string `json:"start_date,omitempty"`
 }
 
 // IssueAssigneesOption options for adding/removing issue assignees

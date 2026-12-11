@@ -181,10 +181,18 @@ func ToAPIIssueList(ctx context.Context, doer *user_model.User, il issues_model.
 		}
 	}
 	summaries, _ := issues_model.GetSubIssueSummaries(ctx, ids)
+	metaMap, _ := issues_model.GetIssueTaskMetaMap(ctx, ids)
 	for i := range il {
 		result[i] = ToAPIIssue(ctx, doer, il[i])
 		if sum, ok := summaries[il[i].ID]; ok && sum.Total > 0 {
 			result[i].SubIssuesSummary = &api.SubIssuesSummary{Total: sum.Total, Completed: sum.Completed}
+		}
+		if meta, ok := metaMap[il[i].ID]; ok && meta != nil {
+			result[i].IssueType = meta.IssueType
+			result[i].RecurRule = meta.RecurRule
+			if meta.StartUnix != 0 {
+				result[i].StartDate = meta.StartUnix.AsTimePtr()
+			}
 		}
 	}
 	return result

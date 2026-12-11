@@ -12,7 +12,6 @@ import (
 	"gitea.dev/modules/cache"
 )
 
-// ChangePriority updates an issue's priority level and clears the doer's cached inbox count.
 func ChangePriority(ctx context.Context, issue *issues_model.Issue, doer *user_model.User, priority int) error {
 	if !issues_model.ValidPriority(priority) {
 		return fmt.Errorf("ChangePriority: invalid priority %d", priority)

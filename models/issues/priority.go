@@ -19,12 +19,10 @@ const (
 	PriorityUrgent = 4
 )
 
-// ValidPriority reports whether p is a supported issue priority level.
 func ValidPriority(p int) bool {
 	return p >= PriorityNone && p <= PriorityUrgent
 }
 
-// PriorityName returns the lowercase canonical name for a priority level.
 func PriorityName(p int) string {
 	switch p {
 	case PriorityLow:
@@ -40,7 +38,6 @@ func PriorityName(p int) string {
 	}
 }
 
-// ParsePriority parses a priority name, shorthand (p0-p4), or integer string.
 func ParsePriority(raw string) (int, bool) {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "", "none", "0", "p0":
@@ -58,12 +55,10 @@ func ParsePriority(raw string) (int, bool) {
 	}
 }
 
-// PriorityName returns the lowercase canonical name for this issue's priority.
 func (issue *Issue) PriorityName() string {
 	return PriorityName(issue.Priority)
 }
 
-// UpdateIssuePriority persists a validated priority level on an issue.
 func UpdateIssuePriority(ctx context.Context, issue *Issue, priority int) error {
 	if !ValidPriority(priority) {
 		return fmt.Errorf("UpdateIssuePriority: invalid priority %d", priority)

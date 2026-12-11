@@ -60,6 +60,7 @@ async function openIssuePeek(peekURL: string) {
     if (data.due_date) metaParts.push(`Due: ${data.due_date}`);
     if (Array.isArray(data.assignees) && data.assignees.length > 0) metaParts.push(`Assignees: ${data.assignees.join(', ')}`);
     if (data.parent) metaParts.push(`Parent: #${data.parent.number} ${data.parent.title}`);
+    if (data.agent?.agent) metaParts.push(`Agent: ${data.agent.agent}`);
     metaEl.textContent = metaParts.join(' · ') || 'No metadata set.';
 
     bodyEl.innerHTML = data.body_html || '<p class="tw-text-text-light">No description.</p>';
@@ -111,9 +112,31 @@ async function openIssuePeek(peekURL: string) {
   }
 }
 
+export function formatIssueBranchName(index: number, title: string, issueType = ''): string {
+  const prefix = issueType && /^[a-z]+$/.test(issueType) ? issueType : 'issue';
+  const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48);
+  return `${prefix}/${index}${slug ? `-${slug}` : ''}`;
+}
+
 export function initTaskManagement() {
-  // Quick add trigger buttons (issue list & project board columns)
-  document.addEventListener('click', (e) => {
+  document.addEventListener('click', async (e) => {
+    const copyBtn = (e.target as Element).closest<HTMLElement>('.js-task-copy-branch');
+    if (copyBtn) {
+      e.preventDefault();
+      const name = formatIssueBranchName(
+        Number(copyBtn.getAttribute('data-issue-index') || '0'),
+        copyBtn.getAttribute('data-issue-title') || '',
+        copyBtn.getAttribute('data-issue-type') || '',
+      );
+      try {
+        await navigator.clipboard.writeText(name);
+        showInfoToast(`Copied branch: ${name}`);
+      } catch {
+        showInfoToast(name);
+      }
+      return;
+    }
+
     const btn = (e.target as Element).closest<HTMLElement>('.js-task-quick-add-trigger');
     if (!btn) return;
     e.preventDefault();
@@ -124,7 +147,6 @@ export function initTaskManagement() {
     });
   });
 
-  // Inline priority <select> (issue sidebar & project table)
   document.addEventListener('change', async (e) => {
     const select = (e.target as Element).closest<HTMLSelectElement>('.js-task-priority-select');
     if (select) {
@@ -136,6 +158,7 @@ export function initTaskManagement() {
         const resp = await POST(url, {data: fd});
         if (!resp.ok) throw new Error(`Failed (${resp.status})`);
         const data = await resp.json();
+        select.setAttribute('data-priority', String(data.priority));
         showInfoToast(`Priority set to ${data.priority_label}`);
       } catch (err) {
         showErrorToast(String(err));
@@ -145,7 +168,25 @@ export function initTaskManagement() {
       return;
     }
 
-    // Inline project column <select> (project table view)
+    const metaSelect = (e.target as Element).closest<HTMLSelectElement>('.js-task-meta-select');
+    if (metaSelect) {
+      const url = metaSelect.getAttribute('data-url')!;
+      const field = metaSelect.getAttribute('data-field')!;
+      const fd = new FormData();
+      fd.set(field, metaSelect.value);
+      metaSelect.disabled = true;
+      try {
+        const resp = await POST(url, {data: fd});
+        if (!resp.ok) throw new Error(`Failed (${resp.status})`);
+        showInfoToast('Updated issue details');
+      } catch (err) {
+        showErrorToast(String(err));
+      } finally {
+        metaSelect.disabled = false;
+      }
+      return;
+    }
+
     const colSelect = (e.target as Element).closest<HTMLSelectElement>('.js-project-column-select');
     if (colSelect) {
       const projectLink = colSelect.getAttribute('data-project-link')!;
@@ -166,10 +207,47 @@ export function initTaskManagement() {
     }
   });
 
-  // Keyboard shortcuts on issue list: j/k navigate, Enter open, Space peek, p cycle priority, c quick add
   let focusedIdx = -1;
+  let pendingChord = '';
+  let chordTimer: ReturnType<typeof setTimeout> | undefined;
   document.addEventListener('keydown', async (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key === '.') {
+      const copyBtn = document.querySelector<HTMLElement>('.js-task-copy-branch');
+      if (copyBtn) {
+        e.preventDefault();
+        copyBtn.click();
+      }
+      return;
+    }
     if (e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e.target)) return;
+
+    if (pendingChord === 'g') {
+      pendingChord = '';
+      clearTimeout(chordTimer);
+      const repoLink = document.querySelector<HTMLDialogElement>('#forge-palette')?.getAttribute('data-repo-link') || '';
+      const base = window.config.appSubUrl;
+      if (e.key === 'i') {
+        e.preventDefault();
+        window.location.href = `${base}/inbox`;
+        return;
+      }
+      if (e.key === 'p' && repoLink) {
+        e.preventDefault();
+        window.location.href = `${repoLink}/projects`;
+        return;
+      }
+      if (e.key === 't' && repoLink) {
+        e.preventDefault();
+        window.location.href = `${repoLink}/issues`;
+        return;
+      }
+    }
+    if (e.key === 'g') {
+      pendingChord = 'g';
+      clearTimeout(chordTimer);
+      chordTimer = setTimeout(() => { pendingChord = ''; }, 800);
+      return;
+    }
 
     if (e.key === 'c') {
       const trigger = document.querySelector<HTMLElement>('.js-task-quick-add-trigger');
@@ -235,7 +313,7 @@ export function initTaskManagement() {
         }
         peekCache.delete(row.getAttribute('data-issue-peek-url') || '');
         showInfoToast(`#${row.getAttribute('data-issue-index')} priority: ${data.priority_label}`);
-      } catch { /* ignore */ }
+      } catch {}
     }
   });
 }

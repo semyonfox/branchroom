@@ -524,6 +524,13 @@ func prepareIssueViewSidebarDependency(ctx *context.Context, issue *issues_model
 		ctx.Data["SubIssues"] = subIssues
 		ctx.Data["SubIssuesTotal"] = len(subIssues)
 		ctx.Data["SubIssuesCompleted"] = subCompleted
+
+		taskMeta, err := issues_model.GetIssueTaskMeta(ctx, issue.ID)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		ctx.Data["IssueTaskMeta"] = taskMeta
 	}
 }
 

@@ -345,8 +345,14 @@ func ViewProject(ctx *context.Context) {
 		return
 	}
 	ctx.Data["SubIssueSummaries"] = subSummaries
+	taskMetaMap, err := issues_model.GetIssueTaskMetaMap(ctx, allProjectIssueIDs)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	ctx.Data["TaskMetaMap"] = taskMetaMap
 	if viewMode == "timeline" {
-		ctx.Data["ProjectTimeline"] = buildProjectTimeline(columns, issuesMap)
+		ctx.Data["ProjectTimeline"] = buildProjectTimeline(columns, issuesMap, taskMetaMap)
 	}
 
 	if project.CardType != project_model.CardTypeTextOnly {

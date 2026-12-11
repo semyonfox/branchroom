@@ -74,6 +74,9 @@
 								{{if .IsClosed}}
 									<a class="link-action flex-text-inline" href data-url="{{$.Link}}/{{.ID}}/open">{{svg "octicon-check" 14}}{{ctx.Locale.Tr "repo.milestones.open"}}</a>
 								{{else}}
+									{{if gt .NumOpenIssues 0}}
+										<a class="link-action flex-text-inline" href data-url="{{$.Link}}/{{.ID}}/rollover">{{svg "octicon-arrow-right" 14}}{{ctx.Locale.Tr "repo.milestones.rollover"}}</a>
+									{{end}}
 									<a class="link-action flex-text-inline" href data-url="{{$.Link}}/{{.ID}}/close">{{svg "octicon-x" 14}}{{ctx.Locale.Tr "repo.milestones.close"}}</a>
 								{{end}}
 								<a class="link-action flex-text-inline tw-text-red" href data-modal-confirm="#repo-milestone-delete-modal" data-url="{{$.RepoLink}}/milestones/delete?id={{.ID}}">{{svg "octicon-trash" 14}}{{ctx.Locale.Tr "repo.issues.label_delete"}}</a>

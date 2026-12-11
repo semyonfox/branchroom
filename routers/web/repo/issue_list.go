@@ -633,6 +633,13 @@ func prepareIssueFilterAndList(ctx *context.Context, milestoneID int64, projectI
 		}
 		ctx.Data["SubIssueSummaries"] = subSummaries
 
+		taskMetaMap, err := issues_model.GetIssueTaskMetaMap(ctx, issueIDsForSummary)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		ctx.Data["TaskMetaMap"] = taskMetaMap
+
 		var doerID int64
 		if ctx.IsSigned {
 			doerID = ctx.Doer.ID

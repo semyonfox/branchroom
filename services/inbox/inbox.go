@@ -75,6 +75,9 @@ func get(ctx context.Context, doer *user_model.User, kinds []string) (*api.Inbox
 		if kind != "done" && kind != "snoozed" {
 			cond = cond.And(builder.NotIn("issue.id", stateIDs(doer.ID, "")))
 		}
+		if kind == "triage" {
+			opts.SortType = "priority"
+		}
 		ids, _, err := issues_model.IssueIDs(ctx, opts, cond)
 		if err != nil {
 			return nil, fmt.Errorf("get: %w", err)

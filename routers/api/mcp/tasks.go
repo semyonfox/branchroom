@@ -32,6 +32,11 @@ type taskFields struct {
 	ParentIndex *int64   `json:"parent_index,omitempty"`
 	SubIndex    int64    `json:"sub_index,omitempty"`
 	Items       []int64  `json:"items,omitempty"`
+	IssueType   *string  `json:"issue_type,omitempty"`
+	RecurRule   *string  `json:"recur_rule,omitempty"`
+	StartDate   *string  `json:"start_date,omitempty"`
+	MilestoneID int64    `json:"milestone_id,omitempty"`
+	TargetID    int64    `json:"target_milestone_id,omitempty"`
 	Reason      string   `json:"reason,omitempty"`
 }
 
@@ -110,6 +115,15 @@ func addTaskTools(s *mcp.Server, c *client) {
 				Priority:    prio,
 				ParentIndex: f.ParentIndex,
 			}
+			if f.IssueType != nil {
+				opts.IssueType = *f.IssueType
+			}
+			if f.RecurRule != nil {
+				opts.RecurRule = *f.RecurRule
+			}
+			if f.StartDate != nil {
+				opts.StartDate = *f.StartDate
+			}
 			if f.Body != nil {
 				opts.Body = *f.Body
 			}
@@ -134,6 +148,9 @@ func addTaskTools(s *mcp.Server, c *client) {
 				Body:      f.Body,
 				State:     f.State,
 				Priority:  prio,
+				IssueType: f.IssueType,
+				RecurRule: f.RecurRule,
+				StartDate: f.StartDate,
 				Assignees: f.Assignees,
 				Milestone: f.Milestone,
 				Projects:  f.Projects,
@@ -152,6 +169,19 @@ func addTaskTools(s *mcp.Server, c *client) {
 			return result(text, err)
 		case "sub_remove":
 			text, err := c.json(ctx, "DELETE", fmt.Sprintf("%s/issues/%d/sub_issues/%d", repoPath, f.Index, f.SubIndex), nil)
+			return result(text, err)
+		case "list_views":
+			text, err := c.json(ctx, "GET", repoPath+"/issues/saved_views", nil)
+			return result(text, err)
+		case "rollover_milestone":
+			if f.MilestoneID <= 0 {
+				return result("", errors.New("milestone_id must be positive"))
+			}
+			u := fmt.Sprintf("%s/milestones/%d/rollover", repoPath, f.MilestoneID)
+			if f.TargetID > 0 {
+				u += fmt.Sprintf("?target_milestone_id=%d", f.TargetID)
+			}
+			text, err := c.json(ctx, "POST", u, nil)
 			return result(text, err)
 		default:
 			return result("", fmt.Errorf("unknown action %q", a.Action))

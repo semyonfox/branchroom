@@ -34,7 +34,7 @@
 					</td>
 					<td class="collapsing">
 						{{if $canWrite}}
-							<select class="task-inline-select js-task-priority-select" data-url="{{$issue.Repo.Link}}/issues/{{$issue.Index}}/priority" aria-label="{{ctx.Locale.Tr "repo.issues.priority"}}">
+							<select class="task-inline-select js-task-priority-select" data-priority="{{$issue.Priority}}" data-url="{{$issue.Repo.Link}}/issues/{{$issue.Index}}/priority" aria-label="{{ctx.Locale.Tr "repo.issues.priority"}}">
 								<option value="0" {{if eq $issue.Priority 0}}selected{{end}}>{{ctx.Locale.Tr "repo.issues.priority_none"}}</option>
 								<option value="1" {{if eq $issue.Priority 1}}selected{{end}}>{{ctx.Locale.Tr "repo.issues.priority_low"}}</option>
 								<option value="2" {{if eq $issue.Priority 2}}selected{{end}}>{{ctx.Locale.Tr "repo.issues.priority_medium"}}</option>

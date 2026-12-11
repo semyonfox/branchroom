@@ -30,7 +30,7 @@ type ProjectTimelineData struct {
 	Unscheduled []*issues_model.Issue
 }
 
-func buildProjectTimeline(columns []*project_model.Column, issuesMap map[int64]issues_model.IssueList) *ProjectTimelineData {
+func buildProjectTimeline(columns []*project_model.Column, issuesMap map[int64]issues_model.IssueList, metaMap map[int64]*issues_model.IssueTaskMeta) *ProjectTimelineData {
 	now := time.Now().UTC()
 	var scheduled []*issues_model.Issue
 	colNameByIssue := make(map[int64]string)
@@ -62,10 +62,11 @@ func buildProjectTimeline(columns []*project_model.Column, issuesMap map[int64]i
 	minStart := now.AddDate(0, 0, -3)
 	maxEnd := now.AddDate(0, 0, 14)
 	for _, iss := range scheduled {
-		created := iss.CreatedUnix.AsTime().UTC()
 		due := iss.DeadlineUnix.AsTime().UTC()
-		start := created
-		if due.Sub(start) > 60*24*time.Hour {
+		start := iss.CreatedUnix.AsTime().UTC()
+		if meta := metaMap[iss.ID]; meta != nil && meta.StartUnix != 0 {
+			start = meta.StartUnix.AsTime().UTC()
+		} else if due.Sub(start) > 60*24*time.Hour {
 			start = due.AddDate(0, 0, -14)
 		}
 		if start.Before(minStart) {
@@ -93,7 +94,9 @@ func buildProjectTimeline(columns []*project_model.Column, issuesMap map[int64]i
 	for _, iss := range scheduled {
 		due := iss.DeadlineUnix.AsTime().UTC()
 		start := iss.CreatedUnix.AsTime().UTC()
-		if due.Sub(start) > 60*24*time.Hour || start.After(due) {
+		if meta := metaMap[iss.ID]; meta != nil && meta.StartUnix != 0 {
+			start = meta.StartUnix.AsTime().UTC()
+		} else if due.Sub(start) > 60*24*time.Hour || start.After(due) {
 			start = due.AddDate(0, 0, -7)
 		}
 		if start.Before(minStart) {

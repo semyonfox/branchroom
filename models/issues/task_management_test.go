@@ -52,17 +52,13 @@ func TestSubIssuesLifecycleAndInvariants(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	ctx := t.Context()
 
-	// self-link rejected
 	assert.ErrorIs(t, issues_model.AddSubIssue(ctx, 1, 1), issues_model.ErrSubIssueCycle)
 
-	// link 2 and 3 under 1
 	require.NoError(t, issues_model.AddSubIssue(ctx, 1, 2))
 	require.NoError(t, issues_model.AddSubIssue(ctx, 1, 3))
 
-	// duplicate parent rejected
 	assert.ErrorIs(t, issues_model.AddSubIssue(ctx, 4, 2), issues_model.ErrSubIssueAlreadyLink)
 
-	// cycle rejected (1 -> 2 -> 1)
 	assert.ErrorIs(t, issues_model.AddSubIssue(ctx, 2, 1), issues_model.ErrSubIssueCycle)
 
 	children, err := issues_model.GetSubIssues(ctx, 1)
@@ -76,7 +72,6 @@ func TestSubIssuesLifecycleAndInvariants(t *testing.T) {
 	require.NotNil(t, parent)
 	assert.Equal(t, int64(1), parent.ID)
 
-	// close child 2 and verify batch summary
 	_, err = db.GetEngine(ctx).ID(2).Cols("is_closed").Update(&issues_model.Issue{IsClosed: true})
 	require.NoError(t, err)
 
@@ -109,4 +104,26 @@ func TestSavedViewsCRUD(t *testing.T) {
 	require.NoError(t, issues_model.DeleteSavedView(ctx, personal.ID))
 	_, err = issues_model.GetSavedViewByID(ctx, personal.ID)
 	assert.ErrorIs(t, err, issues_model.ErrSavedViewNotExist)
+}
+
+func TestIssueTaskMetaCRUD(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+
+	require.NoError(t, issues_model.UpsertIssueTaskMeta(ctx, &issues_model.IssueTaskMeta{
+		IssueID:   1,
+		IssueType: "epic",
+		RecurRule: "weekly",
+	}))
+	got, err := issues_model.GetIssueTaskMeta(ctx, 1)
+	require.NoError(t, err)
+	assert.Equal(t, "epic", got.IssueType)
+	assert.Equal(t, "weekly", got.RecurRule)
+
+	metaMap, err := issues_model.GetIssueTaskMetaMap(ctx, []int64{1, 999})
+	require.NoError(t, err)
+	assert.Equal(t, "epic", metaMap[1].IssueType)
+	assert.Nil(t, metaMap[999])
+
+	assert.Error(t, issues_model.UpsertIssueTaskMeta(ctx, &issues_model.IssueTaskMeta{IssueID: 1, IssueType: "invalid"}))
 }

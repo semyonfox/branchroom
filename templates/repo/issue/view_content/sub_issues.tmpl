@@ -22,6 +22,13 @@
 				<span class="tw-text-text-light">#{{$sub.Index}}</span>
 				<span>{{$sub.Title}}</span>
 			</a>
+			{{if $sub.Assignees}}
+				<span class="flex-text-inline">
+					{{range $sub.Assignees}}
+						<a href="{{.HomeLink}}" data-tooltip-content="{{.Name}}">{{ctx.AvatarUtils.Avatar . 18}}</a>
+					{{end}}
+				</span>
+			{{end}}
 			{{template "repo/issue/priority_badge" $sub.Priority}}
 			{{if and $.HasIssuesOrPullsWritePermission (not $.Repository.IsArchived)}}
 				<form method="post" action="{{$.RepoLink}}/issues/{{$.Issue.Index}}/sub_issues/{{$sub.Index}}/remove" class="tw-inline">
@@ -36,7 +43,6 @@
 	{{if and (not .Issue.IsPull) .HasIssuesOrPullsWritePermission (not .Repository.IsArchived)}}
 	<form method="post" action="{{$.RepoLink}}/issues/{{.Issue.Index}}/sub_issues" class="task-sub-add-form ui form">
 		<input type="text" name="title" placeholder="{{ctx.Locale.Tr "repo.issues.sub_issue_placeholder"}}" aria-label="{{ctx.Locale.Tr "repo.issues.sub_issue_placeholder"}}">
-		<input type="number" name="sub_index" min="1" class="task-sub-index-input" placeholder="{{ctx.Locale.Tr "repo.issues.sub_issue_link_existing"}}" aria-label="{{ctx.Locale.Tr "repo.issues.sub_issue_link_existing"}}">
 		<button type="submit" class="ui tiny primary button">{{svg "octicon-plus" 14}} {{ctx.Locale.Tr "repo.issues.sub_issue_add"}}</button>
 	</form>
 	{{end}}

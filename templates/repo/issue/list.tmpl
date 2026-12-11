@@ -37,7 +37,7 @@
 		<div class="task-saved-views-bar flex-text-block tw-mb-3">
 			<span class="tw-text-text-light tw-text-12 tw-font-semibold">{{ctx.Locale.Tr "repo.issues.saved_views"}}:</span>
 			{{range $view := .SavedViews}}
-				<span class="task-saved-view-pill">
+				<span class="task-saved-view-pill{{if and $view.Query (eq $.CurrentQuery $view.Query)}} is-active{{end}}">
 					<a href="{{$.RepoLink}}/issues{{if $view.Query}}?{{$view.Query}}{{end}}" class="muted" data-palette-action="{{ctx.Locale.Tr "repo.issues.saved_views"}}: {{$view.Name}}">{{$view.Name}}</a>
 					{{if and $.IsSigned (or (eq $view.UserID $.SignedUserID) $.CanWriteIssuesOrPulls)}}
 						<form method="post" action="{{$.RepoLink}}/issues/views/{{$view.ID}}/delete" class="tw-inline">
