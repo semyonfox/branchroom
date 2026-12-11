@@ -72,6 +72,7 @@ func ToSearchOptions(keyword string, opts *issues_model.IssuesOptions) *SearchOp
 	searchOpt.SubscriberID = convertID(opts.SubscriberID)
 	searchOpt.PullChecks = string(opts.PullChecks)
 	searchOpt.PullReview = string(opts.PullReview)
+	searchOpt.Priorities = opts.Priorities
 
 	if opts.UpdatedAfterUnix > 0 {
 		searchOpt.UpdatedAfterUnix = optional.Some(opts.UpdatedAfterUnix)

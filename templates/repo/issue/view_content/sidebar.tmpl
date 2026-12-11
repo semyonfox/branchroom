@@ -16,6 +16,60 @@
 	{{end}}
 
 	{{if .Conversation.Linked}}<section class="forge-linked-list"><strong>{{ctx.Locale.Tr "repo.conversation.linked"}}</strong>{{range .Conversation.Linked}}<a class="tw-block tw-py-2" href="{{.Link}}">#{{.Index}} {{.Title}}</a>{{end}}</section>{{end}}
+	{{if or $canEdit (gt .Issue.Priority 0)}}
+		<div class="task-sidebar-priority">
+			<span class="text"><strong>{{ctx.Locale.Tr "repo.issues.priority"}}</strong></span>
+			{{if $canEdit}}
+				<select class="task-inline-select js-task-priority-select tw-mt-1 tw-w-full" data-priority="{{.Issue.Priority}}" data-url="{{$.RepoLink}}/issues/{{.Issue.Index}}/priority" aria-label="{{ctx.Locale.Tr "repo.issues.priority"}}">
+					<option value="0" {{if eq .Issue.Priority 0}}selected{{end}}>{{ctx.Locale.Tr "repo.issues.priority_none"}}</option>
+					<option value="1" {{if eq .Issue.Priority 1}}selected{{end}}>{{ctx.Locale.Tr "repo.issues.priority_low"}}</option>
+					<option value="2" {{if eq .Issue.Priority 2}}selected{{end}}>{{ctx.Locale.Tr "repo.issues.priority_medium"}}</option>
+					<option value="3" {{if eq .Issue.Priority 3}}selected{{end}}>{{ctx.Locale.Tr "repo.issues.priority_high"}}</option>
+					<option value="4" {{if eq .Issue.Priority 4}}selected{{end}}>{{ctx.Locale.Tr "repo.issues.priority_urgent"}}</option>
+				</select>
+			{{else}}
+				<div class="tw-mt-1">{{template "repo/issue/priority_badge" .Issue.Priority}}</div>
+			{{end}}
+		</div>
+		{{if and (not .Issue.IsPull) .IssueTaskMeta (or $canEdit .IssueTaskMeta.IssueType .IssueTaskMeta.RecurRule)}}
+			<div class="task-sidebar-meta-grid tw-mt-2">
+				{{if or $canEdit .IssueTaskMeta.IssueType}}
+					<div>
+						<span class="tw-text-12 tw-text-text-light">{{ctx.Locale.Tr "repo.issues.issue_type"}}</span>
+						{{if $canEdit}}
+							<select class="task-inline-select js-task-meta-select tw-mt-1 tw-w-full" data-field="issue_type" data-url="{{$.RepoLink}}/issues/{{.Issue.Index}}/task_meta" aria-label="{{ctx.Locale.Tr "repo.issues.issue_type"}}">
+								<option value="" {{if eq .IssueTaskMeta.IssueType ""}}selected{{end}}>{{ctx.Locale.Tr "repo.issues.issue_type_none"}}</option>
+								<option value="bug" {{if eq .IssueTaskMeta.IssueType "bug"}}selected{{end}}>{{ctx.Locale.Tr "repo.issues.issue_type_bug"}}</option>
+								<option value="feature" {{if eq .IssueTaskMeta.IssueType "feature"}}selected{{end}}>{{ctx.Locale.Tr "repo.issues.issue_type_feature"}}</option>
+								<option value="task" {{if eq .IssueTaskMeta.IssueType "task"}}selected{{end}}>{{ctx.Locale.Tr "repo.issues.issue_type_task"}}</option>
+								<option value="epic" {{if eq .IssueTaskMeta.IssueType "epic"}}selected{{end}}>{{ctx.Locale.Tr "repo.issues.issue_type_epic"}}</option>
+								<option value="chore" {{if eq .IssueTaskMeta.IssueType "chore"}}selected{{end}}>{{ctx.Locale.Tr "repo.issues.issue_type_chore"}}</option>
+							</select>
+						{{else}}
+							<div><span class="task-type-pill">{{.IssueTaskMeta.IssueType}}</span></div>
+						{{end}}
+					</div>
+				{{end}}
+				{{if or $canEdit .IssueTaskMeta.RecurRule}}
+					<div>
+						<span class="tw-text-12 tw-text-text-light">{{ctx.Locale.Tr "repo.issues.recurrence"}}</span>
+						{{if $canEdit}}
+							<select class="task-inline-select js-task-meta-select tw-mt-1 tw-w-full" data-field="recur_rule" data-url="{{$.RepoLink}}/issues/{{.Issue.Index}}/task_meta" aria-label="{{ctx.Locale.Tr "repo.issues.recurrence"}}">
+								<option value="" {{if eq .IssueTaskMeta.RecurRule ""}}selected{{end}}>{{ctx.Locale.Tr "repo.issues.recurrence_none"}}</option>
+								<option value="daily" {{if eq .IssueTaskMeta.RecurRule "daily"}}selected{{end}}>{{ctx.Locale.Tr "repo.issues.recurrence_daily"}}</option>
+								<option value="weekly" {{if eq .IssueTaskMeta.RecurRule "weekly"}}selected{{end}}>{{ctx.Locale.Tr "repo.issues.recurrence_weekly"}}</option>
+								<option value="biweekly" {{if eq .IssueTaskMeta.RecurRule "biweekly"}}selected{{end}}>{{ctx.Locale.Tr "repo.issues.recurrence_biweekly"}}</option>
+								<option value="monthly" {{if eq .IssueTaskMeta.RecurRule "monthly"}}selected{{end}}>{{ctx.Locale.Tr "repo.issues.recurrence_monthly"}}</option>
+							</select>
+						{{else}}
+							<div><span class="task-sub-pill">{{svg "octicon-sync" 12}} {{.IssueTaskMeta.RecurRule}}</span></div>
+						{{end}}
+					</div>
+				{{end}}
+			</div>
+		{{end}}
+		<div class="divider"></div>
+	{{end}}
 	{{if or $canEdit .Issue.Labels}}
 		{{template "repo/issue/sidebar/label_list" $meta}}
 	{{end}}

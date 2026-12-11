@@ -59,6 +59,22 @@
 				<span class="tw-align-middle">{{.GetTasksDone}} / {{$tasks}}</span>
 			</div>
 		{{end}}
+		{{if or (gt .Priority 0) (ne .DeadlineUnix 0) (and $.Page.SubIssueSummaries (gt (index $.Page.SubIssueSummaries .ID).Total 0))}}
+			<div class="meta task-card-meta tw-my-1 flex-text-inline">
+				{{template "repo/issue/priority_badge" .Priority}}
+				{{if $.Page.SubIssueSummaries}}
+					{{$subSum := index $.Page.SubIssueSummaries .ID}}
+					{{if gt $subSum.Total 0}}
+						<span class="task-sub-pill">{{svg "octicon-checklist" 12}} {{$subSum.Completed}}/{{$subSum.Total}}</span>
+					{{end}}
+				{{end}}
+				{{if ne .DeadlineUnix 0}}
+					<span class="tw-text-12 {{if and .IsOverdue (not .IsClosed)}}tw-text-red tw-font-semibold{{else}}tw-text-text-light{{end}}">
+						{{svg "octicon-calendar" 12}} {{DateUtils.AbsoluteShort .DeadlineUnix}}
+					</span>
+				{{end}}
+			</div>
+		{{end}}
 	</div>
 
 	{{if or .Labels .Assignees}}

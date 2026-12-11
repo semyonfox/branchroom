@@ -1,0 +1,284 @@
+import {POST} from '../modules/fetch.ts';
+import {showErrorToast, showInfoToast} from '../modules/toast.ts';
+import {openQuickAddDialog} from './task-quick-add.ts';
+import {
+  invalidatePeekCache,
+  isObject,
+  openIssuePeek,
+  peekDialogOpen,
+  priorityLabel,
+  priorityText,
+  type PeekPreview,
+} from './task-peek.ts';
+
+function isTextEntry(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  const field = target.closest('textarea, select, [contenteditable="true"], input');
+  if (!field) return false;
+  if (field instanceof HTMLInputElement && (field.type === 'checkbox' || field.type === 'radio')) return false;
+  return true;
+}
+
+function isTypingTarget(target: EventTarget | null, key: string): boolean {
+  if (isTextEntry(target)) return true;
+  if (peekDialogOpen()) return key !== 'j' && key !== 'k';
+  if (!(target instanceof Element)) return false;
+  return Boolean(target.closest('dialog[open]'));
+}
+
+type PriorityResponse = {priority: number; priority_label: string};
+
+function isPriorityResponse(value: unknown): value is PriorityResponse {
+  if (!isObject(value)) return false;
+  return typeof value.priority === 'number' && typeof value.priority_label === 'string';
+}
+
+export function formatIssueBranchName(index: number, title: string, issueType = ''): string {
+  const prefix = issueType && /^[a-z]+$/.test(issueType) ? issueType : 'issue';
+  const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48);
+  return `${prefix}/${index}${slug ? `-${slug}` : ''}`;
+}
+
+async function copyBranchName(index: number, title: string, issueType: string) {
+  const name = formatIssueBranchName(index, title, issueType);
+  try {
+    await navigator.clipboard.writeText(name);
+    showInfoToast(`Copied branch: ${name}`);
+  } catch {
+    showInfoToast(name);
+  }
+}
+
+function paintRowPriority(row: HTMLElement, priority: number, label: string) {
+  row.setAttribute('data-issue-priority', String(priority));
+  const existingBadge = row.querySelector<HTMLElement>('.task-priority-badge');
+  const text = priorityText(label);
+  if (priority > 0 && text !== '') {
+    const badge = existingBadge ?? document.createElement('span');
+    badge.className = `task-priority-badge task-priority-${priority}`;
+    badge.textContent = text;
+    if (!existingBadge) {
+      const anchor = row.querySelector('.list-item-large-title');
+      if (anchor) anchor.insertAdjacentElement('afterend', badge);
+      else row.append(badge);
+    }
+    return;
+  }
+  existingBadge?.remove();
+}
+
+function listRowForPriorityURL(url: string): HTMLElement | null {
+  for (const row of document.querySelectorAll<HTMLElement>('.js-task-list-row')) {
+    if (row.getAttribute('data-issue-priority-url') === url) return row;
+  }
+  return null;
+}
+
+function rowIndexFromTarget(rows: HTMLElement[], target: EventTarget | null, current: number): number {
+  if (!(target instanceof Element)) return current;
+  const row = target.closest<HTMLElement>('.js-task-list-row');
+  if (!row) return current;
+  const idx = rows.indexOf(row);
+  return idx >= 0 ? idx : current;
+}
+
+function rowPreview(row: HTMLElement): PeekPreview {
+  return {
+    index: row.getAttribute('data-issue-index') || '',
+    title: row.querySelector('.list-item-large-title')?.textContent?.trim() || '',
+  };
+}
+
+export function initTaskManagement() {
+  document.addEventListener('click', async (e) => {
+    const copyBtn = (e.target as Element).closest<HTMLElement>('.js-task-copy-branch');
+    if (copyBtn) {
+      e.preventDefault();
+      await copyBranchName(
+        Number(copyBtn.getAttribute('data-issue-index') || '0'),
+        copyBtn.getAttribute('data-issue-title') || '',
+        copyBtn.getAttribute('data-issue-type') || '',
+      );
+      return;
+    }
+
+    const btn = (e.target as Element).closest<HTMLElement>('.js-task-quick-add-trigger');
+    if (!btn) return;
+    e.preventDefault();
+    openQuickAddDialog({
+      url: btn.getAttribute('data-quick-add-url')!,
+      projectId: btn.getAttribute('data-project-id') || undefined,
+      columnId: btn.getAttribute('data-column-id') || undefined,
+    });
+  });
+
+  document.addEventListener('change', async (e) => {
+    const select = (e.target as Element).closest<HTMLSelectElement>('.js-task-priority-select');
+    if (select) {
+      const url = select.getAttribute('data-url')!;
+      const previous = select.getAttribute('data-priority') ?? '0';
+      const nextValue = select.value;
+      const row = listRowForPriorityURL(url);
+      const previousRow = row?.getAttribute('data-issue-priority') ?? previous;
+      select.setAttribute('data-priority', nextValue);
+      select.classList.add('is-pending');
+      if (row) paintRowPriority(row, Number(nextValue), priorityLabel(Number(nextValue)));
+      const fd = new FormData();
+      fd.set('priority', nextValue);
+      select.disabled = true;
+      try {
+        const resp = await POST(url, {data: fd});
+        if (!resp.ok) throw new Error(`Failed (${resp.status})`);
+        const data: unknown = await resp.json();
+        if (!isPriorityResponse(data)) throw new Error('Failed to set priority');
+        select.setAttribute('data-priority', String(data.priority));
+        if (row) paintRowPriority(row, data.priority, data.priority_label);
+        invalidatePeekCache(url.replace(/\/priority$/, '/peek'));
+      } catch (err) {
+        select.value = previous;
+        select.setAttribute('data-priority', previous);
+        if (row) paintRowPriority(row, Number(previousRow), priorityLabel(Number(previousRow)));
+        showErrorToast(String(err));
+      } finally {
+        select.classList.remove('is-pending');
+        select.disabled = false;
+      }
+      return;
+    }
+
+    const metaSelect = (e.target as Element).closest<HTMLSelectElement>('.js-task-meta-select');
+    if (metaSelect) {
+      const url = metaSelect.getAttribute('data-url')!;
+      const field = metaSelect.getAttribute('data-field')!;
+      const fd = new FormData();
+      fd.set(field, metaSelect.value);
+      metaSelect.disabled = true;
+      try {
+        const resp = await POST(url, {data: fd});
+        if (!resp.ok) throw new Error(`Failed (${resp.status})`);
+        showInfoToast('Updated issue details');
+      } catch (err) {
+        showErrorToast(String(err));
+      } finally {
+        metaSelect.disabled = false;
+      }
+      return;
+    }
+
+    const colSelect = (e.target as Element).closest<HTMLSelectElement>('.js-project-column-select');
+    if (colSelect) {
+      const projectLink = colSelect.getAttribute('data-project-link')!;
+      const issueId = Number(colSelect.getAttribute('data-issue-id'));
+      const targetColumnId = colSelect.value;
+      colSelect.disabled = true;
+      try {
+        const resp = await POST(`${projectLink}/${targetColumnId}/move`, {
+          data: {issueID: issueId, prevIssueID: 0},
+        });
+        if (!resp.ok) throw new Error(`Failed (${resp.status})`);
+        showInfoToast('Moved issue to column');
+      } catch (err) {
+        showErrorToast(String(err));
+      } finally {
+        colSelect.disabled = false;
+      }
+    }
+  });
+
+  let focusedIdx = -1;
+  document.addEventListener('keydown', async (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key === '.') {
+      const copyBtn = document.querySelector<HTMLElement>('.js-task-copy-branch');
+      if (copyBtn) {
+        e.preventDefault();
+        copyBtn.click();
+      }
+      return;
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e.target, e.key)) return;
+
+    if (e.key === 'c') {
+      const trigger = document.querySelector<HTMLElement>('.js-task-quick-add-trigger');
+      if (trigger) {
+        e.preventDefault();
+        openQuickAddDialog({url: trigger.getAttribute('data-quick-add-url')!});
+      }
+      return;
+    }
+
+    const rows = Array.from(document.querySelectorAll<HTMLElement>('.js-task-list-row'));
+    if (rows.length === 0) return;
+    focusedIdx = rowIndexFromTarget(rows, e.target, focusedIdx);
+
+    const focusRow = (next: number) => {
+      for (const r of rows) r.classList.remove('task-row-focused');
+      focusedIdx = Math.max(0, Math.min(rows.length - 1, next));
+      const row = rows[focusedIdx]!;
+      row.classList.add('task-row-focused');
+      if (!peekDialogOpen()) row.focus({preventScroll: false});
+      row.scrollIntoView({block: 'nearest'});
+      return row;
+    };
+
+    if (e.key === 'j' || e.key === 'k') {
+      e.preventDefault();
+      const row = focusRow(e.key === 'j' ? focusedIdx + 1 : (focusedIdx <= 0 ? 0 : focusedIdx - 1));
+      if (!peekDialogOpen()) return;
+      const peekURL = row.getAttribute('data-issue-peek-url');
+      if (peekURL) await openIssuePeek(peekURL, rowPreview(row));
+      return;
+    }
+
+    if (focusedIdx < 0 || !rows[focusedIdx]) return;
+    const row = rows[focusedIdx]!;
+
+    if (e.key === ' ') {
+      e.preventDefault();
+      const peekURL = row.getAttribute('data-issue-peek-url');
+      if (peekURL) await openIssuePeek(peekURL, rowPreview(row));
+    } else if (e.key === 'Enter') {
+      const link = row.querySelector<HTMLAnchorElement>('.list-item-large-title');
+      if (link) {
+        e.preventDefault();
+        window.location.href = link.href;
+      }
+    } else if (e.key === 'x') {
+      const box = row.querySelector<HTMLInputElement>('.issue-checkbox');
+      if (!box) return;
+      e.preventDefault();
+      box.checked = !box.checked;
+      box.dispatchEvent(new Event('change', {bubbles: true}));
+    } else if (e.key === 'y') {
+      e.preventDefault();
+      await copyBranchName(
+        Number(row.getAttribute('data-issue-index') || '0'),
+        row.querySelector('.list-item-large-title')?.textContent?.trim() || '',
+        row.querySelector('.task-type-pill')?.textContent?.trim() || '',
+      );
+    } else if (e.key === 'p') {
+      const url = row.getAttribute('data-issue-priority-url');
+      if (!url) return;
+      e.preventDefault();
+      const prev = Number(row.getAttribute('data-issue-priority') || '0');
+      const next = (prev + 1) % 5;
+      paintRowPriority(row, next, priorityLabel(next));
+      row.classList.add('is-pending');
+      const fd = new FormData();
+      fd.set('priority', String(next));
+      try {
+        const resp = await POST(url, {data: fd});
+        if (!resp.ok) throw new Error(`Failed (${resp.status})`);
+        const data: unknown = await resp.json();
+        if (!isPriorityResponse(data)) throw new Error('Failed to set priority');
+        paintRowPriority(row, data.priority, data.priority_label);
+        invalidatePeekCache(row.getAttribute('data-issue-peek-url') || '');
+        showInfoToast(`#${row.getAttribute('data-issue-index')} priority: ${data.priority_label}`);
+      } catch (err) {
+        paintRowPriority(row, prev, priorityLabel(prev));
+        showErrorToast(String(err));
+      } finally {
+        row.classList.remove('is-pending');
+      }
+    }
+  });
+}

@@ -28404,6 +28404,16 @@
           "format": "int64",
           "x-go-name": "Milestone"
         },
+        "parent_index": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ParentIndex"
+        },
+        "priority": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Priority"
+        },
         "projects": {
           "description": "list of project ids",
           "type": "array",
@@ -29922,6 +29932,11 @@
           "type": "integer",
           "format": "int64",
           "x-go-name": "Milestone"
+        },
+        "priority": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Priority"
         },
         "projects": {
           "description": "list of project ids to set (replaces existing projects)",
@@ -31912,6 +31927,15 @@
           "type": "string",
           "x-go-name": "Kind"
         },
+        "priority": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Priority"
+        },
+        "priority_label": {
+          "type": "string",
+          "x-go-name": "PriorityLabel"
+        },
         "reason": {
           "type": "string",
           "x-go-name": "Reason"
@@ -31923,6 +31947,9 @@
         "size": {
           "type": "string",
           "x-go-name": "Size"
+        },
+        "sub_issues": {
+          "$ref": "#/definitions/SubIssuesSummary"
         },
         "title": {
           "type": "string",
@@ -31955,6 +31982,11 @@
             "format": "int64"
           },
           "x-go-name": "Items"
+        },
+        "priority": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Priority"
         },
         "reason": {
           "type": "string",
@@ -32087,10 +32119,22 @@
           "format": "int64",
           "x-go-name": "Index"
         },
+        "parent_issue": {
+          "$ref": "#/definitions/IssueRef"
+        },
         "pin_order": {
           "type": "integer",
           "format": "int64",
           "x-go-name": "PinOrder"
+        },
+        "priority": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Priority"
+        },
+        "priority_label": {
+          "type": "string",
+          "x-go-name": "PriorityLabel"
         },
         "projects": {
           "type": "array",
@@ -32117,6 +32161,9 @@
           ],
           "x-go-enum-desc": "open StateOpen pr is opened\nclosed StateClosed pr is closed",
           "x-go-name": "State"
+        },
+        "sub_issues_summary": {
+          "$ref": "#/definitions/SubIssuesSummary"
         },
         "time_estimate": {
           "type": "integer",
@@ -32292,6 +32339,49 @@
         "repo": {
           "type": "string",
           "x-go-name": "Name"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "IssueRef": {
+      "type": "object",
+      "title": "IssueRef is a compact reference to a related parent or child issue.",
+      "properties": {
+        "html_url": {
+          "type": "string",
+          "x-go-name": "HTMLURL"
+        },
+        "id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ID"
+        },
+        "number": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Index"
+        },
+        "priority": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Priority"
+        },
+        "repo": {
+          "type": "string",
+          "x-go-name": "Repo"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "open",
+            "closed"
+          ],
+          "x-go-enum-desc": "open StateOpen pr is opened\nclosed StateClosed pr is closed",
+          "x-go-name": "State"
+        },
+        "title": {
+          "type": "string",
+          "x-go-name": "Title"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
@@ -35255,6 +35345,23 @@
           "type": "integer",
           "format": "int64",
           "x-go-name": "Seconds"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "SubIssuesSummary": {
+      "type": "object",
+      "title": "SubIssuesSummary reports child issue completion counts for a parent issue.",
+      "properties": {
+        "completed": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Completed"
+        },
+        "total": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "Total"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"

@@ -73,6 +73,7 @@ import {initProjectWorkflow} from './features/project-workflow.ts';
 import {initDevtest} from './modules/devtest.ts';
 import {initRepoWatch} from './features/repo-watch.ts';
 import {initPackagesView} from './features/packages.ts';
+import {initTaskManagement} from './features/task-shortcuts.ts';
 import {initAsyncHashChangeListeners} from './modules/hashchange.ts';
 import {initGlobalModal} from './modules/modal.ts';
 
@@ -80,6 +81,7 @@ const initStartTime = performance.now();
 const initPerformanceTracer = callInitFunctions([
   initInbox,
   initInboxQueue,
+  initTaskManagement,
   initBranchroom,
   initGiteaFomantic,
 

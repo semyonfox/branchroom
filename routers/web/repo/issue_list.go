@@ -457,6 +457,10 @@ func prepareIssueFilterAndList(ctx *context.Context, milestoneID int64, projectI
 
 	prepareIssueFilterExclusiveOrderScopes(ctx, preparedLabelFilter.AllLabels)
 
+	priorityFilter := ctx.FormString("priority")
+	priorities := parsePriorityFilter(priorityFilter)
+	ctx.Data["PriorityFilter"] = priorityFilter
+
 	var keywordMatchedIssueIDs []int64
 	var issueStats *issues_model.IssueStats
 	statsOpts := &issues_model.IssuesOptions{
@@ -471,6 +475,7 @@ func prepareIssueFilterAndList(ctx *context.Context, milestoneID int64, projectI
 		ReviewedID:        reviewedID,
 		IsPull:            isPullOption,
 		IssueIDs:          nil,
+		Priorities:        priorities,
 		PullChecks:        pullChecks,
 		PullReview:        pullReview,
 	}
@@ -552,6 +557,7 @@ func prepareIssueFilterAndList(ctx *context.Context, milestoneID int64, projectI
 			LabelIDs:          preparedLabelFilter.SelectedLabelIDs,
 			SortType:          sortType,
 			IssueIDs:          keywordMatchedIssueIDs,
+			Priorities:        priorities,
 			PullChecks:        pullChecks,
 			PullReview:        pullReview,
 		})
@@ -612,6 +618,41 @@ func prepareIssueFilterAndList(ctx *context.Context, milestoneID int64, projectI
 		return
 	}
 	ctx.Data["PullFacts"] = pullFacts
+
+	if !isPullOption.Value() {
+		issueIDsForSummary := make([]int64, 0, len(issues))
+		for _, iss := range issues {
+			if !iss.IsPull {
+				issueIDsForSummary = append(issueIDsForSummary, iss.ID)
+			}
+		}
+		subSummaries, err := issues_model.GetSubIssueSummaries(ctx, issueIDsForSummary)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		ctx.Data["SubIssueSummaries"] = subSummaries
+
+		taskMetaMap, err := issues_model.GetIssueTaskMetaMap(ctx, issueIDsForSummary)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		ctx.Data["TaskMetaMap"] = taskMetaMap
+
+		var doerID int64
+		if ctx.IsSigned {
+			doerID = ctx.Doer.ID
+		}
+		savedViews, err := issues_model.ListSavedViews(ctx, repo.ID, doerID)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		ctx.Data["SavedViews"] = savedViews
+		ctx.Data["CurrentQuery"] = ctx.Req.URL.RawQuery
+	}
+
 	ctx.Data["Issues"] = issues
 	ctx.Data["CommitLastStatus"] = lastStatus
 	ctx.Data["CommitStatuses"] = commitStatuses

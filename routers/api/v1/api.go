@@ -1689,6 +1689,12 @@ func Routes() (rest, mcp *web.Router) {
 					m.Combo("").Get(repo.ListIssues).
 						Post(reqToken(), bind(api.CreateIssueOption{}), reqRepoReader(unit.TypeIssues), repo.CreateIssue)
 					m.Get("/pinned", reqRepoReader(unit.TypeIssues), repo.ListPinnedIssues)
+					m.Group("/saved_views", func() {
+						m.Combo("").
+							Get(repo.ListSavedViews).
+							Post(reqToken(), bind(api.CreateSavedViewOption{}), repo.CreateSavedView)
+						m.Delete("/{id}", reqToken(), repo.DeleteSavedView)
+					}, reqRepoReader(unit.TypeIssues))
 					m.Group("/comments", func() {
 						m.Get("", repo.ListRepoIssueComments)
 						m.Group("/{id}", func() {
@@ -1773,6 +1779,12 @@ func Routes() (rest, mcp *web.Router) {
 							Get(repo.GetIssueBlocks).
 							Post(reqToken(), bind(api.IssueMeta{}), repo.CreateIssueBlocking).
 							Delete(reqToken(), bind(api.IssueMeta{}), repo.RemoveIssueBlocking)
+						m.Group("/sub_issues", func() {
+							m.Combo("").
+								Get(repo.ListSubIssues).
+								Post(reqToken(), bind(api.AddSubIssueOption{}), repo.AddSubIssue)
+							m.Delete("/{sub_index}", reqToken(), repo.RemoveSubIssue)
+						})
 						m.Group("/pin", func() {
 							m.Combo("").
 								Post(reqToken(), reqAdmin(), repo.PinIssue).
@@ -1799,6 +1811,7 @@ func Routes() (rest, mcp *web.Router) {
 					m.Combo("/{id}").Get(repo.GetMilestone).
 						Patch(reqToken(), reqRepoWriter(unit.TypeIssues, unit.TypePullRequests), bind(api.EditMilestoneOption{}), repo.EditMilestone).
 						Delete(reqToken(), reqRepoWriter(unit.TypeIssues, unit.TypePullRequests), repo.DeleteMilestone)
+					m.Post("/{id}/rollover", reqToken(), reqRepoWriter(unit.TypeIssues, unit.TypePullRequests), repo.RolloverMilestoneAPI)
 				})
 				m.Group("/projects", func() {
 					addProjectRoutes(m, reqToken(), reqRepoWriter(unit.TypeProjects))

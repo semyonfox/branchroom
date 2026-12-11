@@ -60,6 +60,7 @@ func closeIssue(ctx context.Context, issue *issues_model.Issue, doer *user_model
 		notify_service.CreateIssueComment(ctx, doer, issue.Repo, issue, reasonComment, mentions)
 	}
 	notify_service.IssueChangeStatus(ctx, doer, commitID, issue, comment, true)
+	spawnRecurringIssueIfNeeded(ctx, issue, doer)
 	return nil
 }
 

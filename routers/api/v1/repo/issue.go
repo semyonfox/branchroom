@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
@@ -21,6 +22,7 @@ import (
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
 	"gitea.dev/routers/api/v1/utils"
@@ -244,6 +246,7 @@ func SearchIssues(ctx *context.APIContext) {
 		return
 	}
 	searchOpt.PullChecks, searchOpt.PullReview = string(checks), string(review)
+	searchOpt.Priorities = parseAPIPriorities(ctx.FormString("priority"))
 
 	ids, total, err := issue_indexer.SearchIssues(ctx, searchOpt)
 	if err != nil {
@@ -449,6 +452,7 @@ func ListIssues(ctx *context.APIContext) {
 	if mentionedByID > 0 {
 		searchOpt.MentionID = optional.Some(mentionedByID)
 	}
+	searchOpt.Priorities = parseAPIPriorities(ctx.FormString("priority"))
 
 	ids, total, err := issue_indexer.SearchIssues(ctx, searchOpt)
 	if err != nil {
@@ -518,7 +522,25 @@ func GetIssue(ctx *context.APIContext) {
 		ctx.APIErrorInternal(err)
 		return
 	}
-	ctx.JSON(http.StatusOK, convert.ToAPIIssue(ctx, ctx.Doer, issue))
+	apiIssue := convert.ToAPIIssue(ctx, ctx.Doer, issue)
+	if parent, err := issues_model.GetParentIssue(ctx, issue.ID); err == nil && parent != nil {
+		apiIssue.ParentIssue = convert.ToIssueRef(ctx, parent)
+	}
+	if summaries, err := issues_model.GetSubIssueSummaries(ctx, []int64{issue.ID}); err == nil {
+		if sum, ok := summaries[issue.ID]; ok && sum.Total > 0 {
+			apiIssue.SubIssuesSummary = &api.SubIssuesSummary{Total: sum.Total, Completed: sum.Completed}
+		}
+	}
+	if !issue.IsPull {
+		if meta, err := issues_model.GetIssueTaskMeta(ctx, issue.ID); err == nil && meta != nil {
+			apiIssue.IssueType = meta.IssueType
+			apiIssue.RecurRule = meta.RecurRule
+			if meta.StartUnix != 0 {
+				apiIssue.StartDate = meta.StartUnix.AsTimePtr()
+			}
+		}
+	}
+	ctx.JSON(http.StatusOK, apiIssue)
 }
 
 func loadAssigneeUserIDs(ctx *context.APIContext, oneAssignee string, multipleAssignees []string) []int64 {
@@ -603,6 +625,13 @@ func CreateIssue(ctx *context.APIContext) {
 			return
 		}
 		issue.MilestoneID = form.Milestone
+		if form.Priority != nil {
+			if !issues_model.ValidPriority(*form.Priority) {
+				ctx.APIError(http.StatusUnprocessableEntity, "invalid priority")
+				return
+			}
+			issue.Priority = *form.Priority
+		}
 		assigneeIDs = loadAssigneeUserIDs(ctx, form.Assignee, form.Assignees)
 		if ctx.Written() {
 			return
@@ -624,6 +653,30 @@ func CreateIssue(ctx *context.APIContext) {
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
+	}
+
+	if ctx.Repo.Permission.CanWrite(unit.TypeIssues) && (form.IssueType != "" || form.RecurRule != "" || form.StartDate != "") {
+		meta := &issues_model.IssueTaskMeta{IssueID: issue.ID, IssueType: form.IssueType, RecurRule: form.RecurRule}
+		if form.StartDate != "" {
+			if t, parseErr := time.Parse("2006-01-02", form.StartDate[:min(10, len(form.StartDate))]); parseErr == nil {
+				meta.StartUnix = timeutil.TimeStamp(t.Unix())
+			}
+		}
+		if err := issues_model.UpsertIssueTaskMeta(ctx, meta); err != nil {
+			ctx.APIErrorAuto(err)
+			return
+		}
+	}
+	if form.ParentIndex != nil && *form.ParentIndex > 0 && ctx.Repo.Permission.CanWrite(unit.TypeIssues) {
+		parent, err := issues_model.GetIssueByIndex(ctx, ctx.Repo.Repository.ID, *form.ParentIndex)
+		if err != nil {
+			ctx.APIErrorAuto(err)
+			return
+		}
+		if err := issue_service.AddSubIssue(ctx, parent, issue, ctx.Doer); err != nil {
+			ctx.APIErrorAuto(err)
+			return
+		}
 	}
 
 	if form.Closed && !issue.IsClosed {
@@ -811,6 +864,40 @@ func EditIssue(ctx *context.APIContext) {
 			} else {
 				ctx.APIErrorInternal(err)
 			}
+			return
+		}
+	}
+	if canWrite && form.Priority != nil {
+		if !issues_model.ValidPriority(*form.Priority) {
+			ctx.APIError(http.StatusUnprocessableEntity, "invalid priority")
+			return
+		}
+		if err := issue_service.ChangePriority(ctx, issue, ctx.Doer, *form.Priority); err != nil {
+			ctx.APIErrorInternal(err)
+			return
+		}
+	}
+	if canWrite && !issue.IsPull && (form.IssueType != nil || form.RecurRule != nil || form.StartDate != nil) {
+		meta, err := issues_model.GetIssueTaskMeta(ctx, issue.ID)
+		if err != nil {
+			ctx.APIErrorInternal(err)
+			return
+		}
+		if form.IssueType != nil {
+			meta.IssueType = *form.IssueType
+		}
+		if form.RecurRule != nil {
+			meta.RecurRule = *form.RecurRule
+		}
+		if form.StartDate != nil {
+			if *form.StartDate == "" {
+				meta.StartUnix = 0
+			} else if t, parseErr := time.Parse("2006-01-02", (*form.StartDate)[:min(10, len(*form.StartDate))]); parseErr == nil {
+				meta.StartUnix = timeutil.TimeStamp(t.Unix())
+			}
+		}
+		if err := issues_model.UpsertIssueTaskMeta(ctx, meta); err != nil {
+			ctx.APIErrorAuto(err)
 			return
 		}
 	}

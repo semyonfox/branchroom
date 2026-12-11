@@ -1,0 +1,190 @@
+// Copyright 2026 The Gitea Authors. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+package mcp
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	issues_model "gitea.dev/models/issues"
+	"gitea.dev/modules/json"
+	"gitea.dev/modules/optional"
+	api "gitea.dev/modules/structs"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+type taskFields struct {
+	Owner       string   `json:"owner,omitempty"`
+	Repo        string   `json:"repo,omitempty"`
+	Index       int64    `json:"index,omitempty"`
+	Title       string   `json:"title,omitempty"`
+	Body        *string  `json:"body,omitempty"`
+	State       *string  `json:"state,omitempty"`
+	Priority    string   `json:"priority,omitempty"`
+	Assignees   []string `json:"assignees,omitempty"`
+	Labels      []int64  `json:"labels,omitempty"`
+	Milestone   *int64   `json:"milestone,omitempty"`
+	Projects    *[]int64 `json:"projects,omitempty"`
+	DueDate     *string  `json:"due_date,omitempty"`
+	ParentIndex *int64   `json:"parent_index,omitempty"`
+	SubIndex    int64    `json:"sub_index,omitempty"`
+	Items       []int64  `json:"items,omitempty"`
+	IssueType   *string  `json:"issue_type,omitempty"`
+	RecurRule   *string  `json:"recur_rule,omitempty"`
+	StartDate   *string  `json:"start_date,omitempty"`
+	MilestoneID int64    `json:"milestone_id,omitempty"`
+	TargetID    int64    `json:"target_milestone_id,omitempty"`
+	Reason      string   `json:"reason,omitempty"`
+}
+
+func addTaskTools(s *mcp.Server, c *client) {
+	mcp.AddTool(s, &mcp.Tool{Name: "task", Description: "read, create, update, sub_list/add/remove, inbox_settle."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
+		Action string         `json:"action"`
+		Fields map[string]any `json:"fields,omitempty"`
+	}) (*mcp.CallToolResult, any, error) {
+		var f taskFields
+		if len(a.Fields) > 0 {
+			raw, err := json.Marshal(a.Fields)
+			if err != nil {
+				return result("", err)
+			}
+			if err := json.Unmarshal(raw, &f); err != nil {
+				return result("", err)
+			}
+		}
+		var prio *int
+		if f.Priority != "" {
+			p, ok := issues_model.ParsePriority(f.Priority)
+			if !ok {
+				return result("", fmt.Errorf("invalid priority %q", f.Priority))
+			}
+			prio = &p
+		}
+		if a.Action == "inbox_settle" {
+			inboxAct := f.Reason
+			if f.State != nil && *f.State != "" {
+				inboxAct = *f.State
+			}
+			opts := api.InboxStateOptions{Items: f.Items, Action: inboxAct, Reason: f.Reason, Priority: prio}
+			text, err := c.json(ctx, "POST", "/api/v1/user/inbox/state", opts)
+			return result(text, err)
+		}
+		repoPath, err := (repository{Owner: f.Owner, Repo: f.Repo}).path()
+		if err != nil {
+			return result("", err)
+		}
+		switch a.Action {
+		case "read":
+			if f.Index <= 0 {
+				return result("", errors.New("index must be positive"))
+			}
+			path := fmt.Sprintf("%s/issues/%d", repoPath, f.Index)
+			var bundle struct {
+				Issue        api.Issue      `json:"issue"`
+				SubIssues    []api.IssueRef `json:"sub_issues"`
+				Dependencies []api.Issue    `json:"dependencies"`
+				Comments     []api.Comment  `json:"comments"`
+			}
+			for _, part := range []struct {
+				suffix string
+				target any
+			}{
+				{"", &bundle.Issue},
+				{"/sub_issues", &bundle.SubIssues},
+				{"/dependencies", &bundle.Dependencies},
+				{"/comments", &bundle.Comments},
+			} {
+				text, err := c.json(ctx, "GET", path+part.suffix, nil)
+				if err != nil {
+					return result("", err)
+				}
+				if err := json.Unmarshal([]byte(text), part.target); err != nil {
+					return result("", err)
+				}
+			}
+			text, err := json.Marshal(bundle)
+			return result(string(text), err)
+		case "create":
+			opts := api.CreateIssueOption{
+				Title:       f.Title,
+				Assignees:   f.Assignees,
+				Labels:      f.Labels,
+				Priority:    prio,
+				ParentIndex: f.ParentIndex,
+			}
+			if f.IssueType != nil {
+				opts.IssueType = *f.IssueType
+			}
+			if f.RecurRule != nil {
+				opts.RecurRule = *f.RecurRule
+			}
+			if f.StartDate != nil {
+				opts.StartDate = *f.StartDate
+			}
+			if f.Body != nil {
+				opts.Body = *f.Body
+			}
+			if f.Milestone != nil {
+				opts.Milestone = *f.Milestone
+			}
+			if f.Projects != nil {
+				opts.Projects = *f.Projects
+			}
+			if f.DueDate != nil && *f.DueDate != "" {
+				d := *f.DueDate
+				opts.Deadline = optional.Some(&d)
+			}
+			text, err := c.json(ctx, "POST", repoPath+"/issues", opts)
+			return result(text, err)
+		case "update":
+			if f.Index <= 0 {
+				return result("", errors.New("index must be positive"))
+			}
+			opts := api.EditIssueOption{
+				Title:     f.Title,
+				Body:      f.Body,
+				State:     f.State,
+				Priority:  prio,
+				IssueType: f.IssueType,
+				RecurRule: f.RecurRule,
+				StartDate: f.StartDate,
+				Assignees: f.Assignees,
+				Milestone: f.Milestone,
+				Projects:  f.Projects,
+			}
+			if f.DueDate != nil {
+				d := *f.DueDate
+				opts.Deadline = optional.Some(&d)
+			}
+			text, err := c.json(ctx, "PATCH", fmt.Sprintf("%s/issues/%d", repoPath, f.Index), opts)
+			return result(text, err)
+		case "sub_list":
+			text, err := c.json(ctx, "GET", fmt.Sprintf("%s/issues/%d/sub_issues", repoPath, f.Index), nil)
+			return result(text, err)
+		case "sub_add":
+			text, err := c.json(ctx, "POST", fmt.Sprintf("%s/issues/%d/sub_issues", repoPath, f.Index), api.AddSubIssueOption{SubIssueIndex: f.SubIndex})
+			return result(text, err)
+		case "sub_remove":
+			text, err := c.json(ctx, "DELETE", fmt.Sprintf("%s/issues/%d/sub_issues/%d", repoPath, f.Index, f.SubIndex), nil)
+			return result(text, err)
+		case "list_views":
+			text, err := c.json(ctx, "GET", repoPath+"/issues/saved_views", nil)
+			return result(text, err)
+		case "rollover_milestone":
+			if f.MilestoneID <= 0 {
+				return result("", errors.New("milestone_id must be positive"))
+			}
+			u := fmt.Sprintf("%s/milestones/%d/rollover", repoPath, f.MilestoneID)
+			if f.TargetID > 0 {
+				u += fmt.Sprintf("?target_milestone_id=%d", f.TargetID)
+			}
+			text, err := c.json(ctx, "POST", u, nil)
+			return result(text, err)
+		default:
+			return result("", fmt.Errorf("unknown action %q", a.Action))
+		}
+	})
+}

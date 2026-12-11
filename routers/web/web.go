@@ -1398,6 +1398,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 		// these handlers also check unit permissions internally
 		m.Get("", repo.Issues)
 		m.Get("/{index}", repo.ViewIssue) // also do pull-request redirection (".../issues/{PR-number}" -> ".../pulls/{PR-number}")
+		m.Get("/{index}/peek", repo.PeekIssue)
 	}, optSignIn, context.RepoAssignment, context.RequireUnitReader(unit.TypeIssues, unit.TypePullRequests, unit.TypeExternalTracker))
 	// end "/{username}/{reponame}": issue list, issue view (pull-request redirection), external tracker
 
@@ -1409,6 +1410,9 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 				m.Get("/choose", repo.NewIssueChooseTemplate)
 			})
 			m.Get("/search", repo.SearchRepoIssuesJSON)
+			m.Post("/quick", repo.QuickCreateIssue)
+			m.Post("/views", repo.CreateSavedViewWeb)
+			m.Post("/views/{id}/delete", repo.DeleteSavedViewWeb)
 		}, reqUnitIssuesReader)
 
 		addIssuesPullsUpdateRoutes := func() {
@@ -1417,6 +1421,10 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 				m.Post("/title", repo.UpdateIssueTitle)
 				m.Post("/content", repo.UpdateIssueContent)
 				m.Post("/deadline", repo.UpdateIssueDeadline)
+				m.Post("/priority", repo.UpdateIssuePriority)
+				m.Post("/task_meta", repo.UpdateIssueTaskMeta)
+				m.Post("/sub_issues", repo.AddSubIssueWeb)
+				m.Post("/sub_issues/{sub_index}/remove", repo.RemoveSubIssueWeb)
 				m.Post("/watch", repo.IssueWatch)
 				m.Post("/ref", repo.UpdateIssueRef)
 				m.Post("/pin", reqRepoAdmin, repo.IssuePinOrUnpin)
@@ -1478,6 +1486,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 				Post(repo.NewMilestonePost)
 			m.Get("/{id}/edit", repo.EditMilestone)
 			m.Post("/{id}/edit", repo.EditMilestonePost)
+			m.Post("/{id}/rollover", repo.RolloverMilestoneWeb)
 			m.Post("/{id}/{action}", repo.ChangeMilestoneStatus)
 			m.Post("/delete", repo.DeleteMilestone)
 		}, context.RequireUnitWriter(unit.TypeIssues, unit.TypePullRequests))

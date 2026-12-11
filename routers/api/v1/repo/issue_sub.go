@@ -1,0 +1,198 @@
+// Copyright 2026 The Gitea Authors. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+package repo
+
+import (
+	"net/http"
+	"strings"
+
+	issues_model "gitea.dev/models/issues"
+	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
+	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/web"
+	"gitea.dev/services/context"
+	"gitea.dev/services/convert"
+	issue_service "gitea.dev/services/issue"
+)
+
+func parseAPIPriorities(raw string) []int {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	var out []int
+	seen := make(map[int]bool)
+	for part := range strings.SplitSeq(raw, ",") {
+		if p, ok := issues_model.ParsePriority(part); ok && !seen[p] {
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func ListSubIssues(ctx *context.APIContext) {
+	parent := getRepoIssueByIndexForDoer(ctx, ctx.PathParamInt64("index"))
+	if parent == nil {
+		return
+	}
+	children, err := issues_model.GetSubIssues(ctx, parent.ID)
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+	refs := make([]*api.IssueRef, 0, len(children))
+	for _, child := range children {
+		refs = append(refs, convert.ToIssueRef(ctx, child))
+	}
+	ctx.JSON(http.StatusOK, refs)
+}
+
+func AddSubIssue(ctx *context.APIContext) {
+	parent := getRepoIssueByIndexForDoer(ctx, ctx.PathParamInt64("index"))
+	if parent == nil {
+		return
+	}
+	if !ctx.Repo.Permission.CanWrite(unit.TypeIssues) {
+		ctx.Status(http.StatusForbidden)
+		return
+	}
+	form := web.GetForm[*api.AddSubIssueOption](ctx)
+	targetRepo := ctx.Repo.Repository
+	if form.Owner != "" && form.Repo != "" {
+		var err error
+		targetRepo, err = repo_model.GetRepositoryByOwnerAndName(ctx, form.Owner, form.Repo)
+		if err != nil {
+			ctx.APIErrorAuto(err)
+			return
+		}
+	}
+	child, err := issues_model.GetIssueByIndex(ctx, targetRepo.ID, form.SubIssueIndex)
+	if err != nil {
+		ctx.APIErrorAuto(err)
+		return
+	}
+	child.Repo = targetRepo
+	if err := issue_service.AddSubIssue(ctx, parent, child, ctx.Doer); err != nil {
+		ctx.APIErrorAuto(err)
+		return
+	}
+	ctx.JSON(http.StatusCreated, convert.ToIssueRef(ctx, child))
+}
+
+func RemoveSubIssue(ctx *context.APIContext) {
+	parent := getRepoIssueByIndexForDoer(ctx, ctx.PathParamInt64("index"))
+	if parent == nil {
+		return
+	}
+	if !ctx.Repo.Permission.CanWrite(unit.TypeIssues) {
+		ctx.Status(http.StatusForbidden)
+		return
+	}
+	child, err := issues_model.GetIssueByIndex(ctx, ctx.Repo.Repository.ID, ctx.PathParamInt64("sub_index"))
+	if err != nil {
+		ctx.APIErrorAuto(err)
+		return
+	}
+	if err := issue_service.RemoveSubIssue(ctx, parent, child); err != nil {
+		ctx.APIErrorAuto(err)
+		return
+	}
+	ctx.Status(http.StatusNoContent)
+}
+
+func ListSavedViews(ctx *context.APIContext) {
+	var userID int64
+	if ctx.Doer != nil {
+		userID = ctx.Doer.ID
+	}
+	views, err := issues_model.ListSavedViews(ctx, ctx.Repo.Repository.ID, userID)
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+	out := make([]*api.SavedView, 0, len(views))
+	for _, v := range views {
+		out = append(out, toAPISavedView(v))
+	}
+	ctx.JSON(http.StatusOK, out)
+}
+
+func CreateSavedView(ctx *context.APIContext) {
+	form := web.GetForm[*api.CreateSavedViewOption](ctx)
+	if form.IsShared && !ctx.Repo.Permission.CanWrite(unit.TypeIssues) {
+		ctx.Status(http.StatusForbidden)
+		return
+	}
+	v := &issues_model.SavedView{
+		RepoID:   ctx.Repo.Repository.ID,
+		UserID:   ctx.Doer.ID,
+		Name:     form.Name,
+		Query:    form.Query,
+		SortType: form.SortType,
+		ViewType: form.ViewType,
+		IsShared: form.IsShared,
+	}
+	if err := issues_model.CreateSavedView(ctx, v); err != nil {
+		ctx.APIErrorAuto(err)
+		return
+	}
+	ctx.JSON(http.StatusCreated, toAPISavedView(v))
+}
+
+func DeleteSavedView(ctx *context.APIContext) {
+	v, err := issues_model.GetSavedViewByID(ctx, ctx.PathParamInt64("id"))
+	if err != nil {
+		ctx.APIErrorAuto(err)
+		return
+	}
+	if v.RepoID != ctx.Repo.Repository.ID {
+		ctx.Status(http.StatusNotFound)
+		return
+	}
+	if v.UserID != ctx.Doer.ID && !ctx.Repo.Permission.CanWrite(unit.TypeIssues) {
+		ctx.Status(http.StatusForbidden)
+		return
+	}
+	if err := issues_model.DeleteSavedView(ctx, v.ID); err != nil {
+		ctx.APIErrorAuto(err)
+		return
+	}
+	ctx.Status(http.StatusNoContent)
+}
+
+func RolloverMilestoneAPI(ctx *context.APIContext) {
+	if !ctx.Repo.Permission.CanWrite(unit.TypeIssues) || ctx.Repo.Repository.IsArchived {
+		ctx.Status(http.StatusForbidden)
+		return
+	}
+	source, err := issues_model.GetMilestoneByRepoID(ctx, ctx.Repo.Repository.ID, ctx.PathParamInt64("id"))
+	if err != nil {
+		ctx.APIErrorAuto(err)
+		return
+	}
+	targetID := ctx.FormInt64("target_milestone_id")
+	target, moved, err := issue_service.RolloverMilestone(ctx, ctx.Repo.Repository, source, ctx.Doer, targetID)
+	if err != nil {
+		ctx.APIErrorAuto(err)
+		return
+	}
+	ctx.JSON(http.StatusOK, map[string]any{
+		"target_milestone": convert.ToAPIMilestone(target),
+		"moved_issues":     moved,
+	})
+}
+
+func toAPISavedView(v *issues_model.SavedView) *api.SavedView {
+	return &api.SavedView{
+		ID:       v.ID,
+		RepoID:   v.RepoID,
+		UserID:   v.UserID,
+		Name:     v.Name,
+		Query:    v.Query,
+		SortType: v.SortType,
+		ViewType: v.ViewType,
+		IsShared: v.IsShared,
+	}
+}

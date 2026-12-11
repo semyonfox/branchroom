@@ -1,0 +1,78 @@
+{{$canWrite := .CanWriteProject}}
+{{$page := .Page}}
+<div class="ui container task-project-table-wrap">
+	<table class="ui very basic selectable table task-project-table">
+		<thead>
+			<tr>
+				<th>#</th>
+				<th>{{ctx.Locale.Tr "repo.projects.table_title"}}</th>
+				<th>{{ctx.Locale.Tr "repo.issues.priority"}}</th>
+				<th>{{ctx.Locale.Tr "repo.projects.column_status"}}</th>
+				<th>{{ctx.Locale.Tr "repo.issues.filter_assignee"}}</th>
+				<th>{{ctx.Locale.Tr "repo.issues.due_date"}}</th>
+			</tr>
+		</thead>
+		<tbody>
+			{{range $col := $page.Columns}}
+				{{range $issue := (index $page.IssuesMap $col.ID)}}
+				<tr data-issue-id="{{$issue.ID}}" data-issue-index="{{$issue.Index}}">
+					<td class="collapsing tw-text-text-light">#{{$issue.Index}}</td>
+					<td>
+						<div class="flex-text-inline">
+							{{template "shared/issueicon" $issue}}
+							<a class="muted tw-font-medium" href="{{$issue.Link}}">{{$issue.Title}}</a>
+							{{if $page.SubIssueSummaries}}
+								{{$sum := index $page.SubIssueSummaries $issue.ID}}
+								{{if gt $sum.Total 0}}
+									<span class="task-sub-pill">{{svg "octicon-checklist" 12}} {{$sum.Completed}}/{{$sum.Total}}</span>
+								{{end}}
+							{{end}}
+							{{range $label := $issue.Labels}}
+								{{ctx.RenderUtils.RenderLabel $label}}
+							{{end}}
+						</div>
+					</td>
+					<td class="collapsing">
+						{{if $canWrite}}
+							<select class="task-inline-select js-task-priority-select" data-priority="{{$issue.Priority}}" data-url="{{$issue.Repo.Link}}/issues/{{$issue.Index}}/priority" aria-label="{{ctx.Locale.Tr "repo.issues.priority"}} #{{$issue.Index}}">
+								<option value="0" {{if eq $issue.Priority 0}}selected{{end}}>{{ctx.Locale.Tr "repo.issues.priority_none"}}</option>
+								<option value="1" {{if eq $issue.Priority 1}}selected{{end}}>{{ctx.Locale.Tr "repo.issues.priority_low"}}</option>
+								<option value="2" {{if eq $issue.Priority 2}}selected{{end}}>{{ctx.Locale.Tr "repo.issues.priority_medium"}}</option>
+								<option value="3" {{if eq $issue.Priority 3}}selected{{end}}>{{ctx.Locale.Tr "repo.issues.priority_high"}}</option>
+								<option value="4" {{if eq $issue.Priority 4}}selected{{end}}>{{ctx.Locale.Tr "repo.issues.priority_urgent"}}</option>
+							</select>
+						{{else}}
+							{{template "repo/issue/priority_badge" $issue.Priority}}
+						{{end}}
+					</td>
+					<td class="collapsing">
+						{{if $canWrite}}
+							<select class="task-inline-select js-project-column-select" data-issue-id="{{$issue.ID}}" data-project-link="{{$page.Link}}" aria-label="{{ctx.Locale.Tr "repo.projects.column_status"}} #{{$issue.Index}}">
+								{{range $c := $page.Columns}}
+									<option value="{{$c.ID}}" {{if eq $c.ID $col.ID}}selected{{end}}>{{$c.Title}}</option>
+								{{end}}
+							</select>
+						{{else}}
+							<span class="ui tiny basic label">{{$col.Title}}</span>
+						{{end}}
+					</td>
+					<td class="collapsing">
+						<div class="flex-text-inline">
+							{{range $issue.Assignees}}
+								<a href="{{.HomeLink}}" data-tooltip-content="{{.Name}}">{{ctx.AvatarUtils.Avatar . 20}}</a>
+							{{end}}
+						</div>
+					</td>
+					<td class="collapsing">
+						{{if ne $issue.DeadlineUnix 0}}
+							<span class="{{if and $issue.IsOverdue (not $issue.IsClosed)}}tw-text-red tw-font-semibold{{else}}tw-text-text-light{{end}}">
+								{{DateUtils.AbsoluteShort $issue.DeadlineUnix}}
+							</span>
+						{{end}}
+					</td>
+				</tr>
+				{{end}}
+			{{end}}
+		</tbody>
+	</table>
+</div>
