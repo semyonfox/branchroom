@@ -571,6 +571,11 @@ func prepareIssueFilterAndList(ctx *context.Context, milestoneID int64, projectI
 			ctx.ServerErrorAuto(err)
 			return
 		}
+		for _, issue := range issues {
+			if issue.RepoID == ctx.Repo.Repository.ID {
+				issue.Repo = ctx.Repo.Repository
+			}
+		}
 	}
 
 	approvalCounts, err := issues.GetApprovalCounts(ctx)

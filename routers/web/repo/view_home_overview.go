@@ -34,7 +34,9 @@ func prepareRepoOverviewFacts(ctx *context.Context) {
 	}
 	if len(userIDs) > 0 {
 		var users []*user_model.User
-		if err := db.GetEngine(ctx).In("id", userIDs.Values()).OrderBy("name").Find(&users); err != nil {
+		if len(userIDs) == 1 && userIDs.Contains(repo.OwnerID) && repo.Owner != nil {
+			users = []*user_model.User{repo.Owner}
+		} else if err := db.GetEngine(ctx).In("id", userIDs.Values()).OrderBy("name").Find(&users); err != nil {
 			ctx.ServerErrorAuto(err)
 			return
 		}

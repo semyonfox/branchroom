@@ -18,9 +18,6 @@ import (
 
 // ParseCommitsWithSignature checks if signaute of commits are corresponding to users gpg keys.
 func ParseCommitsWithSignature(ctx context.Context, repo *repo_model.Repository, oldCommits []*gituser.UserCommit, repoTrustModel repo_model.TrustModelType) ([]*asymkey_model.SignCommit, error) {
-	newCommits := make([]*asymkey_model.SignCommit, 0, len(oldCommits))
-	keyMap := map[string]bool{}
-
 	emails := make(container.Set[string])
 	for _, c := range oldCommits {
 		if c.GitCommit.Committer != nil {
@@ -32,6 +29,13 @@ func ParseCommitsWithSignature(ctx context.Context, repo *repo_model.Repository,
 	if err != nil {
 		return nil, err
 	}
+
+	return parseCommitsWithSignature(ctx, repo, oldCommits, repoTrustModel, emailUsers), nil
+}
+
+func parseCommitsWithSignature(ctx context.Context, repo *repo_model.Repository, oldCommits []*gituser.UserCommit, repoTrustModel repo_model.TrustModelType, emailUsers *user_model.EmailUserMap) []*asymkey_model.SignCommit {
+	newCommits := make([]*asymkey_model.SignCommit, 0, len(oldCommits))
+	keyMap := map[string]bool{}
 
 	for _, c := range oldCommits {
 		committerUser := emailUsers.GetByEmail(c.GitCommit.Committer.Email) // FIXME: why GetUserCommitsByGitCommits uses "Author", but ParseCommitsWithSignature uses "Committer"?
@@ -48,24 +52,28 @@ func ParseCommitsWithSignature(ctx context.Context, repo *repo_model.Repository,
 
 		newCommits = append(newCommits, signCommit)
 	}
-	return newCommits, nil
+	return newCommits
 }
 
 // ConvertFromGitCommit converts git commits into SignCommitWithStatuses
 func ConvertFromGitCommit(ctx context.Context, commits []*git.Commit, repo *repo_model.Repository, currentRef git.RefName) ([]*git_model.SignCommitWithStatuses, error) {
-	userCommits, err := gituser.GetUserCommitsByGitCommits(ctx, commits, repo.Link(), currentRef)
+	emails := make(container.Set[string])
+	for _, c := range commits {
+		emails.Add(c.Author.Email)
+		for _, p := range c.AllAuthorIdentities() {
+			emails.Add(p.Email)
+		}
+		if c.Committer != nil {
+			emails.Add(c.Committer.Email)
+		}
+	}
+	emailUsers, err := user_model.GetUsersByEmails(ctx, emails.Values())
 	if err != nil {
 		return nil, err
 	}
-	signedCommits, err := ParseCommitsWithSignature(
-		ctx,
-		repo,
-		userCommits,
-		repo.GetTrustModel(),
-	)
-	if err != nil {
-		return nil, err
-	}
+
+	userCommits := gituser.GetUserCommitsByGitCommitsWithEmailMap(ctx, commits, repo.Link(), currentRef, emailUsers)
+	signedCommits := parseCommitsWithSignature(ctx, repo, userCommits, repo.GetTrustModel(), emailUsers)
 	return ParseCommitsWithStatus(ctx, signedCommits, repo)
 }
 

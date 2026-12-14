@@ -350,6 +350,7 @@ func renderRevisionPage(ctx *context.Context) (*git.Repository, *git.TreeEntry) 
 		ctx.ServerErrorAuto(err)
 		return nil, nil
 	}
+	preparePushReceipts(ctx, ctx.Repo.Repository, commitsHistory)
 
 	pager := context.NewPagerBuilder(ctx).TotalCount(commitsCount).PerPageLimit(setting.Git.CommitsRangeSize).CurPage(page).Build()
 	ctx.Data["Page"] = pager

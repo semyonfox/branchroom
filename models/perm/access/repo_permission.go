@@ -437,13 +437,6 @@ func GetIndividualUserRepoPermission(ctx context.Context, repo *repo_model.Repos
 		return perm, nil
 	}
 
-	if user != nil {
-		perm.isCollaborator, err = repo_model.IsCollaborator(ctx, repo.ID, user.ID)
-		if err != nil {
-			return perm, err
-		}
-	}
-
 	if err = repo.LoadOwner(ctx); err != nil {
 		return perm, err
 	}
@@ -451,9 +444,20 @@ func GetIndividualUserRepoPermission(ctx context.Context, repo *repo_model.Repos
 	// Prevent strangers from checking out public repo of private organization/users
 	// Allow user if they are a collaborator of a repo within a private user or a private organization but not a member of the organization itself
 	// TODO: rename it to "IsOwnerVisibleToDoer"
-	if !organization.HasOrgOrUserVisible(ctx, repo.Owner, user) && !perm.isCollaborator {
-		perm.AccessMode = perm_model.AccessModeNone
-		return perm, nil
+	ownerVisible := organization.HasOrgOrUserVisible(ctx, repo.Owner, user)
+	if !ownerVisible {
+		if user == nil {
+			perm.AccessMode = perm_model.AccessModeNone
+			return perm, nil
+		}
+		perm.isCollaborator, err = repo_model.IsCollaborator(ctx, repo.ID, user.ID)
+		if err != nil {
+			return perm, err
+		}
+		if !perm.isCollaborator {
+			perm.AccessMode = perm_model.AccessModeNone
+			return perm, nil
+		}
 	}
 
 	// anonymous visit public repo
@@ -466,6 +470,13 @@ func GetIndividualUserRepoPermission(ctx context.Context, repo *repo_model.Repos
 	if user.IsAdmin || user.ID == repo.OwnerID {
 		perm.AccessMode = perm_model.AccessModeOwner
 		return perm, nil
+	}
+
+	if ownerVisible {
+		perm.isCollaborator, err = repo_model.IsCollaborator(ctx, repo.ID, user.ID)
+		if err != nil {
+			return perm, err
+		}
 	}
 
 	// plain user TODO: this check should be replaced, only need to check collaborator access mode

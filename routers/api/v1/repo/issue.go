@@ -360,11 +360,14 @@ func ListIssues(ctx *context.APIContext) {
 	}
 
 	var mileIDs []int64
-	if part := strings.Split(ctx.FormString("milestones"), ","); len(part) > 0 {
-		for i := range part {
+	if milestonesParam := ctx.FormString("milestones"); milestonesParam != "" {
+		for part := range strings.SplitSeq(milestonesParam, ",") {
+			if part == "" {
+				continue
+			}
 			// uses names and fall back to ids
 			// non existent milestones are discarded
-			mile, err := issues_model.GetMilestoneByRepoIDANDName(ctx, ctx.Repo.Repository.ID, part[i])
+			mile, err := issues_model.GetMilestoneByRepoIDANDName(ctx, ctx.Repo.Repository.ID, part)
 			if err == nil {
 				mileIDs = append(mileIDs, mile.ID)
 				continue
@@ -373,7 +376,7 @@ func ListIssues(ctx *context.APIContext) {
 				ctx.APIErrorInternal(err)
 				return
 			}
-			id, err := strconv.ParseInt(part[i], 10, 64)
+			id, err := strconv.ParseInt(part, 10, 64)
 			if err != nil {
 				continue
 			}
@@ -463,6 +466,11 @@ func ListIssues(ctx *context.APIContext) {
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
+	}
+	for _, issue := range issues {
+		if issue.RepoID == ctx.Repo.Repository.ID {
+			issue.Repo = ctx.Repo.Repository
+		}
 	}
 
 	ctx.SetLinkHeader(total, listOptions.PageSize)
