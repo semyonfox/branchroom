@@ -23,7 +23,6 @@ import (
 	"gitea.dev/modules/htmlutil"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/markup/markdown"
-	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/templates"
@@ -111,54 +110,43 @@ func retrieveProjectsInternal(ctx *context.Context, repo *repo_model.Repository)
 
 	var openProjects []*project_model.Project
 	var closedProjects []*project_model.Project
-	var err error
 
 	if projectsUnit.ProjectsConfig().IsProjectsAllowed(repo_model.ProjectsModeRepo) {
-		openProjects, err = db.Find[project_model.Project](ctx, project_model.SearchOptions{
+		projects, err := db.Find[project_model.Project](ctx, project_model.SearchOptions{
 			ListOptions: db.ListOptionsAll,
 			RepoID:      repo.ID,
-			IsClosed:    optional.Some(false),
 			Type:        project_model.TypeRepository,
 		})
 		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return nil, nil
 		}
-		closedProjects, err = db.Find[project_model.Project](ctx, project_model.SearchOptions{
-			ListOptions: db.ListOptionsAll,
-			RepoID:      repo.ID,
-			IsClosed:    optional.Some(true),
-			Type:        project_model.TypeRepository,
-		})
-		if err != nil {
-			ctx.ServerErrorAuto(err)
-			return nil, nil
+		for _, p := range projects {
+			if p.IsClosed {
+				closedProjects = append(closedProjects, p)
+			} else {
+				openProjects = append(openProjects, p)
+			}
 		}
 	}
 
 	if projectsUnit.ProjectsConfig().IsProjectsAllowed(repo_model.ProjectsModeOwner) {
-		openProjects2, err := db.Find[project_model.Project](ctx, project_model.SearchOptions{
+		projects, err := db.Find[project_model.Project](ctx, project_model.SearchOptions{
 			ListOptions: db.ListOptionsAll,
 			OwnerID:     repo.OwnerID,
-			IsClosed:    optional.Some(false),
 			Type:        repoOwnerType,
 		})
 		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return nil, nil
 		}
-		openProjects = append(openProjects, openProjects2...)
-		closedProjects2, err := db.Find[project_model.Project](ctx, project_model.SearchOptions{
-			ListOptions: db.ListOptionsAll,
-			OwnerID:     repo.OwnerID,
-			IsClosed:    optional.Some(true),
-			Type:        repoOwnerType,
-		})
-		if err != nil {
-			ctx.ServerErrorAuto(err)
-			return nil, nil
+		for _, p := range projects {
+			if p.IsClosed {
+				closedProjects = append(closedProjects, p)
+			} else {
+				openProjects = append(openProjects, p)
+			}
 		}
-		closedProjects = append(closedProjects, closedProjects2...)
 	}
 	return openProjects, closedProjects
 }

@@ -120,3 +120,7 @@ prime/
 
 # A Makefile for custom make targets
 Makefile.local
+
+# Local benchmark results
+/tools/bench/*.json
+/tools/bench/results/

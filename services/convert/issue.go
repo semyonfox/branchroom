@@ -164,16 +164,45 @@ func ToIssueRef(ctx context.Context, issue *issues_model.Issue) *api.IssueRef {
 func ToIssueList(ctx context.Context, doer *user_model.User, il issues_model.IssueList) []*api.Issue {
 	result := make([]*api.Issue, len(il))
 	_ = il.LoadPinOrder(ctx)
+	if err := loadIssueListForAPI(ctx, il); err != nil {
+		log.Error("loadIssueListForAPI: %v", err) // toIssue falls back to loading per issue
+	}
 	for i := range il {
 		result[i] = ToIssue(ctx, doer, il[i])
 	}
 	return result
 }
 
+// loadIssueListForAPI batch-loads what toIssue needs, so it doesn't query per issue
+func loadIssueListForAPI(ctx context.Context, il issues_model.IssueList) error {
+	if len(il) == 0 {
+		return nil
+	}
+	repos, err := il.LoadRepositories(ctx)
+	if err != nil {
+		return err
+	}
+	if err := repos.LoadOwners(ctx); err != nil {
+		return err
+	}
+	for _, load := range []func(context.Context) error{
+		il.LoadPosters, il.LoadLabels, il.LoadMilestones, il.LoadProjects,
+		il.LoadAssignees, il.LoadPullRequests, il.LoadAttachments, il.LoadAgentIdentities,
+	} {
+		if err := load(ctx); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // ToAPIIssueList converts an IssueList to API format
 func ToAPIIssueList(ctx context.Context, doer *user_model.User, il issues_model.IssueList) []*api.Issue {
 	result := make([]*api.Issue, len(il))
 	_ = il.LoadPinOrder(ctx)
+	if err := loadIssueListForAPI(ctx, il); err != nil {
+		log.Error("loadIssueListForAPI: %v", err) // toIssue falls back to loading per issue
+	}
 	ids := make([]int64, 0, len(il))
 	for _, iss := range il {
 		if !iss.IsPull {

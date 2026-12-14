@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 
+	branchroom_model "gitea.dev/models/branchroom"
 	"gitea.dev/models/db"
 	project_model "gitea.dev/models/project"
 	repo_model "gitea.dev/models/repo"
@@ -134,13 +135,16 @@ func (issues IssueList) LoadLabels(ctx context.Context) error {
 
 func (issues IssueList) getMilestoneIDs() []int64 {
 	return container.FilterSlice(issues, func(issue *Issue) (int64, bool) {
-		return issue.MilestoneID, true
+		return issue.MilestoneID, issue.MilestoneID > 0
 	})
 }
 
 func (issues IssueList) LoadMilestones(ctx context.Context) error {
 	milestoneIDs := issues.getMilestoneIDs()
 	if len(milestoneIDs) == 0 {
+		for _, issue := range issues {
+			issue.isMilestoneLoaded = true
+		}
 		return nil
 	}
 
@@ -268,6 +272,21 @@ func (issues IssueList) LoadPullRequests(ctx context.Context) error {
 		if issue.PullRequest != nil {
 			issue.PullRequest.Issue = issue
 		}
+	}
+	return nil
+}
+
+func (issues IssueList) LoadAgentIdentities(ctx context.Context) error {
+	if len(issues) == 0 {
+		return nil
+	}
+	identities, err := branchroom_model.GetAgentActions(ctx, "issue", issues.getIssueIDs())
+	if err != nil {
+		return fmt.Errorf("IssueList.LoadAgentIdentities: %w", err)
+	}
+	for _, issue := range issues {
+		issue.agentIdentity = identities[issue.ID]
+		issue.isAgentLoaded = true
 	}
 	return nil
 }
@@ -460,11 +479,17 @@ func (issues IssueList) LoadDiscussComments(ctx context.Context) error {
 // GetApprovalCounts returns a map of issue ID to slice of approval counts
 // FIXME: only returns official counts due to double counting of non-official approvals
 func (issues IssueList) GetApprovalCounts(ctx context.Context) (map[int64][]*ReviewCount, error) {
-	rCounts := make([]*ReviewCount, 0, 2*len(issues))
-	ids := make([]int64, len(issues))
-	for i, issue := range issues {
-		ids[i] = issue.ID
+	ids := make([]int64, 0, len(issues))
+	for _, issue := range issues {
+		if issue.IsPull {
+			ids = append(ids, issue.ID)
+		}
 	}
+	approvalCountMap := make(map[int64][]*ReviewCount, len(ids))
+	if len(ids) == 0 {
+		return approvalCountMap, nil
+	}
+	rCounts := make([]*ReviewCount, 0, 2*len(ids))
 	sess := db.GetEngine(ctx).In("issue_id", ids)
 	err := sess.Select("issue_id, type, count(id) as `count`").
 		Where("official = ? AND dismissed = ?", true, false).
@@ -475,8 +500,6 @@ func (issues IssueList) GetApprovalCounts(ctx context.Context) (map[int64][]*Rev
 	if err != nil {
 		return nil, err
 	}
-
-	approvalCountMap := make(map[int64][]*ReviewCount, len(issues))
 
 	for _, c := range rCounts {
 		approvalCountMap[c.IssueID] = append(approvalCountMap[c.IssueID], c)

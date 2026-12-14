@@ -160,13 +160,29 @@ func recordAgentAction(ctx context.Context, credential, kind string, targetID in
 	return db.Insert(ctx, &AgentAction{Kind: kind, TargetID: targetID, TokenID: id, Agent: identity.Agent, TaskURL: identity.TaskURL, Sponsor: identity.Sponsor, Model: identity.Model, Harness: identity.Harness, AsOwner: asOwner})
 }
 
+func (a *AgentAction) identity() *api.AgentIdentity {
+	return &api.AgentIdentity{Agent: a.Agent, TaskURL: a.TaskURL, Sponsor: a.Sponsor, Model: a.Model, Harness: a.Harness, ApprovesAsOwner: a.AsOwner}
+}
+
 func GetAgentAction(ctx context.Context, kind string, targetID int64) (*api.AgentIdentity, error) {
 	var action AgentAction
 	has, err := db.GetEngine(ctx).Where("kind = ? AND target_id = ?", kind, targetID).Get(&action)
 	if err != nil || !has {
 		return nil, err
 	}
-	return &api.AgentIdentity{Agent: action.Agent, TaskURL: action.TaskURL, Sponsor: action.Sponsor, Model: action.Model, Harness: action.Harness, ApprovesAsOwner: action.AsOwner}, nil
+	return action.identity(), nil
+}
+
+func GetAgentActions(ctx context.Context, kind string, targetIDs []int64) (map[int64]*api.AgentIdentity, error) {
+	identities := make(map[int64]*api.AgentIdentity)
+	err := db.QueryAndProcessByChunk(targetIDs, func(chunk []int64) (out []*AgentAction, err error) {
+		err = db.GetEngine(ctx).Where("kind = ?", kind).In("target_id", chunk).Find(&out)
+		return out, err
+	}, func(action *AgentAction) error {
+		identities[action.TargetID] = action.identity()
+		return nil
+	})
+	return identities, err
 }
 
 type PushReceipt struct {
@@ -206,6 +222,18 @@ func RecordPushReceipt(ctx context.Context, credential string, repoID int64, ref
 func GetPushReceipts(ctx context.Context, repoID int64, sha string) ([]*PushReceipt, error) {
 	var receipts []*PushReceipt
 	err := db.GetEngine(ctx).Where("repo_id = ? AND new_sha = ?", repoID, sha).OrderBy("id ASC").Find(&receipts)
+	return receipts, err
+}
+
+func GetPushReceiptsByCommits(ctx context.Context, repoID int64, shas []string) (map[string][]*PushReceipt, error) {
+	receipts := make(map[string][]*PushReceipt)
+	err := db.QueryAndProcessByChunk(shas, func(chunk []string) (out []*PushReceipt, err error) {
+		err = db.GetEngine(ctx).Where("repo_id = ?", repoID).In("new_sha", chunk).OrderBy("id ASC").Find(&out)
+		return out, err
+	}, func(r *PushReceipt) error {
+		receipts[r.NewSHA] = append(receipts[r.NewSHA], r)
+		return nil
+	})
 	return receipts, err
 }
 

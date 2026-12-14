@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	asymkey_model "gitea.dev/models/asymkey"
+	branchroom_model "gitea.dev/models/branchroom"
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	"gitea.dev/models/gituser"
@@ -457,10 +458,28 @@ func RawDiff(ctx *context.Context) {
 }
 
 func processGitCommits(ctx *context.Context, gitCommits []*git.Commit) ([]*git_model.SignCommitWithStatuses, error) {
+	return processGitCommitsWithReceiptRepo(ctx, gitCommits, ctx.Repo.Repository)
+}
+
+func processGitCommitsWithReceiptRepo(ctx *context.Context, gitCommits []*git.Commit, receiptRepo *repo_model.Repository) ([]*git_model.SignCommitWithStatuses, error) {
 	commits, err := git_service.ConvertFromGitCommit(ctx, gitCommits, ctx.Repo.Repository, ctx.Repo.RefFullName)
 	if err != nil {
 		return nil, err
 	}
 	git_model.SignCommitsApplyDoerPermission(ctx, ctx.Doer, commits)
+	preparePushReceipts(ctx, receiptRepo, gitCommits)
 	return commits, nil
+}
+
+func preparePushReceipts(ctx *context.Context, repo *repo_model.Repository, gitCommits []*git.Commit) {
+	shas := make([]string, 0, len(gitCommits))
+	for _, c := range gitCommits {
+		shas = append(shas, c.ID.String())
+	}
+	receipts, err := branchroom_model.GetPushReceiptsByCommits(ctx, repo.ID, shas)
+	if err != nil {
+		log.Error("GetPushReceiptsByCommits: %v", err)
+		return
+	}
+	ctx.Data["CommitsPushReceipts"] = receipts
 }

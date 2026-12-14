@@ -98,6 +98,8 @@ type Issue struct {
 
 	Attachments         []*repo_model.Attachment `xorm:"-"`
 	isAttachmentsLoaded bool                     `xorm:"-"`
+	agentIdentity       *api.AgentIdentity       `xorm:"-"`
+	isAgentLoaded       bool                     `xorm:"-"`
 	Comments            CommentList              `xorm:"-"`
 	Reactions           ReactionList             `xorm:"-"`
 	TotalTrackedTime    int64                    `xorm:"-"`
@@ -385,6 +387,7 @@ func (issue *Issue) ResetAttributesLoaded() {
 	issue.isAttachmentsLoaded = false
 	issue.isAssigneeLoaded = false
 	issue.isProjectsLoaded = false
+	issue.isAgentLoaded = false
 }
 
 // GetIsRead load the `IsRead` field of the issue
@@ -840,5 +843,14 @@ func ChangeIssueTimeEstimate(ctx context.Context, issue *Issue, doer *user_model
 }
 
 func (issue *Issue) AgentIdentity(ctx context.Context) (*api.AgentIdentity, error) {
-	return branchroom_model.GetAgentAction(ctx, "issue", issue.ID)
+	if issue.isAgentLoaded {
+		return issue.agentIdentity, nil
+	}
+	identity, err := branchroom_model.GetAgentAction(ctx, "issue", issue.ID)
+	if err != nil {
+		return nil, err
+	}
+	issue.agentIdentity = identity
+	issue.isAgentLoaded = true
+	return identity, nil
 }

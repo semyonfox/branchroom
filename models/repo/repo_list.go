@@ -59,19 +59,22 @@ func RepositoryListOfMap(repoMap map[int64]*Repository) RepositoryList {
 }
 
 func (repos RepositoryList) LoadUnits(ctx context.Context) error {
-	if len(repos) == 0 {
+	repoIDs := container.FilterSlice(repos, func(repo *Repository) (int64, bool) {
+		return repo.ID, repo.Units == nil
+	})
+	if len(repoIDs) == 0 {
 		return nil
 	}
 
 	// Load units.
-	units := make([]*RepoUnit, 0, len(repos)*6)
+	units := make([]*RepoUnit, 0, len(repoIDs)*6)
 	if err := db.GetEngine(ctx).
-		In("repo_id", repos.IDs()).
+		In("repo_id", repoIDs).
 		Find(&units); err != nil {
 		return fmt.Errorf("find units: %w", err)
 	}
 
-	unitsMap := make(map[int64][]*RepoUnit, len(repos))
+	unitsMap := make(map[int64][]*RepoUnit, len(repoIDs))
 	for _, unit := range units {
 		if !unit.Type.UnitGlobalDisabled() {
 			unitsMap[unit.RepoID] = append(unitsMap[unit.RepoID], unit)
@@ -79,7 +82,9 @@ func (repos RepositoryList) LoadUnits(ctx context.Context) error {
 	}
 
 	for _, repo := range repos {
-		repo.Units = unitsMap[repo.ID]
+		if repo.Units == nil {
+			repo.Units = unitsMap[repo.ID]
+		}
 	}
 
 	return nil
@@ -94,24 +99,24 @@ func (repos RepositoryList) IDs() []int64 {
 }
 
 func (repos RepositoryList) LoadOwners(ctx context.Context) error {
-	if len(repos) == 0 {
+	userIDs := container.FilterSlice(repos, func(repo *Repository) (int64, bool) {
+		return repo.OwnerID, repo.Owner == nil && repo.OwnerID > 0
+	})
+	if len(userIDs) == 0 {
 		return nil
 	}
-
-	userIDs := container.FilterSlice(repos, func(repo *Repository) (int64, bool) {
-		return repo.OwnerID, true
-	})
 
 	// Load owners.
 	users := make(map[int64]*user_model.User, len(userIDs))
 	if err := db.GetEngine(ctx).
-		Where("id > 0").
 		In("id", userIDs).
 		Find(&users); err != nil {
 		return fmt.Errorf("find users: %w", err)
 	}
 	for i := range repos {
-		repos[i].Owner = users[repos[i].OwnerID]
+		if repos[i].Owner == nil {
+			repos[i].Owner = users[repos[i].OwnerID]
+		}
 	}
 	return nil
 }

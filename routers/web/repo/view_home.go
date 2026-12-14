@@ -205,6 +205,9 @@ func prepareHomeSidebarLatestRelease(ctx *context.Context) {
 	if !ctx.Repo.Repository.UnitEnabled(ctx, unit_model.TypeReleases) {
 		return
 	}
+	if numReleases, ok := ctx.Data["NumReleases"].(int64); ok && numReleases == 0 {
+		return
+	}
 
 	release, err := repo_model.GetLatestRelease(ctx, ctx.Repo.Repository)
 	if err != nil && !repo_model.IsErrReleaseNotExist(err) {

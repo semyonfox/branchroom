@@ -35,7 +35,6 @@ func RepoCommitSearchByEmailLink(repoLink string, ref git.RefName) string {
 
 // GetUserCommitsByGitCommits checks if authors' e-mails of commits are corresponding to users.
 func GetUserCommitsByGitCommits(ctx context.Context, gitCommits []*git.Commit, repoLink string, currentRef git.RefName) ([]*UserCommit, error) {
-	userCommits := make([]*UserCommit, 0, len(gitCommits))
 	emailSet := make(container.Set[string])
 	for _, c := range gitCommits {
 		emailSet.Add(c.Author.Email)
@@ -49,6 +48,11 @@ func GetUserCommitsByGitCommits(ctx context.Context, gitCommits []*git.Commit, r
 		return nil, err
 	}
 
+	return GetUserCommitsByGitCommitsWithEmailMap(ctx, gitCommits, repoLink, currentRef, emailUserMap), nil
+}
+
+func GetUserCommitsByGitCommitsWithEmailMap(ctx context.Context, gitCommits []*git.Commit, repoLink string, currentRef git.RefName, emailUserMap *user.EmailUserMap) []*UserCommit {
+	userCommits := make([]*UserCommit, 0, len(gitCommits))
 	searchByEmailLink := RepoCommitSearchByEmailLink(repoLink, currentRef)
 	for _, c := range gitCommits {
 		uc := &UserCommit{
@@ -59,5 +63,5 @@ func GetUserCommitsByGitCommits(ctx context.Context, gitCommits []*git.Commit, r
 		uc.AvatarStackData.SearchByEmailLink = searchByEmailLink
 		userCommits = append(userCommits, uc)
 	}
-	return userCommits, nil
+	return userCommits
 }

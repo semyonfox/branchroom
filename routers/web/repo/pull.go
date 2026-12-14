@@ -589,7 +589,11 @@ func ViewPullCommits(ctx *context.Context) {
 		return
 	}
 
-	commits, err := processGitCommits(ctx, prCompareInfo.Commits)
+	receiptRepo := ctx.Repo.Repository
+	if issue.PullRequest.HeadRepo != nil {
+		receiptRepo = issue.PullRequest.HeadRepo
+	}
+	commits, err := processGitCommitsWithReceiptRepo(ctx, prCompareInfo.Commits, receiptRepo)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
