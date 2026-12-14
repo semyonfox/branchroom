@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Unified dev-only benchmark harness for Gitea.
-# Outputs standard JSON:
-# {commit, branch, dirty, variant, timestamp, host: {cores, load1_start, load1_end, kernel, runtime}, scenarios: {name: {metric: value}}}
-
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
@@ -159,7 +155,6 @@ read_rss_mb() {
 
 RSS_STARTUP_MB="$(read_rss_mb "$SERVER_PID")"
 
-# Seed benchmark user, token, repo, commits, and issues
 BENCH_USER="bench-admin"
 BENCH_PASS="bench-password-123"
 BENCH_EMAIL="bench@example.com"
@@ -184,7 +179,6 @@ curl -sf -H "Authorization: token $API_TOKEN" \
   -d "{\"name\":\"$BENCH_REPO\",\"auto_init\":false,\"default_branch\":\"main\"}" \
   "$BASE_URL/api/v1/user/repos" > /dev/null
 
-# Push 10 commits
 SEED_GIT_DIR="$WORK_DIR/seed-repo"
 mkdir -p "$SEED_GIT_DIR"
 (
@@ -204,7 +198,6 @@ mkdir -p "$SEED_GIT_DIR"
   git push -q -u origin main
 )
 
-# Create 10 issues
 for i in $(seq 1 10); do
   curl -sf -H "Authorization: token $API_TOKEN" \
     -H "Content-Type: application/json" \

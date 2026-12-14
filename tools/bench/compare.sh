@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Compare two Gitea benchmark JSON files produced by tools/bench/run.sh.
-
 THRESHOLD_PCT=5
 FAIL_ON_REGRESSION=0
 
