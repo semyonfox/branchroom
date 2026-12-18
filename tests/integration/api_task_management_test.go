@@ -168,6 +168,21 @@ func TestAPITaskManagementPrioritySubIssuesAndSavedViews(t *testing.T) {
 	require.False(t, isErr, text)
 	assert.Contains(t, text, `"priority":2`)
 
+	text, isErr = callMCPTool(t, token, "task", map[string]any{
+		"action": "update",
+		"fields": map[string]any{"owner": "user2", "repo": "repo1", "index": parent.Index, "labels": []int64{1}},
+	})
+	require.False(t, isErr, text)
+	var labels []api.Label
+	DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/user2/repo1/issues/%d/labels", parent.Index)).AddTokenAuth(token), http.StatusOK), &labels)
+	require.Len(t, labels, 1)
+	assert.EqualValues(t, 1, labels[0].ID)
+	for _, fields := range []map[string]any{{"prioirty": "low"}, {"parent_index": child.Index}} {
+		fields["owner"], fields["repo"], fields["index"] = "user2", "repo1", parent.Index
+		text, isErr = callMCPTool(t, token, "task", map[string]any{"action": "update", "fields": fields})
+		assert.True(t, isErr, text)
+	}
+
 	text, isErr = callMCPTool(t, token, "find_work", map[string]any{
 		"query": "type=issues&state=open&priority=medium",
 	})
