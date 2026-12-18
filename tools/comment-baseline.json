@@ -104,6 +104,7 @@
   "services/inbox/inbox.go": 5,
   "services/inbox/views.go": 3,
   "services/issue/recur.go": 1,
+  "services/issue/sub_issue.go": 1,
   "services/mergequeue/depth.go": 8,
   "services/migrations/bitbucket_settings.go": 4,
   "services/migrations/gitea_settings.go": 4,
