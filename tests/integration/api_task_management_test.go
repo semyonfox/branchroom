@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
-	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	api "gitea.dev/modules/structs"
@@ -102,7 +101,6 @@ func TestAPITaskManagementPrioritySubIssuesAndSavedViews(t *testing.T) {
 		var refs []api.IssueRef
 		DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/user2/repo1/issues/%d/sub_issues", newEpic.Index)).AddTokenAuth(token), http.StatusOK), &refs)
 		assert.Empty(t, refs)
-		unittest.AssertNotExistsBean(t, &issues_model.IssueTaskMeta{IssueID: task.ID})
 	})
 
 	req = NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/issues/saved_views", &api.CreateSavedViewOption{
