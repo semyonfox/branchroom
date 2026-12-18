@@ -39,6 +39,12 @@ func TestLoadBranchroom(t *testing.T) {
 		assert.Equal(t, BranchroomConfig{DefaultGrantDuration: 90 * 24 * time.Hour, MaxWorkspacesPerOwner: 10, MaxGitRequestSize: 32 << 20, GitRequestTimeout: 2 * time.Minute}, Branchroom)
 	})
 
+	t.Run("UnparsableGrantCapIsAnError", func(t *testing.T) {
+		assert.ErrorContains(t, loadConfig(t, "[branchroom]\nMAX_GRANT_DURATION = 30d\n"), "MAX_GRANT_DURATION")
+		require.NoError(t, loadConfig(t, "[branchroom]\nMAX_GRANT_DURATION = 720h\n"))
+		assert.Equal(t, 720*time.Hour, Branchroom.MaxGrantDuration)
+	})
+
 	t.Run("DisabledRetainsRestrictedRootForBackupExclusion", func(t *testing.T) {
 		require.NoError(t, loadConfig(t, "[branchroom]\nENABLED = false\nRESTRICTED_ROOT = public-repositories\n"))
 		assert.Equal(t, BranchroomConfig{DefaultGrantDuration: 90 * 24 * time.Hour, MaxWorkspacesPerOwner: 10, MaxGitRequestSize: 32 << 20, GitRequestTimeout: 2 * time.Minute, RestrictedRepoRootPath: publicRoot}, Branchroom)
