@@ -7,6 +7,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
+	"slices"
+	"strings"
 
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/modules/json"
@@ -40,12 +43,27 @@ type taskFields struct {
 	Reason      string   `json:"reason,omitempty"`
 }
 
+var taskFieldNames = func() []string {
+	t := reflect.TypeFor[taskFields]()
+	names := make([]string, 0, t.NumField())
+	for f := range t.Fields() {
+		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		names = append(names, name)
+	}
+	return names
+}()
+
 func addTaskTools(s *mcp.Server, c *client) {
 	mcp.AddTool(s, &mcp.Tool{Name: "task", Description: "read, create, update, sub_list/add/remove, inbox_settle."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
 		Action string         `json:"action"`
 		Fields map[string]any `json:"fields,omitempty"`
 	}) (*mcp.CallToolResult, any, error) {
 		var f taskFields
+		for name := range a.Fields {
+			if !slices.Contains(taskFieldNames, name) {
+				return result("", fmt.Errorf("unknown field %q", name))
+			}
+		}
 		if len(a.Fields) > 0 {
 			raw, err := json.Marshal(a.Fields)
 			if err != nil {
@@ -142,6 +160,18 @@ func addTaskTools(s *mcp.Server, c *client) {
 		case "update":
 			if f.Index <= 0 {
 				return result("", errors.New("index must be positive"))
+			}
+			if f.ParentIndex != nil {
+				return result("", errors.New("parent_index only applies to create, use sub_add and sub_remove on the parent"))
+			}
+			if f.Labels != nil {
+				labels := make([]any, len(f.Labels))
+				for i, id := range f.Labels {
+					labels[i] = id
+				}
+				if _, err := c.json(ctx, "PUT", fmt.Sprintf("%s/issues/%d/labels", repoPath, f.Index), api.IssueLabelsOption{Labels: labels}); err != nil {
+					return result("", err)
+				}
 			}
 			opts := api.EditIssueOption{
 				Title:     f.Title,
