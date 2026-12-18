@@ -259,7 +259,11 @@ func PeekIssue(ctx *context.Context) {
 	rctx := renderhelper.NewRenderContextRepoComment(ctx, ctx.Repo.Repository)
 	rendered, _ := markdown.RenderString(rctx, issue.Content)
 
-	subIssues, _ := issues_model.GetSubIssues(ctx, issue.ID)
+	parent, subIssues, err := issue_service.SubIssuesVisibleTo(ctx, issue, ctx.Doer)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
 	subRefs := make([]any, 0, len(subIssues))
 	completed := 0
 	for _, s := range subIssues {
@@ -268,7 +272,6 @@ func PeekIssue(ctx *context.Context) {
 		}
 		subRefs = append(subRefs, convert.ToIssueRef(ctx, s))
 	}
-	parent, _ := issues_model.GetParentIssue(ctx, issue.ID)
 
 	assignees := make([]string, 0, len(issue.Assignees))
 	for _, a := range issue.Assignees {

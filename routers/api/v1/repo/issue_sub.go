@@ -37,7 +37,7 @@ func ListSubIssues(ctx *context.APIContext) {
 	if parent == nil {
 		return
 	}
-	children, err := issues_model.GetSubIssues(ctx, parent.ID)
+	_, children, err := issue_service.SubIssuesVisibleTo(ctx, parent, ctx.Doer)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return

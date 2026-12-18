@@ -81,6 +81,28 @@ func TestAPITaskManagementPrioritySubIssuesAndSavedViews(t *testing.T) {
 	assert.Equal(t, 1, updatedChild.Priority)
 	assert.Equal(t, "low", updatedChild.PriorityLabel)
 
+	t.Run("CrossRepoLinksStayPrivate", func(t *testing.T) {
+		subIssuesURL := fmt.Sprintf("/api/v1/repos/user2/repo1/issues/%d/sub_issues", parent.Index)
+		req := NewRequestWithJSON(t, "POST", subIssuesURL, &api.AddSubIssueOption{Owner: "user2", Repo: "repo2", SubIssueIndex: 2}).AddTokenAuth(token)
+		MakeRequest(t, req, http.StatusCreated)
+
+		var refs []api.IssueRef
+		DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", subIssuesURL).AddTokenAuth(token), http.StatusOK), &refs)
+		assert.Len(t, refs, 2)
+		user4Token := getUserToken(t, "user4", auth_model.AccessTokenScopeWriteIssue, auth_model.AccessTokenScopeWriteRepository)
+		DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", subIssuesURL).AddTokenAuth(user4Token), http.StatusOK), &refs)
+		require.Len(t, refs, 1, "user4 can't read user2/repo2")
+		assert.Equal(t, child.Index, refs[0].Index)
+
+		var own api.Issue
+		req = NewRequestWithJSON(t, "POST", "/api/v1/repos/user5/repo4/issues", &api.CreateIssueOption{Title: "user4's epic"}).AddTokenAuth(user4Token)
+		DecodeJSON(t, MakeRequest(t, req, http.StatusCreated), &own)
+		req = NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/user5/repo4/issues/%d/sub_issues", own.Index), &api.AddSubIssueOption{Owner: "user2", Repo: "repo1", SubIssueIndex: child.Index}).AddTokenAuth(user4Token)
+		MakeRequest(t, req, http.StatusForbidden)
+		req = NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/user5/repo4/issues/%d/sub_issues", own.Index), &api.AddSubIssueOption{Owner: "user2", Repo: "repo2", SubIssueIndex: 2}).AddTokenAuth(user4Token)
+		MakeRequest(t, req, http.StatusNotFound)
+	})
+
 	req = NewRequest(t, "DELETE", fmt.Sprintf("/api/v1/repos/user2/repo1/issues/%d/sub_issues/%d", parent.Index, child.Index)).AddTokenAuth(token)
 	MakeRequest(t, req, http.StatusNoContent)
 

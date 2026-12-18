@@ -531,7 +531,12 @@ func GetIssue(ctx *context.APIContext) {
 		return
 	}
 	apiIssue := convert.ToAPIIssue(ctx, ctx.Doer, issue)
-	if parent, err := issues_model.GetParentIssue(ctx, issue.ID); err == nil && parent != nil {
+	parent, _, err := issue_service.SubIssuesVisibleTo(ctx, issue, ctx.Doer)
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+	if parent != nil {
 		apiIssue.ParentIssue = convert.ToIssueRef(ctx, parent)
 	}
 	if summaries, err := issues_model.GetSubIssueSummaries(ctx, []int64{issue.ID}); err == nil {
