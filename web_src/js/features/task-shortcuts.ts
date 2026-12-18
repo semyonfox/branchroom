@@ -201,7 +201,7 @@ export function initTaskManagement() {
       const trigger = document.querySelector<HTMLElement>('.js-task-quick-add-trigger');
       if (trigger) {
         e.preventDefault();
-        openQuickAddDialog({url: trigger.getAttribute('data-quick-add-url')!});
+        trigger.click();
       }
       return;
     }
