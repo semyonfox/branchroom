@@ -154,4 +154,12 @@ func TestAPITaskManagementPrioritySubIssuesAndSavedViews(t *testing.T) {
 	assert.Equal(t, "open", string(nextOccurrence.State))
 	assert.Equal(t, "chore", nextOccurrence.IssueType)
 	assert.Equal(t, "weekly", nextOccurrence.RecurRule)
+
+	openState := "open"
+	for _, state := range []*string{&openState, &closedState} {
+		req = NewRequestWithJSON(t, "PATCH", fmt.Sprintf("/api/v1/repos/user2/repo1/issues/%d", recurring.Index), &api.EditIssueOption{State: state}).AddTokenAuth(token)
+		MakeRequest(t, req, http.StatusCreated)
+	}
+	req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/user2/repo1/issues/%d", recurring.Index+2)).AddTokenAuth(token)
+	MakeRequest(t, req, http.StatusNotFound) // closing an occurrence again doesn't spawn a second successor
 }
