@@ -161,5 +161,5 @@ func TestAPITaskManagementPrioritySubIssuesAndSavedViews(t *testing.T) {
 		MakeRequest(t, req, http.StatusCreated)
 	}
 	req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/user2/repo1/issues/%d", recurring.Index+2)).AddTokenAuth(token)
-	MakeRequest(t, req, http.StatusNotFound) // closing an occurrence again doesn't spawn a second successor
+	MakeRequest(t, req, http.StatusNotFound)
 }

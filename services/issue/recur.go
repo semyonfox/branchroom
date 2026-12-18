@@ -37,7 +37,6 @@ func spawnRecurringIssueIfNeeded(ctx context.Context, closed *issues_model.Issue
 	now := time.Now().UTC()
 	nextDue := issues_model.NextRecurDeadline(now, meta.RecurRule)
 	if closed.DeadlineUnix != 0 {
-		// keep the schedule's rhythm but skip occurrences that are already over, like Todoist does
 		nextDue = closed.DeadlineUnix.AsTime().UTC()
 		for !nextDue.After(now) {
 			nextDue = issues_model.NextRecurDeadline(nextDue, meta.RecurRule)
@@ -80,8 +79,7 @@ func spawnRecurringIssueIfNeeded(ctx context.Context, closed *issues_model.Issue
 		log.Error("spawnRecurringIssueIfNeeded: copy task meta to issue[%d]: %v", next.ID, err)
 		return
 	}
-	// the rule moves to the new occurrence, so reopening and closing this one again doesn't spawn a duplicate
-	meta.RecurRule = ""
+	meta.RecurRule = "" // the rule moved to the new occurrence, so closing this one again can't spawn twice
 	if err := issues_model.UpsertIssueTaskMeta(ctx, meta); err != nil {
 		log.Error("spawnRecurringIssueIfNeeded: clear recurrence on issue[%d]: %v", closed.ID, err)
 	}
