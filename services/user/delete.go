@@ -188,6 +188,11 @@ func deleteUser(ctx context.Context, u *user_model.User, purge bool) (err error)
 		return fmt.Errorf("clear assignee: %w", err)
 	}
 
+	// shared views stay for the people using them
+	if _, err = db.GetEngine(ctx).Where("user_id = ? AND is_shared = ?", u.ID, false).Delete(new(issues_model.SavedView)); err != nil {
+		return fmt.Errorf("delete private saved views: %w", err)
+	}
+
 	// ***** START: ExternalLoginUser *****
 	if err = user_model.RemoveAllAccountLinks(ctx, u); err != nil {
 		return fmt.Errorf("ExternalLoginUser: %w", err)

@@ -263,6 +263,9 @@ func deleteIssue(ctx context.Context, issue *issues_model.Issue) ([]string, erro
 			&issues_model.IssueDependency{DependencyID: issue.ID},
 			&issues_model.Comment{DependentIssueID: issue.ID},
 			&issues_model.IssuePin{IssueID: issue.ID},
+			&issues_model.IssueSubIssue{ParentID: issue.ID},
+			&issues_model.IssueSubIssue{ChildID: issue.ID},
+			&issues_model.IssueTaskMeta{IssueID: issue.ID},
 		); err != nil {
 			return nil, err
 		}
