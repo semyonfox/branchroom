@@ -110,6 +110,22 @@ func (k *iniConfigKey) In(defaultVal string, candidates []string) string {
 	return k.key.In(defaultVal, candidates)
 }
 
+// durationLimit reads a cap where 0 means none, so an unparsable value must not silently become no cap
+func durationLimit(sec ConfigSection, name string) (time.Duration, error) {
+	s := strings.TrimSpace(sec.Key(name).String())
+	if s == "" {
+		return 0, nil
+	}
+	if v, err := strconv.ParseInt(s, 10, 64); err == nil {
+		return time.Duration(v) * time.Second, nil
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil {
+		return 0, fmt.Errorf("[%s].%s = %q is not a duration like 720h", sec.Name(), name, s)
+	}
+	return d, nil
+}
+
 func (k *iniConfigKey) MustDuration(defaultVal ...time.Duration) time.Duration {
 	s := k.String()
 	v, err := strconv.ParseInt(s, 10, 64)

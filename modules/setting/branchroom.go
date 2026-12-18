@@ -62,12 +62,16 @@ func loadBranchroomFrom(rootCfg ConfigProvider) error {
 	sec := rootCfg.Section("branchroom")
 	Branchroom = BranchroomConfig{
 		DefaultGrantDuration:  sec.Key("DEFAULT_GRANT_DURATION").MustDuration(90 * 24 * time.Hour),
-		MaxGrantDuration:      sec.Key("MAX_GRANT_DURATION").MustDuration(0),
 		Enabled:               sec.Key("ENABLED").MustBool(false),
 		MaxWorkspacesPerOwner: sec.Key("MAX_WORKSPACES_PER_OWNER").MustInt(10),
 		MaxGitRequestSize:     sec.Key("MAX_GIT_REQUEST_SIZE").MustInt64(defaultBranchroomMaxGitRequestSize),
 		GitRequestTimeout:     sec.Key("GIT_REQUEST_TIMEOUT").MustDuration(defaultBranchroomGitRequestTimeout),
 	}
+	maxGrant, err := durationLimit(sec, "MAX_GRANT_DURATION")
+	if err != nil {
+		return err
+	}
+	Branchroom.MaxGrantDuration = maxGrant
 	if Branchroom.DefaultGrantDuration <= 0 || Branchroom.MaxGrantDuration < 0 {
 		return errors.New("[branchroom] DEFAULT_GRANT_DURATION must be positive and MAX_GRANT_DURATION must not be negative")
 	}
