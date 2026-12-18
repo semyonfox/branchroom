@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
+	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	api "gitea.dev/modules/structs"
@@ -162,4 +163,28 @@ func TestAPITaskManagementPrioritySubIssuesAndSavedViews(t *testing.T) {
 	}
 	req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/user2/repo1/issues/%d", recurring.Index+2)).AddTokenAuth(token)
 	MakeRequest(t, req, http.StatusNotFound)
+}
+
+func TestAPIMilestoneRollover(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	token := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteIssue, auth_model.AccessTokenScopeWriteRepository)
+
+	var sprint api.Milestone
+	DecodeJSON(t, MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/milestones", &api.CreateMilestoneOption{Title: "Sprint 7"}).AddTokenAuth(token), http.StatusCreated), &sprint)
+	var task api.Issue
+	DecodeJSON(t, MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/issues", &api.CreateIssueOption{Title: "Unfinished", Milestone: sprint.ID}).AddTokenAuth(token), http.StatusCreated), &task)
+	rolloverURL := fmt.Sprintf("/api/v1/repos/user2/repo1/milestones/%d/rollover", sprint.ID)
+
+	MakeRequest(t, NewRequest(t, "POST", fmt.Sprintf("%s?target_milestone_id=%d", rolloverURL, sprint.ID)).AddTokenAuth(token), http.StatusBadRequest)
+	assert.False(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Milestone{ID: sprint.ID}).IsClosed)
+
+	var result struct {
+		Target api.Milestone `json:"target_milestone"`
+		Moved  int           `json:"moved_issues"`
+	}
+	DecodeJSON(t, MakeRequest(t, NewRequest(t, "POST", rolloverURL).AddTokenAuth(token), http.StatusOK), &result)
+	assert.Equal(t, "Sprint 8", result.Target.Title)
+	assert.Equal(t, 1, result.Moved)
+	unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: task.ID, MilestoneID: result.Target.ID})
+	assert.True(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Milestone{ID: sprint.ID}).IsClosed)
 }
