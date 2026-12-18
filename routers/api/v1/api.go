@@ -99,6 +99,7 @@ import (
 	"gitea.dev/routers/api/v1/token"
 	"gitea.dev/routers/api/v1/user"
 	"gitea.dev/routers/common"
+	actions_service "gitea.dev/services/actions"
 	"gitea.dev/services/audit"
 	"gitea.dev/services/auth"
 	"gitea.dev/services/context"
@@ -414,6 +415,20 @@ func reqRepoAdmin() func(ctx *context.APIContext) {
 		if !ctx.IsUserRepoAdmin() && !ctx.IsUserSiteAdmin() {
 			ctx.APIError(http.StatusForbidden, "user should be an owner or have admin permission of the repository")
 			return
+		}
+	}
+}
+
+// reqNotAgent keeps agents away from routes that would weaken the guarantees agents work under
+func reqNotAgent() func(ctx *context.APIContext) {
+	return func(ctx *context.APIContext) {
+		agent, err := actions_service.IsAgentRequest(ctx, ctx.Doer)
+		if err != nil {
+			ctx.APIErrorInternal(err)
+			return
+		}
+		if agent {
+			ctx.APIError(http.StatusForbidden, "agents can't change environment rules or tokens, ask a person")
 		}
 	}
 }
@@ -1340,16 +1355,16 @@ func Routes() (rest, mcp *web.Router) {
 					m.Get("", repo.ListEnvironments)
 					m.Group("/{environment}", func() {
 						m.Combo("").Get(repo.GetEnvironment).
-							Put(reqAdmin(), bind(api.CreateOrUpdateEnvironmentOption{}), repo.CreateOrUpdateEnvironment).
-							Delete(reqAdmin(), repo.DeleteEnvironment)
+							Put(reqAdmin(), reqNotAgent(), bind(api.CreateOrUpdateEnvironmentOption{}), repo.CreateOrUpdateEnvironment).
+							Delete(reqAdmin(), reqNotAgent(), repo.DeleteEnvironment)
 						m.Combo("/values").Get(repo.PullEnvironmentValues).
 							Patch(reqAdmin(), bind(api.ChangeEnvironmentValuesOption{}), repo.ChangeEnvironmentValues)
 						m.Get("/revisions", reqRepoWriter(unit.TypeActions), repo.ListEnvironmentRevisions)
 						m.Post("/rollback", reqAdmin(), bind(api.RollbackEnvironmentOption{}), repo.RollbackEnvironment)
 						m.Get("/access", reqAdmin(), repo.ListEnvironmentAccess)
 						m.Combo("/tokens").Get(reqAdmin(), repo.ListEnvironmentTokens).
-							Post(reqAdmin(), bind(api.CreateEnvironmentTokenOption{}), repo.CreateEnvironmentToken)
-						m.Delete("/tokens/{id}", reqAdmin(), repo.DeleteEnvironmentToken)
+							Post(reqAdmin(), reqNotAgent(), bind(api.CreateEnvironmentTokenOption{}), repo.CreateEnvironmentToken)
+						m.Delete("/tokens/{id}", reqAdmin(), reqNotAgent(), repo.DeleteEnvironmentToken)
 					})
 				}, reqToken(), reqRepoReader(unit.TypeActions))
 				m.Group("/actions/runs/{run}/pending_deployments", func() {

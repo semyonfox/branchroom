@@ -117,6 +117,8 @@ jobs:
 		}
 		MakeRequest(t, NewRequest(t, "DELETE", environmentURL(apiRepo, "production")).AddTokenAuth(token), http.StatusBadRequest) // the held jobs would lose their gate
 		review(agentToken.Token, "approved", http.StatusForbidden)                                                                // a person stays responsible for every deploy
+		MakeRequest(t, NewRequestWithJSON(t, "PUT", environmentURL(apiRepo, "production"), api.CreateOrUpdateEnvironmentOption{RequireApproval: new(false)}).AddTokenAuth(agentToken.Token), http.StatusForbidden)
+		MakeRequest(t, NewRequestWithJSON(t, "POST", environmentURL(apiRepo, "production", "tokens"), api.CreateEnvironmentTokenOption{Name: "agent"}).AddTokenAuth(agentToken.Token), http.StatusForbidden)
 		review(token, "approved", http.StatusNoContent)
 		review(token, "rejected", http.StatusNotFound)
 
