@@ -26,7 +26,7 @@ Jobs from a fork's pull request never get them, like secrets.
 
 ## Rules
 
-- **Approval.** Jobs wait until a person with write access approves the deployment on the run page or through `POST /repos/{owner}/{repo}/actions/runs/{run}/pending_deployments`. One approval covers every job of that run attempt that deploys there. A re-run needs a new approval. An agent can't approve.
+- **Approval.** Jobs wait until a person with write access approves the deployment on the run page or through `POST /repos/{owner}/{repo}/actions/runs/{run}/pending_deployments`. One approval covers every job of that run attempt that deploys there. A re-run needs a new approval. An agent can't approve, change an environment's rules or create environment tokens.
 - **Branches.** Only runs on matching branches may deploy, such as `main` or `release/*`. Write a full ref, such as `refs/tags/v*`, for tags. A job on any other ref fails and says why. New environments allow only the default branch. With no patterns every ref may deploy, and the settings page warns that a workflow anyone with write access pushes could then read the values.
 - **Pulling.** Who may read the values outside CI: nobody, readers, writers or admins. New environments start at admins.
 - **Agents.** Agents never get values, whatever their person could read. They work with environments through MCP: `environments` shows names, rules and what is missing, and `run_workflow` runs a deploy whose jobs use the values inside CI. The runner masks values in the logs agents read, and approval still waits for a person.
