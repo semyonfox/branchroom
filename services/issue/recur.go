@@ -34,11 +34,14 @@ func spawnRecurringIssueIfNeeded(ctx context.Context, closed *issues_model.Issue
 		return
 	}
 
-	baseDue := time.Now().UTC()
+	now := time.Now().UTC()
+	nextDue := issues_model.NextRecurDeadline(now, meta.RecurRule)
 	if closed.DeadlineUnix != 0 {
-		baseDue = closed.DeadlineUnix.AsTime().UTC()
+		nextDue = closed.DeadlineUnix.AsTime().UTC()
+		for !nextDue.After(now) {
+			nextDue = issues_model.NextRecurDeadline(nextDue, meta.RecurRule)
+		}
 	}
-	nextDue := issues_model.NextRecurDeadline(baseDue, meta.RecurRule)
 
 	labelIDs := make([]int64, 0, len(closed.Labels))
 	for _, l := range closed.Labels {
@@ -68,9 +71,16 @@ func spawnRecurringIssueIfNeeded(ctx context.Context, closed *issues_model.Issue
 		log.Error("spawnRecurringIssueIfNeeded: create next occurrence for issue[%d]: %v", closed.ID, err)
 		return
 	}
-	_ = issues_model.UpsertIssueTaskMeta(ctx, &issues_model.IssueTaskMeta{
+	if err := issues_model.UpsertIssueTaskMeta(ctx, &issues_model.IssueTaskMeta{
 		IssueID:   next.ID,
 		IssueType: meta.IssueType,
 		RecurRule: meta.RecurRule,
-	})
+	}); err != nil {
+		log.Error("spawnRecurringIssueIfNeeded: copy task meta to issue[%d]: %v", next.ID, err)
+		return
+	}
+	meta.RecurRule = "" // the rule moved to the new occurrence, so closing this one again can't spawn twice
+	if err := issues_model.UpsertIssueTaskMeta(ctx, meta); err != nil {
+		log.Error("spawnRecurringIssueIfNeeded: clear recurrence on issue[%d]: %v", closed.ID, err)
+	}
 }
