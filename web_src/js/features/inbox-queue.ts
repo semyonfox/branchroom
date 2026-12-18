@@ -4,12 +4,21 @@ import {showErrorToast} from '../modules/toast.ts';
 
 type Sent = {ok: boolean, json: {redirect?: string, errorMessage?: string} | null};
 
+function readSent(value: unknown): Sent['json'] {
+  if (!value || typeof value !== 'object') return null;
+  const {redirect, errorMessage} = value as Record<string, unknown>;
+  return {
+    redirect: typeof redirect === 'string' ? redirect : undefined,
+    errorMessage: typeof errorMessage === 'string' ? errorMessage : undefined,
+  };
+}
+
 // ADR-0001
 async function send(url: string, data: FormData, redirect: string, expectOk = false): Promise<Sent> {
   data.set('redirect_to', redirect);
   const resp = await POST(url, {data});
-  const json = resp.ok ? await resp.json() : null;
-  return {ok: expectOk ? resp.ok && !json?.errorMessage : json?.redirect === redirect, json};
+  const json = readSent(await resp.json().catch(() => null));
+  return {ok: expectOk ? resp.ok && !json?.errorMessage : resp.ok && json?.redirect === redirect, json};
 }
 
 function setLeaving(bar: HTMLElement, button: HTMLElement | null, leaving: boolean) {
@@ -42,21 +51,25 @@ async function submitBarForm(bar: HTMLElement, form: HTMLFormElement, submitter:
     showErrorToast(message);
   };
 
-  const approveURL = form.getAttribute('data-approve-url');
-  if (approveURL) {
-    const approval = new FormData();
-    approval.set('type', 'approve');
-    approval.set('content', '');
-    approval.set('commit_id', form.getAttribute('data-approve-commit')!);
-    const approved = await send(approveURL, approval, `${next}&did=approve`);
-    if (!approved.ok) return fail(approved.json?.errorMessage ?? form.getAttribute('data-approve-failed')!);
+  try {
+    const approveURL = form.getAttribute('data-approve-url');
+    if (approveURL) {
+      const approval = new FormData();
+      approval.set('type', 'approve');
+      approval.set('content', '');
+      approval.set('commit_id', form.getAttribute('data-approve-commit')!);
+      const approved = await send(approveURL, approval, `${next}&did=approve`);
+      if (!approved.ok) return fail(approved.json?.errorMessage ?? form.getAttribute('data-approve-failed')!);
+    }
+    const target = `${next}&did=${did}`;
+    // read the attribute: a field named "action" (the review request form has one) shadows form.action
+    const result = await send(form.getAttribute('action')!, data, target, form.getAttribute('data-expect') === 'ok');
+    if (result.ok) window.location.assign(target);
+    else if (result.json?.redirect) window.location.assign(result.json.redirect);
+    else fail(result.json?.errorMessage ?? bar.getAttribute('data-failed')!);
+  } catch {
+    fail(bar.getAttribute('data-failed')!);
   }
-  const target = `${next}&did=${did}`;
-  // read the attribute: a field named "action" (the review request form has one) shadows form.action
-  const result = await send(form.getAttribute('action')!, data, target, form.getAttribute('data-expect') === 'ok');
-  if (result.ok) window.location.assign(target);
-  else if (result.json?.redirect) window.location.assign(result.json.redirect);
-  else fail(result.json?.errorMessage ?? bar.getAttribute('data-failed')!);
 }
 
 function initChangesForm(bar: HTMLElement) {
