@@ -68,7 +68,7 @@ async function submitBarForm(bar: HTMLElement, form: HTMLFormElement, submitter:
     else if (result.json?.redirect) window.location.assign(result.json.redirect);
     else fail(result.json?.errorMessage ?? bar.getAttribute('data-failed')!);
   } catch {
-    fail(bar.getAttribute('data-failed')!); // network error, the bar must not stay locked
+    fail(bar.getAttribute('data-failed')!);
   }
 }
 
