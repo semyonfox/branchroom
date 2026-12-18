@@ -97,7 +97,7 @@ func TestAPITaskManagementPrioritySubIssuesAndSavedViews(t *testing.T) {
 		req = NewRequestWithJSON(t, "POST", "/api/v1/repos/user5/repo4/issues", &api.CreateIssueOption{Title: "user4's epic"}).AddTokenAuth(user4Token)
 		DecodeJSON(t, MakeRequest(t, req, http.StatusCreated), &own)
 		req = NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/user5/repo4/issues/%d/sub_issues", own.Index), &api.AddSubIssueOption{Owner: "user2", Repo: "repo1", SubIssueIndex: child.Index}).AddTokenAuth(user4Token)
-		MakeRequest(t, req, http.StatusForbidden) // reading an issue isn't enough to give it a parent
+		MakeRequest(t, req, http.StatusForbidden)
 		req = NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/user5/repo4/issues/%d/sub_issues", own.Index), &api.AddSubIssueOption{Owner: "user2", Repo: "repo2", SubIssueIndex: 2}).AddTokenAuth(user4Token)
 		MakeRequest(t, req, http.StatusNotFound)
 	})
