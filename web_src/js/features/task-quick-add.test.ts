@@ -1,5 +1,6 @@
 import {expect, test} from 'vitest';
 import {parseQuickAddInput} from './task-quick-add.ts';
+import {initTaskManagement} from './task-shortcuts.ts';
 
 test('parseQuickAddInput extracts priority, due date, labels, assignees, type, recurrence, and parent', () => {
   const now = new Date(2026, 11, 11);
@@ -61,4 +62,13 @@ test('parseQuickAddInput accepts prefix-free dates and bare every weekly', () =>
   expect(weekly).toMatchObject({title: 'Digest', recurRule: 'weekly'});
   expect(weekly.chips.map((chip) => chip.token)).toEqual(['every weekly']);
   expect(parseQuickAddInput('Standup every', now).title).toBe('Standup every');
+});
+
+test('the c key on a project board adds the card to that board', () => {
+  document.body.innerHTML = `<button type="button" class="js-task-quick-add-trigger" data-quick-add-url="/o/r/issues/quick" data-project-id="7" data-column-id="3"></button>`;
+  initTaskManagement();
+  document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'c', bubbles: true, cancelable: true}));
+  const form = document.querySelector('.task-quick-add-form')!;
+  expect(form.getAttribute('data-project-id')).toBe('7');
+  expect(form.getAttribute('data-column-id')).toBe('3');
 });
