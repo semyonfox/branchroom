@@ -19,6 +19,12 @@ function isTextEntry(target: EventTarget | null): boolean {
   return true;
 }
 
+// Enter and Space belong to whatever control has focus, rows only use them when the row itself is focused
+function isControl(target: EventTarget | null): boolean {
+  return target instanceof Element && !target.matches('.js-task-list-row') &&
+    Boolean(target.closest('a[href], button, summary, label, input, [role="button"], [role="link"], [role="checkbox"]'));
+}
+
 function isTypingTarget(target: EventTarget | null, key: string): boolean {
   if (isTextEntry(target)) return true;
   if (peekDialogOpen()) return key !== 'j' && key !== 'k';
@@ -230,6 +236,7 @@ export function initTaskManagement() {
     }
 
     if (focusedIdx < 0 || !rows[focusedIdx]) return;
+    if ((e.key === 'Enter' || e.key === ' ') && isControl(e.target)) return;
     const row = rows[focusedIdx]!;
 
     if (e.key === ' ') {

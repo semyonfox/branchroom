@@ -133,5 +133,6 @@
   "web_src/css/themes/theme-branchroom-dark.css": 4,
   "web_src/css/themes/theme-branchroom-light.css": 3,
   "web_src/js/features/command-palette.ts": 3,
-  "web_src/js/features/inbox-queue.ts": 2
+  "web_src/js/features/inbox-queue.ts": 2,
+  "web_src/js/features/task-shortcuts.ts": 1
 }
