@@ -105,6 +105,26 @@ func TestAPITaskManagementPrioritySubIssuesAndSavedViews(t *testing.T) {
 	req = NewRequest(t, "DELETE", fmt.Sprintf("/api/v1/repos/user2/repo1/issues/%d/sub_issues/%d", parent.Index, child.Index)).AddTokenAuth(token)
 	MakeRequest(t, req, http.StatusNoContent)
 
+	t.Run("DeletedParentReleasesChildren", func(t *testing.T) {
+		createIssue := func(opts *api.CreateIssueOption) api.Issue {
+			var created api.Issue
+			DecodeJSON(t, MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/issues", opts).AddTokenAuth(token), http.StatusCreated), &created)
+			return created
+		}
+		epic := createIssue(&api.CreateIssueOption{Title: "Old epic"})
+		task := createIssue(&api.CreateIssueOption{Title: "Moved task", ParentIndex: &epic.Index, IssueType: "task"})
+		MakeRequest(t, NewRequest(t, "DELETE", fmt.Sprintf("/api/v1/repos/user2/repo1/issues/%d", epic.Index)).AddTokenAuth(token), http.StatusNoContent)
+
+		newEpic := createIssue(&api.CreateIssueOption{Title: "New epic"})
+		req := NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/user2/repo1/issues/%d/sub_issues", newEpic.Index), &api.AddSubIssueOption{SubIssueIndex: task.Index}).AddTokenAuth(token)
+		MakeRequest(t, req, http.StatusCreated)
+
+		MakeRequest(t, NewRequest(t, "DELETE", fmt.Sprintf("/api/v1/repos/user2/repo1/issues/%d", task.Index)).AddTokenAuth(token), http.StatusNoContent)
+		var refs []api.IssueRef
+		DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/user2/repo1/issues/%d/sub_issues", newEpic.Index)).AddTokenAuth(token), http.StatusOK), &refs)
+		assert.Empty(t, refs)
+	})
+
 	req = NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/issues/saved_views", &api.CreateSavedViewOption{
 		Name:     "Urgent Open",
 		Query:    "priority=urgent&state=open",
