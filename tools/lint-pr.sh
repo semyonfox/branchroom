@@ -1,6 +1,6 @@
 #!/bin/bash
 # set PR_TITLE and PR_BODY to check the pull request too
-# commits that GitHub or the Gitea bot committed come from upstream syncs and are skipped
+# upstream syncs merge upstream main as the second parent, so following first parents skips upstream commits
 set -euo pipefail
 
 base=$1
@@ -17,8 +17,7 @@ if [[ -n "${PR_BODY:-}" ]] && grep -qE "$bare_ref_re" <<<"$PR_BODY"; then
   report "PR body: reference issues and PRs by full URL, not by number"
 fi
 
-while IFS=$'\t' read -r sha committer subject; do
-  [[ "$committer" == noreply@github.com || "$committer" == teabot@gitea.io ]] && continue
+while IFS=$'\t' read -r sha subject; do
   short=${sha:0:10}
   grep -qE "$subject_re" <<<"$subject" || report "$short: use a Conventional Commit type, one of $types"
   if git log -1 --format=%B "$sha" | grep -qE "$bare_ref_re"; then
@@ -51,6 +50,6 @@ while IFS=$'\t' read -r sha committer subject; do
       }')
     if [[ -n "$found" ]]; then report "$(sed "s/^/$short: /" <<<"$found")"; fi
   done < <(git diff-tree --no-commit-id --name-only --diff-filter=AM -r "$sha" -- '*.go')
-done < <(git log --no-merges --format=$'%H\t%ce\t%s' "$base..HEAD")
+done < <(git log --first-parent --no-merges --format=$'%H\t%s' "$base..HEAD")
 
 exit "$fail"
