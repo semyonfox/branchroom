@@ -3605,7 +3605,7 @@
   "repo.settings.github_sync.ref.diverged": "has different commits on each side.",
   "repo.settings.github_sync.ref.secret": "has commits on GitHub that secret push protection stopped.",
   "repo.settings.github_sync.ref.refused": "was refused by branch protection on one side.",
-  "repo.settings.github_sync.ref.deleted_on_github": "is the default branch and was deleted on GitHub.",
+  "repo.settings.github_sync.ref.deleted_on_github": "was deleted on GitHub and is still needed here.",
   "repo.settings.github_sync.ref.changed_here_deleted_there": "changed here and was deleted on GitHub.",
   "repo.settings.github_sync.resolve": "To resolve one, merge or rebase so one side contains the other and push it to either side. Sync then carries on.",
   "repo.settings.github_sync.webhook": "Webhook",

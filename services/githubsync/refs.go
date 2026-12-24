@@ -194,7 +194,7 @@ func (rs *refSync) syncRef(ctx context.Context, st *repo_model.GitHubSyncRef, l,
 		return rs.stop(ctx, st, repo_model.GitHubRefDiverged, l, r) // a tag never moves on its own
 	case !rs.writes && b == l && !isAncestor(ctx, rs.repo, l, r):
 		return rs.follow(ctx, st, l, r) // rewritten on GitHub, and nothing here would be lost
-	case rs.writes && b != "" && ((l != b && !isAncestor(ctx, rs.repo, b, l)) || (r != b && !isAncestor(ctx, rs.repo, b, r))):
+	case rs.writes && b != "" && ((l != b && isAncestor(ctx, rs.repo, l, b)) || (r != b && isAncestor(ctx, rs.repo, r, b))):
 		// a rewind also looks like a fast-forward in the opposite direction
 		return rs.stop(ctx, st, repo_model.GitHubRefDiverged, l, r)
 	case isAncestor(ctx, rs.repo, l, r):
