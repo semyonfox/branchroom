@@ -22,6 +22,7 @@ import (
 	"gitea.dev/modules/util"
 	actions_service "gitea.dev/services/actions"
 	"gitea.dev/services/audit"
+	"gitea.dev/services/taskagent"
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
@@ -293,6 +294,7 @@ func (s *Service) UpdateTask(
 			if err := actions_service.EmitJobsIfReadyByRun(task.Job.RunID); err != nil {
 				log.Error("Emit ready jobs of run %d: %v", task.Job.RunID, err)
 			}
+			taskagent.Settle(ctx, task.Job.Run)
 		}
 		return response, nil
 	}

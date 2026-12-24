@@ -175,7 +175,7 @@ func dispatch(ctx context.Context, doer *user_model.User, issue *issues_model.Is
 func settleFinished(ctx context.Context, run *branchroom_model.AgentRun) error {
 	actionRun, err := actions_model.GetRunByRepoAndID(ctx, run.RepoID, run.ActionRunID)
 	if err == nil {
-		settle(ctx, actionRun)
+		Settle(ctx, actionRun)
 	}
 	return err
 }

@@ -78,10 +78,11 @@ func (*notifier) IssueChangeStatus(ctx context.Context, doer *user_model.User, _
 
 // WorkflowRunStatusUpdate settles runs whose workflow ended without the agent finishing them
 func (*notifier) WorkflowRunStatusUpdate(ctx context.Context, _ *repo_model.Repository, _ *user_model.User, run *actions_model.ActionRun) {
-	settle(ctx, run)
+	Settle(ctx, run)
 }
 
-func settle(ctx context.Context, run *actions_model.ActionRun) {
+// Settle ends the agent runs of a finished workflow run. Doing it again changes nothing
+func Settle(ctx context.Context, run *actions_model.ActionRun) {
 	if !run.Status.IsDone() {
 		return
 	}
