@@ -866,7 +866,7 @@ func cancelOneJob(ctx context.Context, job *ActionRunJob, mode cancelMode) (*Act
 		}
 	}
 	if mode == cancelWaitingOnly || job.TaskID == 0 || job.Status.IsDone() {
-		return nil, nil //nolint:nilnil
+		return nil, nil //nolint:nilnil // a runner has it or it is over, neither is an error
 	}
 	stopStatus := util.Iif(mode == cancelImmediately, StatusCancelled, StatusCancelling)
 	if err := StopTask(ctx, job.TaskID, stopStatus); err != nil {
