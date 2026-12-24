@@ -269,7 +269,15 @@ func ClearMergeQueue(ctx *context.APIContext) {
 	//     "$ref": "#/responses/empty"
 	//   default:
 	//     "$ref": "#/responses/error"
-	if err := mergequeue.Clear(ctx, ctx.Doer, ctx.Repo.Repository, ctx.PathParam("*")); err != nil {
+	branch := ctx.PathParam("*")
+	if rule, err := mergequeue.GetEnabledRule(ctx, ctx.Repo.Repository, branch); err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	} else if rule == nil {
+		ctx.APIErrorNotFound()
+		return
+	}
+	if err := mergequeue.Clear(ctx, ctx.Doer, ctx.Repo.Repository, branch); err != nil {
 		ctx.APIErrorInternal(err)
 		return
 	}
