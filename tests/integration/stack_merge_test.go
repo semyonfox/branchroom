@@ -5,6 +5,7 @@ package integration
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -15,12 +16,15 @@ import (
 
 	"gitea.dev/cli/stack"
 	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
+	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/queue"
+	api "gitea.dev/modules/structs"
 	repo_service "gitea.dev/services/repository"
 
 	"github.com/stretchr/testify/assert"
@@ -147,4 +151,39 @@ func TestStackMergeBottomUp(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestStackLongAfterSquash(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
+		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+		owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: repo.OwnerID})
+		ctx := NewAPITestContext(t, owner.Name, repo.Name, auth_model.AccessTokenScopeWriteRepository)
+		create := func(base, head string) api.PullRequest {
+			t.Helper()
+			testCreateFileInBranch(t, owner, repo, createFileInBranchOptions{OldBranch: base, NewBranch: head}, map[string]string{head + ".txt": head})
+			pr, err := doAPICreatePullRequest(ctx, owner.Name, repo.Name, base, head)(t)
+			require.NoError(t, err)
+			return pr
+		}
+		parent := create(repo.DefaultBranch, "bottom")
+		child := create("bottom", "second")
+		// only the first layer's readiness is requested, the rest just extend the chain
+		base := "second"
+		for i := range 48 {
+			index := child.Index + int64(i) + 1
+			head := fmt.Sprintf("layer%d", index)
+			issue := &issues_model.Issue{RepoID: repo.ID, Index: index, Title: head, IsPull: true, PosterID: owner.ID}
+			require.NoError(t, db.Insert(t.Context(), issue))
+			require.NoError(t, db.Insert(t.Context(), &issues_model.PullRequest{IssueID: issue.ID, Index: index, HeadRepoID: repo.ID, BaseRepoID: repo.ID, BaseBranch: base, HeadBranch: head}))
+			base = head
+		}
+		req := NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/user2/repo1/pulls/%d/merge", parent.Index), map[string]any{"do": "squash", "delete_branch_after_merge": true}).AddTokenAuth(ctx.Token)
+		MakeRequest(t, req, http.StatusOK)
+		require.NoError(t, queue.GetManager().FlushAll(t.Context(), 10*time.Second))
+		resp := MakeRequest(t, NewRequestf(t, "GET", "/api/v1/repos/user2/repo1/pulls/%d/stack?limit=1", child.Index), http.StatusOK)
+		st := DecodeJSON(t, resp, api.PullRequestStack{})
+		require.True(t, st.Partial)
+		assert.Equal(t, 16, st.Total)
+		assert.Equal(t, &api.PullRequestStackNext{Action: api.StackRebase, Base: repo.DefaultBranch, Index: child.Index, MergedIndex: parent.Index}, st.Next)
+	})
 }

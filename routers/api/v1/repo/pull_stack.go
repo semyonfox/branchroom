@@ -122,7 +122,7 @@ func stackPull(ctx *context.APIContext) *issues_model.PullRequest {
 }
 
 func writeStack(ctx *context.APIContext, pr *issues_model.PullRequest) {
-	stack, err := pull_service.GetStack(ctx, ctx.Repo.Repository, pr)
+	stack, err := pull_service.GetStackForClient(ctx, ctx.Repo.Repository, pr)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return

@@ -23,6 +23,15 @@ type Stack struct {
 }
 
 func GetStack(ctx context.Context, repo *repo_model.Repository, pr *issues_model.PullRequest) (Stack, error) {
+	return getStack(ctx, repo, pr, false)
+}
+
+// a client can replay the full local chain even when the server only shows its first layers
+func GetStackForClient(ctx context.Context, repo *repo_model.Repository, pr *issues_model.PullRequest) (Stack, error) {
+	return getStack(ctx, repo, pr, true)
+}
+
+func getStack(ctx context.Context, repo *repo_model.Repository, pr *issues_model.PullRequest, localRebase bool) (Stack, error) {
 	if pr.HeadRepoID != repo.ID || pr.BaseRepoID != repo.ID || pr.IsAgitFlow() {
 		return Stack{}, nil
 	}
@@ -45,6 +54,7 @@ func GetStack(ctx context.Context, repo *repo_model.Repository, pr *issues_model
 	pr.BaseRepo = repo
 	stack := Stack{Layers: []*issues_model.StackPull{{PullRequest: pr, Title: pr.Issue.Title}}}
 	seen := map[int64]bool{pr.ID: true}
+	truncatedAbove := false
 	for _, towardsBase := range []bool{true, false} {
 		current := pr
 		for {
@@ -75,6 +85,7 @@ func GetStack(ctx context.Context, repo *repo_model.Repository, pr *issues_model
 			}
 			if len(stack.Layers) == maxLayers {
 				stack.Partial = true
+				truncatedAbove = !towardsBase
 				break
 			}
 			seen[next.ID] = true
@@ -93,7 +104,7 @@ func GetStack(ctx context.Context, repo *repo_model.Repository, pr *issues_model
 	if merged != nil && pr.ID != first.ID {
 		return Stack{}, nil
 	}
-	if !stack.Partial {
+	if !stack.Partial || (localRebase && truncatedAbove && first.BaseBranch == repo.DefaultBranch) {
 		parent, found := merged, merged != nil
 		if !found || first.BaseBranch == parent.HeadBranch {
 			var err error
