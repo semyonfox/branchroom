@@ -55,6 +55,7 @@
 						{{end}}
 					</div>
 					<span class="help">{{ctx.Locale.Tr "repo.visibility_description"}}</span>
+					{{if .PrivateAreas}}<span class="help">{{ctx.Locale.Tr "repo.private.create_hint"}}</span>{{end}}
 				</div>
 				<div class="inline field">
 					<label for="description">{{ctx.Locale.Tr "repo.repo_desc"}}</label>

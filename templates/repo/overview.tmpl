@@ -72,6 +72,7 @@
 		{{if .Repository.Description}}<div class="repo-overview-description">{{.Repository.DescriptionHTML ctx}}</div>{{end}}
 		<ul class="repo-overview-facts">
 			<li>{{svg "octicon-markdown"}} <a href="{{.RepoLink}}/llms.txt">{{ctx.Locale.Tr "repo.overview.agent_index"}}</a></li>
+			{{if .CanStartPrivateWork}}<li>{{svg "octicon-lock"}} <a href="{{.RepoLink}}/-/private">{{ctx.Locale.Tr "repo.private.start"}}</a></li>{{end}}
 			{{if .LatestCommitStatus}}
 				<li><a class="repo-overview-status status-{{.LatestCommitStatus.State}}" href="{{.RepoLink}}/commit/{{.CommitID}}"><span class="repo-overview-dot" aria-hidden="true"></span>{{.Repository.DefaultBranch}} {{ctx.Locale.Tr (printf "repo.overview.ci.%s" .LatestCommitStatus.State)}}</a></li>
 			{{end}}
