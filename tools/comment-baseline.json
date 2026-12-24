@@ -349,7 +349,7 @@
   "services/pull/review_path.go": 3,
   "services/pull/stack.go": 3,
   "services/pull/stack_rebase.go": 9,
-  "services/pull/status_line.go": 19,
+  "services/pull/status_line.go": 20,
   "services/repository/dev_link.go": 5,
   "services/repository/dev_link_test.go": 1,
   "services/repository/files/suggestion.go": 2,

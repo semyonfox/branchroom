@@ -222,7 +222,7 @@ func ListMergeQueue(ctx *context.APIContext) {
 		ctx.APIErrorInternal(err)
 		return
 	} else if rule == nil {
-		ctx.APIErrorNotFound()
+		ctx.APIErrorNotFound("this branch has no merge queue")
 		return
 	}
 	queue, err := mergequeue.GetQueue(ctx, ctx.Repo.Repository, branch)

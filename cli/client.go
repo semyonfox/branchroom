@@ -50,7 +50,7 @@ func blockedErrorf(format string, args ...any) error {
 
 func notLoggedIn(serverURL string) error {
 	if serverURL == "" {
-		return &exitError{code: exitAuth, err: fmt.Errorf("not signed in. Run `%s auth login --host URL`, or set %s and %s", name, envHost, envToken)}
+		return &exitError{code: exitAuth, err: fmt.Errorf("not signed in. Run `%s auth login --host URL`, with --with-token to use an access token, or set %s and %s", name, envHost, envToken)}
 	}
 	return &exitError{code: exitAuth, err: fmt.Errorf("not signed in to %s. Run `%s auth login --host %s`, or set %s", serverURL, name, serverURL, envToken)}
 }

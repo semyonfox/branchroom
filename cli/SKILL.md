@@ -16,6 +16,7 @@ Read with `--json` and parse that, not the text output:
 - `cearta pr view [N] --json` gives `pull_request` and `readiness`, whose `status_line` says where it stands and `blockers` what stops a merge
 - `cearta ci list --json`, then `cearta ci logs [RUN] --failed` for failing job logs
 - `cearta release list --json`
+- `cearta api /users/NAME` shows `active` and `last_login` only to admins and that user, everyone else always gets `false` and an empty date
 - `cearta queue` for the merge queue in landing order
 - `cearta api '/repos/{owner}/{repo}/pulls/N/findings'` for what bots and scanners found on a pull request
 

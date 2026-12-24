@@ -188,8 +188,12 @@ func GetStatusLine(ctx context.Context, doer *user_model.User, pr *issues_model.
 	}
 
 	switch {
+	case !line.Blocking && line.Code != StatusReady && r.After > 0:
+		line.say("merge_after", r.After)
 	case !line.Blocking && line.Code != StatusReady:
 		line.say("not_blocking")
+	case code == BlockerGitHubNotReady && len(failing) > 0:
+		line.say("also_failing", checkNames(failing)) // GitHub doesn't say which checks it waits for
 	case code != BlockerChecksFailing && len(failing) > 0:
 		line.say("optional_failing", checkNames(failing))
 	}
