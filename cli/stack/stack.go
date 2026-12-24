@@ -214,10 +214,18 @@ func (s *session) sync(ctx context.Context) error {
 	}
 	first := layers[merged]
 	g := s.vcs.git()
-	if parent.Head == nil || parent.Head.Sha == "" || parent.MergedCommitID == nil {
+	// readiness reads the saved pull ref, the branch name may already point at new work
+	reviewed, err := s.c.readiness(ctx, parent.Index)
+	if err != nil {
+		return err
+	}
+	if parent.Head == nil || reviewed.HeadSHA == "" || parent.MergedCommitID == nil {
 		return fmt.Errorf("missing merge details for #%d", parent.Index)
 	}
-	upstream := parent.Head.Sha
+	upstream := reviewed.HeadSHA
+	if merged > 0 && upstream != layers[merged-1].Commit {
+		return fmt.Errorf("%s changed since #%d merged, check its new commits before syncing", parent.Head.Name, parent.Index)
+	}
 	if g.isAncestor(ctx, upstream, first.Commit) {
 		if s.dry {
 			printf("would rebase %s and the layers above it onto %s without the merged commits\n", first.ID, s.trunk)
@@ -479,12 +487,12 @@ func (s *session) merge(ctx context.Context) error {
 		return fmt.Errorf("%w: #%d on the server is at %s but your layer is at %s, run submit first", ErrBlocked, pr.Index, short(bottom.HeadSHA), short(layers[0].Commit))
 	}
 	if s.dry {
-		blockers, err := s.c.blockers(ctx, pr.Index)
+		ready, err := s.c.readiness(ctx, pr.Index)
 		if err != nil {
 			return err
 		}
 		// a merge queue takes it while the conflict check still runs, so the server decides that one
-		if len(blockers) > 0 && !slices.Equal(blockers, []string{"mergeability_checking"}) {
+		if blockers := ready.Blockers; len(blockers) > 0 && !slices.Equal(blockers, []string{"mergeability_checking"}) {
 			return fmt.Errorf("%w: #%d is blocked: %s", ErrBlocked, pr.Index, strings.Join(blockers, ", "))
 		}
 		printf("would %s #%d into %s at %s\n", s.style, pr.Index, bottom.Base, short(bottom.HeadSHA))

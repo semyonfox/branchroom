@@ -137,6 +137,9 @@ func TestStackMergeBottomUp(t *testing.T) {
 				if style == repo_model.MergeStyleSquash && i == 0 {
 					require.NoError(t, queue.GetManager().FlushAll(t.Context(), 10*time.Second))
 					assert.ErrorIs(t, command("merge", "--dry-run"), stack.ErrBlocked)
+					// the old branch name is already in use again
+					git("push", "origin", "two:refs/heads/one")
+					require.NoError(t, queue.GetManager().FlushAll(t.Context(), 10*time.Second))
 					hook := dir + "/.git/hooks/pre-push"
 					require.NoError(t, os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o700))
 					require.ErrorContains(t, command("sync"), "nothing was pushed")
