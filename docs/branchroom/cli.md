@@ -89,8 +89,8 @@ instead of reporting a merge.
 
 `pr create` takes the title from the commit. With several commits on a branch
 from `cearta start`, it takes the issue's title instead. It adds `Closes #12` to
-the description unless the text already mentions the issue. `--title` and
-`--body` override both.
+the description, also one you pass with `--body`, unless the text already
+mentions the issue. `--title` overrides the title.
 
 To look at a pull request without touching your current work, check it out in its
 own folder. The path is printed, so `cd "$(cearta pr checkout 31 --worktree)"`

@@ -36,10 +36,6 @@ func Statusf(format string, args ...any) {
 	fmt.Fprint(os.Stderr, text(fmt.Sprintf(format, args...)))
 }
 
-func Filter(w io.Writer) io.WriteCloser {
-	return transform.NewWriter(w, runes.Remove(runes.Predicate(Control)))
-}
-
 // keep patches and raw API responses byte-for-byte when piped
 func Copy(src io.Reader, raw bool) error {
 	if !raw || term.IsTerminal(int(os.Stdout.Fd())) {

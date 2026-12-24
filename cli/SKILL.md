@@ -26,7 +26,7 @@ Work on an issue:
 1. `cearta start N` creates or switches to the branch the server links to issue N
 2. commit, then `git push -u origin HEAD`
 3. `cearta pr create --draft --title "..." --body-file -` with the description on standard input
-   The title comes from the commit and `Closes #N` is added when you leave them out
+   The title comes from the commit when you leave it out. `Closes #N` is added unless the description mentions #N
 4. fix CI with `cearta ci logs --failed`, push again
 5. `cearta pr ready`
 

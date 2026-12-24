@@ -13,8 +13,6 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
-
-	"gitea.dev/cli/internal/terminal"
 )
 
 type repoRef struct {
@@ -44,9 +42,7 @@ func git(ctx context.Context, args ...string) (string, error) {
 // gitInteractive runs git with the terminal attached, for commands that print progress
 func gitInteractive(ctx context.Context, args ...string) error {
 	cmd := exec.CommandContext(ctx, "git", args...)
-	output := terminal.Filter(os.Stderr)
-	defer output.Close()
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, output, output
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stderr, os.Stderr // git shows no progress on a pipe
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("git %s failed: %w", args[0], err)
 	}

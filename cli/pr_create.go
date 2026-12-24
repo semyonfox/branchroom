@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"gitea.dev/cli/internal/terminal"
@@ -46,10 +47,7 @@ func prCreate(ctx context.Context, cmd *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	title, generated := fillFromIssue(ctx, c, repo, head, base, cmd.String("title"))
-	if !cmd.IsSet("body") && !cmd.IsSet("body-file") {
-		body = generated
-	}
+	title, body := fillFromIssue(ctx, c, repo, head, base, cmd.String("title"), body)
 	if title == "" {
 		return usageErrorf("pass --title")
 	}
@@ -90,7 +88,7 @@ func (c *client) askReviewers(ctx context.Context, repo repoRef, number int64, p
 }
 
 // fillFromIssue completes the title and description from the commits and the issue the branch is linked to
-func fillFromIssue(ctx context.Context, c *client, repo repoRef, head, base, title string) (string, string) {
+func fillFromIssue(ctx context.Context, c *client, repo repoRef, head, base, title, body string) (string, string) {
 	var linked issue
 	if n := taskBranchIssue(head); n > 0 {
 		if err := c.get(ctx, repo.path("/issues/%d", n), &linked); err != nil || linked.PullRequest != nil {
@@ -106,10 +104,10 @@ func fillFromIssue(ctx context.Context, c *client, repo repoRef, head, base, tit
 	if title == "" {
 		title, _ = git(ctx, "log", "-1", "--format=%s")
 	}
-	if linked.Number > 0 {
-		return title, fmt.Sprintf("Closes #%d", linked.Number)
+	if linked.Number > 0 && !regexp.MustCompile(fmt.Sprintf(`#%d\b`, linked.Number)).MatchString(body) {
+		body = strings.TrimSpace(fmt.Sprintf("%s\n\nCloses #%d", strings.TrimSpace(body), linked.Number))
 	}
-	return title, ""
+	return title, body
 }
 
 // checkPushed refuses to open a pull request for commits the server does not have
