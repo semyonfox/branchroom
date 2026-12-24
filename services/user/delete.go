@@ -203,6 +203,9 @@ func deleteUser(ctx context.Context, u *user_model.User, purge bool) (err error)
 	if err := branchroom_model.DeleteTaskAgentsOfUser(ctx, u.ID); err != nil {
 		return fmt.Errorf("disconnect task agents: %w", err)
 	}
+	if err := branchroom_model.ReleasePublicationClaims(ctx, u.ID, user_model.GhostUserID); err != nil {
+		return err
+	}
 	if err := branchroom_model.DeletePrivateRowsOfUser(ctx, u.ID); err != nil {
 		return fmt.Errorf("delete private reports: %w", err)
 	}
