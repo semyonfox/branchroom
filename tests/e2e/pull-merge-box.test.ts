@@ -108,7 +108,7 @@ test('conflicts can be resolved in the browser with the keyboard', async ({page,
   await page.getByRole('button', {name: 'Undo in plan.md'}).click();
   await expect(status).toHaveText('2 conflicts left');
   await first.getByRole('button', {name: 'Keep main'}).press('Enter');
-  await page.getByRole('group', {name: 'Conflict 2'}).getByRole('button', {name: 'Keep both'}).press('Enter');
+  await page.getByRole('group', {name: 'Conflict 2'}).getByRole('button', {name: 'Keep both', exact: true}).press('Enter');
   await expect(page.getByRole('button', {name: 'Commit merge'})).toBeFocused();
   await page.getByText('3', {exact: true}).last().click();
   await page.keyboard.press('End');

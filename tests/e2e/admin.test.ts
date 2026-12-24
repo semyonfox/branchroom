@@ -13,6 +13,8 @@ test('create a bot and manage its access token', async ({page, request}) => {
   await page.waitForURL(/\/-\/admin\/users\/\d+$/);
 
   await page.getByLabel('Token Name').fill('e2e-token');
+  await page.getByLabel('Agent name').fill('e2e-agent');
+  await page.getByLabel('Responsible person').fill(env.GITEA_TEST_E2E_USER!);
   await page.getByRole('row', {name: /^user /}).getByRole('radio', {name: 'Read', exact: true}).check();
   await page.getByRole('button', {name: 'Generate Token'}).click();
   const token = (await page.getByRole('code').textContent())!;
