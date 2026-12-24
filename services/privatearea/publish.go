@@ -309,12 +309,12 @@ func dropAbandonedClaims(ctx context.Context, parent *repo_model.Repository) err
 }
 
 // hasLanded reports whether the commit is on any public branch, the one it was pushed to may have been renamed since.
-// It also counts once its pull request was merged as this commit, somebody may have rewound the public branch before the rest was recorded.
+// It also counts once its publisher's push was recorded as the merge, somebody may have rewound the public branch before the rest was recorded.
 func hasLanded(ctx context.Context, parent *repo_model.Repository, publication *branchroom_model.AreaPublication) (bool, error) {
 	pr, err := issues_model.GetPullRequestByID(ctx, publication.PullID)
 	if err != nil && !issues_model.IsErrPullRequestNotExist(err) {
 		return false, err
-	} else if err == nil && pr.HasMerged && pr.MergedCommitID == publication.CandidateSHA {
+	} else if err == nil && pr.HasMerged && pr.MergedCommitID == publication.CandidateSHA && publication.PublisherID != 0 && pr.BaseBranch == publication.TargetBranch {
 		return true, nil
 	}
 	found, _, err := gitcmd.NewCommand("cat-file", "--batch-check=%(objecttype)").WithRepo(parent).WithStdinBytes([]byte(publication.CandidateSHA + "\n")).RunStdString(ctx)

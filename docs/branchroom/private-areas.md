@@ -7,7 +7,10 @@ gets the same answers as before and can't tell that it exists.
 
 Set `[branchroom] PRIVATE_AREAS = true` to allow it on the server. It stays off
 for each repository until a repository admin opens **Settings > Private**, turns on
-an area and names at least one person.
+an area and names at least one person. The repository's **More** menu leads there too.
+
+If more than one Cearta process serves the same database, set `[global_lock]
+SERVICE_TYPE = redis`, so that two of them can't publish the same work at once.
 
 ## People
 
