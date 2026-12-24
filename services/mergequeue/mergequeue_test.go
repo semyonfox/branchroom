@@ -738,9 +738,9 @@ func TestMergeQueueInterruptedRef(t *testing.T) {
 	unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueEntry{ID: replacement.ID})
 	require.NoError(t, git.UpdateRef(ctx, repo, entry.GroupRef, base))
 	require.NoError(t, processQueue(ctx, repo.ID, branch))
-	actual, err := git.GetFullCommitID(ctx, repo, entry.GroupRef)
-	require.NoError(t, err)
-	assert.Equal(t, base, actual, "an existing branch does not belong to the queue")
+	replacement = unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueEntry{ID: replacement.ID})
+	require.True(t, replacement.IsBuilt(), "a leftover ref, such as from before a database restore, doesn't keep the pull request out")
+	assert.NotEqual(t, base, replacement.GroupHeadSHA)
 }
 
 func TestProcessQueueChangedPulls(t *testing.T) {

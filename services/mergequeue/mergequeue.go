@@ -401,11 +401,6 @@ func (s *queueState) mergeReadyEntries(ctx context.Context, base string) (bool, 
 
 func (s *queueState) createCommit(ctx context.Context, entry *QueueEntry, base string) (issues_model.MergeQueueRemovalReason, error) {
 	ref := pull_model.MergeQueueGroupRef(s.branch, entry.PullRequest.Index, base)
-	if _, err := s.gitRepo.GetRefCommitID(ctx, ref); err == nil {
-		return issues_model.MergeQueueRemovedConflict, nil
-	} else if !git.IsErrNotExist(err) {
-		return "", err
-	}
 	// record ownership before the fetch so an interrupted build can be cleaned up
 	entry.GroupRef = ref
 	if err := pull_model.UpdateMergeQueueEntry(ctx, entry.MergeQueueEntry); err != nil {
