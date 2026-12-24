@@ -762,7 +762,7 @@ func SyncPullRequestPush(opts TestPullRequestOptions) (syncErr error) {
 			log.Error("Find pull requests [base_repo_id: %d, base_branch: %s]: %v", opts.RepoID, opts.Branch, err)
 			return
 		}
-		for _, pr := range withoutQueued(ctx, baseBranchPRs) {
+		for _, pr := range pullsToRefresh(ctx, baseBranchPRs) {
 			pr.BaseRepo = repo // avoid loading again
 			err = syncCommitDivergence(ctx, pr)
 			if err != nil {
