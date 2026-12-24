@@ -18,7 +18,7 @@ import (
 
 // ErrRestrictedStoreIntegrityUnavailable collapses every store hook/config integrity mismatch or
 // operational failure so neither supplied paths nor raw Git output is echoed.
-var ErrRestrictedStoreIntegrityUnavailable = errors.New("Branchroom restricted store integrity unavailable")
+var ErrRestrictedStoreIntegrityUnavailable = errors.New("Cearta restricted store integrity unavailable")
 
 // VerifyRestrictedStoreHook is a strictly read-only check that one canonical-UUID restricted store
 // below restrictedRoot is a healthy ready-store: it verifies that the root, store, config and hook

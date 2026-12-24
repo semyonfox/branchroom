@@ -67,16 +67,13 @@ func spawnRecurringIssueIfNeeded(ctx context.Context, closed *issues_model.Issue
 		MilestoneID:  closed.MilestoneID,
 		DeadlineUnix: timeutil.TimeStamp(nextDue.Unix()),
 	}
-	if err := NewIssue(ctx, closed.Repo, perm, next, labelIDs, nil, assigneeIDs, projectIDs); err != nil {
-		log.Error("spawnRecurringIssueIfNeeded: create next occurrence for issue[%d]: %v", closed.ID, err)
-		return
-	}
-	if err := issues_model.UpsertIssueTaskMeta(ctx, &issues_model.IssueTaskMeta{
-		IssueID:   next.ID,
-		IssueType: meta.IssueType,
-		RecurRule: meta.RecurRule,
+	if err := NewIssue(ctx, closed.Repo, perm, next, NewIssueOptions{
+		LabelIDs:    labelIDs,
+		AssigneeIDs: assigneeIDs,
+		ProjectIDs:  projectIDs,
+		TaskMeta:    issues_model.IssueTaskMeta{IssueType: meta.IssueType, RecurRule: meta.RecurRule},
 	}); err != nil {
-		log.Error("spawnRecurringIssueIfNeeded: copy task meta to issue[%d]: %v", next.ID, err)
+		log.Error("spawnRecurringIssueIfNeeded: create next occurrence for issue[%d]: %v", closed.ID, err)
 		return
 	}
 	meta.RecurRule = "" // the rule moved to the new occurrence, so closing this one again can't spawn twice

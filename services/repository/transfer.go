@@ -10,6 +10,7 @@ import (
 
 	actions_model "gitea.dev/models/actions"
 	audit_model "gitea.dev/models/audit"
+	branchroom_model "gitea.dev/models/branchroom"
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/organization"
@@ -180,7 +181,21 @@ func transferOwnership(ctx context.Context, doer *user_model.User, newOwnerName 
 		return fmt.Errorf("update owner: %w", err)
 	}
 	if err := branchroom_service.RetireRepositoryScopesForTransfer(ctx, repo.ID, doer.ID); err != nil {
-		return fmt.Errorf("retire Branchroom scopes: %w", err)
+		return fmt.Errorf("retire Cearta scopes: %w", err)
+	}
+
+	// mirror addresses were chosen under the old owner, the new owner's key must not follow them unasked
+	if err := repo_model.UnbindOwnerSSHKey(ctx, repo.ID); err != nil {
+		return fmt.Errorf("unbind owner SSH key: %w", err)
+	}
+
+	if err := actions_model.PruneRunnerAccessOutsideOwner(ctx, repo.ID); err != nil {
+		return fmt.Errorf("prune runner access: %w", err)
+	}
+
+	// the new owner decides which bots may act for its issues
+	if err := branchroom_model.DeleteTaskAgentsOfRepo(ctx, repo.ID); err != nil {
+		return fmt.Errorf("disconnect task agents: %w", err)
 	}
 
 	// Remove redundant collaborators.

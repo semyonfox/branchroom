@@ -1,0 +1,23 @@
+# copy to .gitea/workflows/agent.yml and fake_agent.py to .gitea/agents/
+name: fake agent
+on:
+  workflow_dispatch:
+    inputs:
+      issue:
+        required: true
+      agent_run:
+        required: true
+
+jobs:
+  work:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: run agent
+        env:
+          ISSUE: ${{ inputs.issue }}
+          AGENT_RUN: ${{ inputs.agent_run }}
+          JOB_TOKEN: ${{ github.token }}
+          SERVER_URL: ${{ github.server_url }}
+          REPOSITORY: ${{ github.repository }}
+        run: python3 .gitea/agents/fake_agent.py

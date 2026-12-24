@@ -69,7 +69,7 @@ func BranchroomGitHTTPInfoRefs(ctx *context.Context) {
 		WithRepo(restricted).
 		RunStdBytes(ctx)
 	if err != nil {
-		log.Error("Branchroom Git HTTP advertisement failed")
+		log.Error("Cearta Git HTTP advertisement failed")
 		branchroomGitHTTPServerError(ctx)
 		return
 	}
@@ -120,11 +120,11 @@ func BranchroomGitHTTPUploadPack(ctx *context.Context) {
 		return
 	}
 	if !ctx.Written() && gitcmd.IsErrorExitCode(err, 128) {
-		log.Debug("Branchroom Git HTTP upload-pack rejected a request")
+		log.Debug("Cearta Git HTTP upload-pack rejected a request")
 		ctx.PlainText(http.StatusBadRequest, "Invalid upload-pack request\n")
 		return
 	}
-	log.Error("Branchroom Git HTTP upload-pack RPC failed")
+	log.Error("Cearta Git HTTP upload-pack RPC failed")
 	if !ctx.Written() {
 		branchroomGitHTTPServerError(ctx)
 	}
@@ -190,7 +190,7 @@ func BranchroomGitHTTPReceivePack(ctx *context.Context) {
 		WithTimeout(rpcTimeout).
 		RunWithStderr(ctx)
 	if err != nil && !gitcmd.IsErrorCanceledOrKilled(err) {
-		log.Error("Branchroom Git HTTP receive-pack RPC failed")
+		log.Error("Cearta Git HTTP receive-pack RPC failed")
 		if !ctx.Written() {
 			branchroomGitHTTPNotFound(ctx)
 		}
@@ -292,7 +292,7 @@ func authorizeBranchroomGitHTTPRead(ctx *context.Context) (gitrepo.RepositoryFac
 	})
 	if err != nil {
 		if !errors.Is(err, util.ErrNotExist) {
-			log.Error("Branchroom Git HTTP workspace authorization failed")
+			log.Error("Cearta Git HTTP workspace authorization failed")
 			branchroomGitHTTPServerError(ctx)
 			return nil, false
 		}
@@ -320,7 +320,7 @@ func authorizeBranchroomGitHTTPWriteWithIdentity(ctx *context.Context) (gitrepo.
 	})
 	if err != nil {
 		if !errors.Is(err, util.ErrNotExist) {
-			log.Error("Branchroom Git HTTP workspace write authorization failed")
+			log.Error("Cearta Git HTTP workspace write authorization failed")
 			branchroomGitHTTPServerError(ctx)
 			return nil, branchroomGitHTTPAuthorization{}, false
 		}
@@ -366,7 +366,7 @@ func authorizeBranchroomGitHTTPIdentity(ctx *context.Context, tokenAuthorized fu
 			return branchroomGitHTTPAuthorization{}, false
 		}
 		if !auth_model.IsErrTwoFactorNotEnrolled(err) {
-			log.Error("Branchroom Git HTTP authentication verification failed")
+			log.Error("Cearta Git HTTP authentication verification failed")
 			branchroomGitHTTPServerError(ctx)
 			return branchroomGitHTTPAuthorization{}, false
 		}
@@ -380,7 +380,7 @@ func authorizeBranchroomGitHTTPIdentity(ctx *context.Context, tokenAuthorized fu
 	owner, err := user_model.GetUserByName(ctx, ctx.PathParam("username"))
 	if err != nil {
 		if !user_model.IsErrUserNotExist(err) {
-			log.Error("Branchroom Git HTTP owner lookup failed")
+			log.Error("Cearta Git HTTP owner lookup failed")
 			branchroomGitHTTPServerError(ctx)
 			return branchroomGitHTTPAuthorization{}, false
 		}
@@ -394,7 +394,7 @@ func authorizeBranchroomGitHTTPIdentity(ctx *context.Context, tokenAuthorized fu
 	repository, err := repo_model.GetRepositoryByName(ctx, owner.ID, ctx.PathParam("reponame"))
 	if err != nil {
 		if !repo_model.IsErrRepoNotExist(err) {
-			log.Error("Branchroom Git HTTP repository lookup failed")
+			log.Error("Cearta Git HTTP repository lookup failed")
 			branchroomGitHTTPServerError(ctx)
 			return branchroomGitHTTPAuthorization{}, false
 		}

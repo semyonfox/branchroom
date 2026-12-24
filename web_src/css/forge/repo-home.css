@@ -5,8 +5,18 @@
 .repo-overview-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 296px;
-  gap: 24px;
+  column-gap: 24px;
+  grid-template-rows: auto 1fr;
   align-items: start;
+}
+
+.repo-overview-main {
+  min-width: 0;
+  grid-area: 1 / 1 / 3;
+}
+
+.repo-overview-files {
+  scroll-margin-top: 16px;
 }
 
 .repo-overview-card {
@@ -177,7 +187,12 @@
   padding: 0 24px;
 }
 
-.repo-overview-readme-clipped .repo-overview-readme-body::after {
+.repo-overview-readme-body.markup-collapsed {
+  max-height: 600px;
+  overflow: clip;
+}
+
+.repo-overview-readme-body.markup-collapsed::after {
   content: "";
   position: absolute;
   top: 540px;
@@ -192,42 +207,14 @@
   padding: 8px 0 20px;
 }
 
-.repo-overview-readme-toggle {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
+.repo-overview-readme-body [id] {
+  scroll-margin-top: 16px;
 }
 
 .repo-overview-readme-more {
-  display: none;
   padding: 12px 24px 20px;
-  cursor: pointer;
   color: var(--color-primary);
   font-size: 13px;
-}
-
-.repo-overview-readme-toggle:focus-visible ~ .repo-overview-readme-more {
-  outline: 2px solid var(--color-primary);
-  outline-offset: -4px;
-}
-
-.repo-overview-readme-hide,
-.repo-overview-readme-toggle:checked ~ .repo-overview-readme-more .repo-overview-readme-show {
-  display: none;
-}
-
-.repo-overview-readme-toggle:checked ~ .repo-overview-readme-more .repo-overview-readme-hide {
-  display: inline;
-}
-
-.repo-overview-readme-toggle:checked ~ .repo-overview-readme-body {
-  max-height: none;
-}
-
-.repo-overview-readme-clipped .repo-overview-readme-toggle:checked ~ .repo-overview-readme-body::after {
-  display: none;
 }
 
 .repo-overview-main .repo-button-row {
@@ -253,6 +240,11 @@
 @media (width <= 1023px) {
   .repo-overview-layout {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
+  }
+
+  .repo-overview-main {
+    grid-area: auto;
   }
 }
 
@@ -266,22 +258,18 @@
   }
 
   .repo-overview-main .repo-button-row-left,
-  .repo-overview-main .repo-button-row-right {
-    flex-wrap: wrap;
+  .repo-button-row-right {
     width: 100%;
+    gap: 8px;
   }
 
-  .repo-overview-main .repo-button-row-right {
-    flex-direction: row;
-  }
-
-  .repo-overview-main .repo-file-search-container {
-    flex: 1;
+  .repo-button-row .repo-file-search-container {
+    flex: 1 1 110px;
     min-width: 0;
   }
 
-  .repo-overview-main .repo-file-search-container .ui.input,
-  .repo-overview-main .repo-file-search-container input {
+  .repo-button-row .repo-file-search-container .ui.input,
+  .repo-button-row .repo-file-search-container input {
     width: 100%;
     min-width: 0;
   }
@@ -291,27 +279,87 @@
   }
 }
 
-.repo-overview-downloads {
+.repo-overview-downloads,
+.repo-overview-release-files {
+  min-width: 0;
+  font-size: 13px;
+  margin-bottom: 16px;
+}
+
+.repo-overview-release-files .ui.button,
+.repo-overview-downloads summary .ui.button {
   display: flex;
-  flex-direction: column;
   gap: 8px;
+  width: 100%;
+  padding: 10px 12px;
+  min-height: 40px;
+  margin: 0;
+}
+
+.repo-overview-release-files .octicon-arrow-right,
+.repo-overview-downloads .octicon-chevron-down {
+  margin-inline-start: auto;
+}
+
+.repo-overview-downloads[open] .octicon-chevron-down {
+  transform: rotate(180deg);
+}
+
+.repo-overview-platforms {
+  display: block;
+  margin-top: 6px;
+  color: var(--color-text-light);
+  text-align: center;
+}
+
+.repo-overview-downloads[open] .repo-overview-platforms:not(:has(.label)),
+.repo-overview-downloads[open] .repo-overview-platforms > .label + span {
+  display: none;
+}
+
+.repo-overview-platform-links {
+  gap: 4px 14px;
+  margin-top: 8px;
+}
+
+.repo-overview-platform-links a {
+  padding-block: 6px;
+}
+
+.repo-overview-download-group {
+  margin-block: 16px;
+}
+
+.repo-overview-download-group h3 {
+  font-size: 14px;
+  margin: 0 0 4px;
+  scroll-margin-top: 16px;
 }
 
 .repo-overview-download {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  display: block;
+  margin-top: 6px;
   padding: 8px 10px;
   border: 1px solid var(--color-secondary);
   border-radius: 6px;
+  background: var(--color-box-body);
   color: var(--color-text);
   overflow-wrap: anywhere;
 }
 
-.repo-overview-download .muted {
-  flex-shrink: 0;
+.repo-overview-download:hover {
+  border-color: var(--color-primary);
+  background: var(--color-hover);
+  text-decoration: none;
+}
+
+.repo-overview-download > span + span {
+  color: var(--color-text-light);
   font-size: 12px;
+}
+
+.repo-overview-download .octicon-download {
+  color: var(--color-primary);
 }
 
 .repo-overview-contributors {
@@ -330,19 +378,6 @@
   bottom: -4px;
   background: var(--color-box-body);
   border-radius: 3px;
-}
-
-.repo-overview-readme-clipped .repo-overview-readme-body {
-  max-height: 600px;
-  overflow: hidden;
-}
-
-.repo-overview-readme-clipped .repo-overview-readme-more {
-  display: block;
-}
-
-.repo-overview-readme-clipped .repo-overview-readme-toggle:checked ~ .repo-overview-readme-body {
-  max-height: none;
 }
 
 @media (width <= 767px) {

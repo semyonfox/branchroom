@@ -220,6 +220,13 @@ function viteDevServerPortPlugin(): Plugin {
   };
 }
 
+// packages published without a licence file, keyed by version so an upgrade is checked again
+const licenseFallbacks: Record<string, string> = {
+  '@mcaptcha/vanilla-glue@0.1.0-rc2': 'mcaptcha-vanilla-glue.txt', // https://github.com/mCaptcha/glue/tree/d3805df7e9e9060c584c706f5f817e246709b4cc/packages/vanilla
+  '@replit/codemirror-vscode-keymap@6.0.2': 'replit-codemirror-vscode-keymap.txt', // https://github.com/replit/codemirror-vscode-keymap/tree/1525255cdf5c has none
+  'typo-js@2.0.0': 'typo-js.txt', // https://github.com/cfinke/Typo.js/blob/9a38c70c0a55c984c69695321bdb26e2609c698e/license.txt
+};
+
 export default defineConfig(commonViteOpts({
   appType: 'custom', // Go serves all HTML, disable Vite's HTML handling
   clearScreen: false,
@@ -261,6 +268,7 @@ export default defineConfig(commonViteOpts({
         swagger: join(import.meta.dirname, 'web_src/js/swagger.ts'),
         'external-render-frontend': join(import.meta.dirname, 'web_src/js/external-render-frontend.ts'),
         'user-events.sharedworker': join(import.meta.dirname, 'web_src/js/user-events.sharedworker.ts'),
+        'mermaid-frame': join(import.meta.dirname, 'web_src/js/mermaid-frame.ts'),
         devtest: join(import.meta.dirname, 'web_src/css/devtest.css'),
         ...themes,
       },
@@ -312,14 +320,18 @@ export default defineConfig(commonViteOpts({
           combined[name] = wrap(licenseText || '', 80).trim();
         }
         for (const {name, version, licenseText} of deps) {
-          combined[`${name}@${version}`] = wrap(licenseText, 80).trim();
+          const key = `${name}@${version}`;
+          const fallback = licenseFallbacks[key];
+          combined[key] = wrap(licenseText || (fallback ? readFileSync(join(import.meta.dirname, 'assets/licenses', fallback), 'utf8') : ''), 80).trim();
         }
+        const blank = Object.keys(combined).filter((title) => !combined[title]);
+        if (blank.length) throw new Error(`No licence text for ${blank.join(', ')}. Add the upstream text to assets/licenses and licenseFallbacks`);
         const content = Object.entries(combined)
           .sort(([a], [b]) => a.localeCompare(b))
           .map(([title, body]) => `${line}\n${title}\n${line}\n${body}`).join('\n');
         context.emitFile({type: 'asset', fileName: 'licenses.txt', source: content});
       },
-      match: /^((UN)?LICEN(S|C)E|COPYING).*$/i, // also defined in build/generate-go-licenses.go
+      match: /^((UN|MIT-)?LICEN(S|C)E|COPYING).*$/i, // also defined in build/generate-go-licenses.go
       allow(dep) {
         if (dep.name === 'khroma') return true; // MIT: https://github.com/fabiospampinato/khroma/pull/33
         return /(Apache-2\.0|0BSD|BSD-2-Clause|BSD-3-Clause|MIT|ISC|CPAL-1\.0|Unlicense|EPL-1\.0|EPL-2\.0)/.test(dep.license);

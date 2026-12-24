@@ -25,13 +25,13 @@ import (
 const workspaceProvisioningWindow = time.Hour
 
 var (
-	ErrWorkspaceAlreadyExists = errors.New("Branchroom workspace already exists")
+	ErrWorkspaceAlreadyExists = errors.New("Cearta workspace already exists")
 	// ErrWorkspaceProvisioning means the store was not made ready and remains non-routable.
 	ErrWorkspaceProvisioning = errors.New("unable to create restricted workspace")
 	// ErrWorkspaceStateChanged means a concurrent lifecycle operation made the workspace non-routable.
-	ErrWorkspaceStateChanged = errors.New("Branchroom workspace state changed")
+	ErrWorkspaceStateChanged = errors.New("Cearta workspace state changed")
 	// ErrWorkspaceInTransaction prevents a durable physical import from being coupled to a caller transaction.
-	ErrWorkspaceInTransaction = errors.New("Branchroom workspace creation cannot run in a database transaction")
+	ErrWorkspaceInTransaction = errors.New("Cearta workspace creation cannot run in a database transaction")
 )
 
 // CreateRepositoryWorkspaceRequest contains owner-authorized facts for an isolated store import.
@@ -53,10 +53,10 @@ func CreateRepositoryWorkspace(ctx context.Context, request CreateRepositoryWork
 		return nil, ErrWorkspaceInTransaction
 	}
 	if !setting.Branchroom.Enabled {
-		return nil, util.NewNotExistErrorf("Branchroom workspace does not exist")
+		return nil, util.NewNotExistErrorf("Cearta workspace does not exist")
 	}
 	if request.RepoID <= 0 || request.ScopeID <= 0 || request.Actor.Type != branchroom_model.ActorTypeUser || request.Actor.ID <= 0 || !branchroom_model.IsSurfaceValid(request.Surface) {
-		return nil, util.NewInvalidArgumentErrorf("invalid Branchroom workspace creation request")
+		return nil, util.NewInvalidArgumentErrorf("invalid Cearta workspace creation request")
 	}
 
 	owner, err := CanManageRepositoryScopes(ctx, request.RepoID, request.Actor)
@@ -64,7 +64,7 @@ func CreateRepositoryWorkspace(ctx context.Context, request CreateRepositoryWork
 		return nil, err
 	}
 	if !owner {
-		return nil, util.NewNotExistErrorf("Branchroom workspace does not exist")
+		return nil, util.NewNotExistErrorf("Cearta workspace does not exist")
 	}
 
 	repository, err := repo_model.GetRepositoryByID(ctx, request.RepoID)
@@ -135,7 +135,7 @@ func removeFailedRestrictedStore(ctx context.Context, restricted gitrepo.Reposit
 		return
 	}
 	if err := git.DeleteRepository(ctx, restricted); err != nil {
-		log.Error("Unable to remove failed Branchroom restricted store")
+		log.Error("Unable to remove failed Cearta restricted store")
 	}
 }
 
@@ -157,7 +157,7 @@ func reserveRepositoryWorkspace(ctx context.Context, request CreateRepositoryWor
 			return nil, err
 		}
 		if !owner {
-			return nil, util.NewNotExistErrorf("Branchroom workspace does not exist")
+			return nil, util.NewNotExistErrorf("Cearta workspace does not exist")
 		}
 		if _, err := branchroom_model.GetWorkspaceByScopeIDForUpdate(txCtx, scope.ID); err == nil {
 			return nil, ErrWorkspaceAlreadyExists
@@ -200,14 +200,14 @@ func lockActiveScopeForWorkspaceReservation(ctx context.Context, repoID, scopeID
 		return nil, err
 	}
 	if scope.RepoID != repoID || scope.Kind != branchroom_model.ScopeKindRepository || scope.State != branchroom_model.ScopeStateActive {
-		return nil, util.NewNotExistErrorf("Branchroom workspace does not exist")
+		return nil, util.NewNotExistErrorf("Cearta workspace does not exist")
 	}
 	return scope, nil
 }
 
 func verifyPublicBase(ctx context.Context, repository *repo_model.Repository, publicBaseSHA string) error {
 	if repository == nil || !workspaceBaseMatchesRepositoryObjectFormat(publicBaseSHA, repository.ObjectFormatName) {
-		return util.NewInvalidArgumentErrorf("Branchroom public base must be a full commit ID in the repository object format")
+		return util.NewInvalidArgumentErrorf("Cearta public base must be a full commit ID in the repository object format")
 	}
 	return verifyBaseCommit(ctx, repository.CodeStorageRepo(), publicBaseSHA, repository.ObjectFormatName)
 }
@@ -218,7 +218,7 @@ func verifyImportedBase(ctx context.Context, restricted gitrepo.RepositoryFacade
 
 func verifyBaseCommit(ctx context.Context, repository gitrepo.RepositoryFacade, publicBaseSHA, objectFormatName string) error {
 	if !workspaceBaseMatchesRepositoryObjectFormat(publicBaseSHA, objectFormatName) {
-		return util.NewInvalidArgumentErrorf("invalid Branchroom public base")
+		return util.NewInvalidArgumentErrorf("invalid Cearta public base")
 	}
 	gitRepository, err := git.OpenRepository(ctx, repository)
 	if err != nil {
@@ -232,7 +232,7 @@ func verifyBaseCommit(ctx context.Context, repository gitrepo.RepositoryFacade, 
 	}
 	commit, err := gitRepository.GetCommit(ctx, publicBaseSHA)
 	if err != nil || commit.ID.String() != publicBaseSHA {
-		return util.NewInvalidArgumentErrorf("Branchroom public base must name a commit in the repository")
+		return util.NewInvalidArgumentErrorf("Cearta public base must name a commit in the repository")
 	}
 	return nil
 }
@@ -335,7 +335,7 @@ func markWorkspaceProvisioningFailed(ctx context.Context, workspace *branchroom_
 		})
 		return err
 	}); err != nil {
-		log.Error("Unable to record failed Branchroom workspace provisioning: %v", err)
+		log.Error("Unable to record failed Cearta workspace provisioning: %v", err)
 	}
 }
 

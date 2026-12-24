@@ -232,13 +232,45 @@ type ActionRunnerLabel struct {
 
 // ActionRunner represents a Runner
 type ActionRunner struct {
-	ID        int64                `json:"id"`
-	Name      string               `json:"name"`
-	Status    string               `json:"status"`
-	Busy      bool                 `json:"busy"`
-	Disabled  bool                 `json:"disabled"`
-	Ephemeral bool                 `json:"ephemeral"`
-	Labels    []*ActionRunnerLabel `json:"labels"`
+	ID int64 `json:"id"`
+	// RunnerGroupID is 0 for runners outside of a group
+	RunnerGroupID int64                `json:"runner_group_id"`
+	Name          string               `json:"name"`
+	Status        string               `json:"status"`
+	Busy          bool                 `json:"busy"`
+	Disabled      bool                 `json:"disabled"`
+	Ephemeral     bool                 `json:"ephemeral"`
+	Labels        []*ActionRunnerLabel `json:"labels"`
+}
+
+// ActionRunnerGroup represents a runner group
+type ActionRunnerGroup struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	// Visibility is "all" when the group serves all repositories in its scope, "selected" otherwise
+	Visibility string `json:"visibility"`
+	Default    bool   `json:"default"`
+	// Inherited is true for global groups listed for an organization
+	Inherited                bool   `json:"inherited"`
+	AllowsPublicRepositories bool   `json:"allows_public_repositories"`
+	RunnersURL               string `json:"runners_url"`
+}
+
+// ActionRunnerGroupsResponse returns runner groups
+type ActionRunnerGroupsResponse struct {
+	Entries    []*ActionRunnerGroup `json:"runner_groups"`
+	TotalCount int64                `json:"total_count"`
+}
+
+// ActionScopedWorkflowSource represents a repository registered as a scoped workflow source
+type ActionScopedWorkflowSource struct {
+	Repository *Repository `json:"repository"`
+}
+
+// ActionScopedWorkflowSourcesResponse returns scoped workflow sources
+type ActionScopedWorkflowSourcesResponse struct {
+	Entries    []*ActionScopedWorkflowSource `json:"sources"`
+	TotalCount int64                         `json:"total_count"`
 }
 
 // EditActionRunnerOption represents the editable fields for a runner.
@@ -259,4 +291,29 @@ type RunDetails struct {
 	WorkflowRunID int64  `json:"workflow_run_id"`
 	RunURL        string `json:"run_url"`
 	HTMLURL       string `json:"html_url"`
+}
+
+// ActionsCompatibility lists what the workflows on the default branch need to run on this instance
+type ActionsCompatibility struct {
+	// the folder workflows are read from, the others are ignored
+	WorkflowDir string                          `json:"workflow_dir"`
+	Workflows   []*ActionsWorkflowCompatibility `json:"workflows"`
+}
+
+// ActionsWorkflowCompatibility is the result for one workflow file
+type ActionsWorkflowCompatibility struct {
+	Path string `json:"path"`
+	// will_run, needs_changes or unsupported
+	Status   string                         `json:"status"`
+	Findings []*ActionsCompatibilityFinding `json:"findings"`
+}
+
+// ActionsCompatibilityFinding is one thing that keeps a workflow from running as it does on GitHub
+type ActionsCompatibilityFinding struct {
+	// needs_changes or unsupported
+	Status  string `json:"status"`
+	Code    string `json:"code"`
+	Job     string `json:"job,omitempty"`
+	Message string `json:"message"`
+	Fix     string `json:"fix"`
 }

@@ -1,0 +1,34 @@
+<details class="issue-field-filters tw-my-2" {{if .FieldFilterViews}}open{{end}}>
+	<summary class="ui mini basic button">{{svg "octicon-filter" 12}} {{ctx.Locale.Tr "repo.issues.fields.filter"}}</summary>
+	<form class="ui form issue-field-filter-form tw-mt-2" method="get" action="{{.Link}}">
+		{{range .ListQueryPairs}}<input type="hidden" name="{{.Key}}" value="{{.Value}}">{{end}}
+		<div class="issue-field-filter-grid">
+			{{range $f := .IssueFields}}
+				{{$key := printf "field.%d" $f.ID}}
+				{{$current := ""}}{{range $.FieldFilterViews}}{{if eq .Field.ID $f.ID}}{{$current = .Raw}}{{end}}{{end}}
+				<div class="field">
+					<label for="issue-field-filter-{{$f.ID}}">{{$f.Name}}</label>
+					{{if eq $f.Kind "select"}}
+						<select id="issue-field-filter-{{$f.ID}}" name="{{$key}}">
+							<option value="">{{ctx.Locale.Tr "repo.issues.fields.filter_any"}}</option>
+							<option value="none" {{if eq $current "none"}}selected{{end}}>{{ctx.Locale.Tr "repo.issues.fields.filter_unset"}}</option>
+							{{$known := or (eq $current "") (eq $current "none")}}
+							{{range $o := $f.Options}}<option value="{{$o.Name}}" {{if eq $current $o.Name}}{{$known = true}}selected{{end}}>{{$o.Name}}</option>{{end}}
+							{{if not $known}}<option value="{{$current}}" selected>{{$current}}</option>{{end}}
+						</select>
+					{{else if eq $f.Kind "checkbox"}}
+						<select id="issue-field-filter-{{$f.ID}}" name="{{$key}}">
+							<option value="">{{ctx.Locale.Tr "repo.issues.fields.filter_any"}}</option>
+							<option value="true" {{if eq $current "true"}}selected{{end}}>{{ctx.Locale.Tr "repo.issues.fields.filter_ticked"}}</option>
+							<option value="false" {{if eq $current "false"}}selected{{end}}>{{ctx.Locale.Tr "repo.issues.fields.filter_unticked"}}</option>
+						</select>
+					{{else}}
+						<input id="issue-field-filter-{{$f.ID}}" name="{{$key}}" value="{{$current}}" autocomplete="off"
+							placeholder="{{if eq $f.Kind "number"}}1..5{{else if eq $f.Kind "date"}}2026-01-01..2026-03-31{{else}}{{ctx.Locale.Tr "repo.issues.fields.filter_exact"}}{{end}}">
+					{{end}}
+				</div>
+			{{end}}
+		</div>
+		<button type="submit" class="ui small primary button">{{ctx.Locale.Tr "repo.issues.fields.filter_apply"}}</button>
+	</form>
+</details>

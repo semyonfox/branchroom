@@ -4,7 +4,13 @@
 package issues_test
 
 import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
@@ -12,6 +18,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"xorm.io/xorm/contexts"
 )
 
 func TestPriorityHelpersAndUpdate(t *testing.T) {
@@ -67,9 +74,9 @@ func TestSubIssuesLifecycleAndInvariants(t *testing.T) {
 	assert.Equal(t, int64(2), children[0].ID)
 	assert.Equal(t, int64(3), children[1].ID)
 
-	parent, err := issues_model.GetParentIssue(ctx, 2)
+	parent, has, err := issues_model.GetParentIssue(ctx, 2)
 	require.NoError(t, err)
-	require.NotNil(t, parent)
+	require.True(t, has)
 	assert.Equal(t, int64(1), parent.ID)
 
 	_, err = db.GetEngine(ctx).ID(2).Cols("is_closed").Update(&issues_model.Issue{IsClosed: true})
@@ -126,4 +133,144 @@ func TestIssueTaskMetaCRUD(t *testing.T) {
 	assert.Nil(t, metaMap[999])
 
 	assert.Error(t, issues_model.UpsertIssueTaskMeta(ctx, &issues_model.IssueTaskMeta{IssueID: 1, IssueType: "invalid"}))
+}
+
+type queryCounter struct{ n atomic.Int64 }
+
+func (c *queryCounter) BeforeProcess(h *contexts.ContextHook) (context.Context, error) {
+	c.n.Add(1)
+	return h.Ctx, nil
+}
+
+func (*queryCounter) AfterProcess(*contexts.ContextHook) error { return nil }
+
+func TestIssueFieldFiltersAndSortAt5000Issues(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+	const repoID, count = int64(1), 5000
+
+	estimate, err := issues_model.CreateIssueField(ctx, repoID, "Estimate", issues_model.IssueFieldNumber, nil)
+	require.NoError(t, err)
+	stage, err := issues_model.CreateIssueField(ctx, repoID, "Stage", issues_model.IssueFieldSelect, []string{"todo", "doing", "done"})
+	require.NoError(t, err)
+	blocked, err := issues_model.CreateIssueField(ctx, repoID, "Blocked", issues_model.IssueFieldCheckbox, nil)
+	require.NoError(t, err)
+	_, err = issues_model.CreateIssueField(ctx, repoID, "estimate", issues_model.IssueFieldText, nil)
+	require.Error(t, err, "names are unique ignoring case")
+
+	issues := make([]*issues_model.Issue, count)
+	for i := range issues {
+		issues[i] = &issues_model.Issue{RepoID: repoID, Index: int64(10000 + i), PosterID: 2, Title: fmt.Sprintf("bulk %d", i)}
+	}
+	for chunk := range slices.Chunk(issues, 200) {
+		require.NoError(t, db.Insert(ctx, chunk))
+	}
+	issues = issues[:0]
+	require.NoError(t, db.GetEngine(ctx).Where("repo_id = ? AND `index` >= 10000", repoID).OrderBy("`index`").Find(&issues))
+	require.Len(t, issues, count)
+	var values []*issues_model.IssueFieldValue
+	for i, iss := range issues {
+		if i%3 != 0 {
+			values = append(values, &issues_model.IssueFieldValue{IssueID: iss.ID, FieldID: estimate.ID, NumberValue: float64(i % 10)})
+		}
+		values = append(values, &issues_model.IssueFieldValue{IssueID: iss.ID, FieldID: stage.ID, OptionID: stage.Options[2-i%3].ID})
+		if i%7 == 0 {
+			values = append(values, &issues_model.IssueFieldValue{IssueID: iss.ID, FieldID: blocked.ID, BoolValue: true})
+		}
+	}
+	for chunk := range slices.Chunk(values, 500) {
+		require.NoError(t, db.Insert(ctx, chunk))
+	}
+
+	fieldValues := func(ids []int64, f *issues_model.IssueField) []string {
+		got, err := issues_model.GetIssueFieldValues(ctx, ids)
+		require.NoError(t, err)
+		out := make([]string, len(ids))
+		for i, id := range ids {
+			out[i] = f.FormatValue(got[id][f.ID])
+		}
+		return out
+	}
+
+	counter := &queryCounter{}
+	unittest.GetXORMEngine().AddHook(counter)
+
+	inRange, err := estimate.ParseFilter("3..5")
+	require.NoError(t, err)
+	opts := &issues_model.IssuesOptions{
+		RepoIDs:      []int64{repoID},
+		FieldFilters: []*issues_model.IssueFieldFilter{inRange},
+		FieldSort:    &issues_model.IssueFieldSort{Field: estimate, Desc: true},
+		Paginator:    &db.ListOptions{Page: 1, PageSize: 50},
+	}
+	start, before := time.Now(), counter.n.Load()
+	ids, total, err := issues_model.IssueIDs(ctx, opts)
+	require.NoError(t, err)
+	t.Logf("filtered and sorted page of %d issues in %s with %d queries", count, time.Since(start), counter.n.Load()-before)
+	assert.Equal(t, int64(2), counter.n.Load()-before, "one query for the page and one for the total")
+	// i%10 in 3..5 and i%3 != 0 leaves 1000 of each value, minus the multiples of 3
+	assert.EqualValues(t, 1000, total)
+	got := fieldValues(ids, estimate)
+	assert.Len(t, got, 50)
+	assert.True(t, slices.IsSortedFunc(got, func(a, b string) int { return strings.Compare(b, a) }), got)
+	assert.Equal(t, "5", got[0])
+
+	ids, _, err = issues_model.IssueIDs(ctx, &issues_model.IssuesOptions{RepoIDs: []int64{repoID}, FieldSort: &issues_model.IssueFieldSort{Field: estimate}})
+	require.NoError(t, err)
+	got = fieldValues(ids, estimate)
+	firstUnset := slices.Index(got, "")
+	assert.Positive(t, firstUnset)
+	assert.True(t, slices.IsSorted(got[:firstUnset]))
+	assert.Empty(t, slices.DeleteFunc(slices.Clone(got[firstUnset:]), func(v string) bool { return v == "" }), "unset values sort last")
+
+	ids, _, err = issues_model.IssueIDs(ctx, &issues_model.IssuesOptions{RepoIDs: []int64{repoID}, FieldSort: &issues_model.IssueFieldSort{Field: stage}, Paginator: &db.ListOptions{Page: 1, PageSize: 5}})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"todo", "todo", "todo", "todo", "todo"}, fieldValues(ids, stage), "select fields sort by option order")
+
+	all, err := issues_model.CountIssues(ctx, &issues_model.IssuesOptions{RepoIDs: []int64{repoID}})
+	require.NoError(t, err)
+	for raw, want := range map[string]int64{"true": 715, "false": all - 715} {
+		ff, err := blocked.ParseFilter(raw)
+		require.NoError(t, err)
+		n, err := issues_model.CountIssues(ctx, &issues_model.IssuesOptions{RepoIDs: []int64{repoID}, FieldFilters: []*issues_model.IssueFieldFilter{ff}})
+		require.NoError(t, err)
+		assert.Equal(t, want, n, raw)
+	}
+
+	n, err := issues_model.CountIssueFieldValues(ctx, stage.ID)
+	require.NoError(t, err)
+	assert.EqualValues(t, count, n)
+	require.NoError(t, issues_model.UpdateIssueField(ctx, stage, "Stage", []string{"todo", "doing"}))
+	n, err = issues_model.CountIssueFieldValues(ctx, stage.ID)
+	require.NoError(t, err)
+	assert.EqualValues(t, count-count/3-1, n, "removing an option clears its values")
+	require.NoError(t, issues_model.DeleteIssueField(ctx, stage))
+	unittest.AssertNotExistsBean(t, &issues_model.IssueFieldValue{FieldID: stage.ID})
+	unittest.AssertNotExistsBean(t, &issues_model.IssueFieldOption{FieldID: stage.ID})
+}
+
+func TestIssueFieldValueFormats(t *testing.T) {
+	sel := &issues_model.IssueField{Name: "Stage", Kind: issues_model.IssueFieldSelect, Options: []*issues_model.IssueFieldOption{{ID: 7, Name: "Doing", LowerName: "doing"}}}
+	for _, tc := range []struct {
+		field     *issues_model.IssueField
+		raw, want string
+		bad       []string
+	}{
+		{&issues_model.IssueField{Kind: issues_model.IssueFieldText}, " a; rm -rf / ", "a; rm -rf /", []string{"line\nbreak", strings.Repeat("x", 256)}},
+		{&issues_model.IssueField{Kind: issues_model.IssueFieldNumber}, "2.50", "2.5", []string{"NaN", "Inf", "two"}},
+		{&issues_model.IssueField{Kind: issues_model.IssueFieldDate}, "2026-02-28", "2026-02-28", []string{"2026-02-30", "28/02/2026"}},
+		{sel, "doing", "Doing", []string{"Done"}},
+		{&issues_model.IssueField{Kind: issues_model.IssueFieldCheckbox}, "true", "true", []string{"yes"}},
+	} {
+		v, err := tc.field.ParseValue(tc.raw)
+		require.NoError(t, err, tc.raw)
+		assert.Equal(t, tc.want, tc.field.FormatValue(v))
+		for _, bad := range tc.bad {
+			_, err := tc.field.ParseValue(bad)
+			assert.Error(t, err, bad)
+		}
+		v, err = tc.field.ParseValue("")
+		require.NoError(t, err)
+		assert.Nil(t, v, "empty clears")
+	}
 }

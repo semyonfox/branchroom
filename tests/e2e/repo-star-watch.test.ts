@@ -12,10 +12,19 @@ test('star and watch a repository', async ({page, request}) => {
   await page.goto(`/${owner}/${repoName}`);
 
   // exact match so "Star"/"Watch" don't also match "Unstar"/"Watching"
-  await page.getByRole('button', {name: 'Star', exact: true}).click();
-  await expect(page.getByRole('button', {name: 'Unstar'})).toBeVisible();
+  await page.getByRole('button', {name: 'Star 0', exact: true}).press('Enter');
+  await expect(page.getByRole('button', {name: 'Unstar 1', exact: true})).toBeFocused();
 
-  await page.getByRole('button', {name: 'Watch', exact: true}).click();
+  const more = page.getByRole('button', {name: 'More', exact: true});
+  await more.press('Enter');
+  const watch = page.getByRole('menuitem', {name: /^Watch \d+$/});
+  await expect(watch).toBeFocused();
+  await watch.press('Escape');
+  await expect(more).toBeFocused();
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
+  await more.click();
+  await watch.click();
   await page.getByRole('menuitem', {name: 'All activity', exact: true}).click();
-  await expect(page.getByRole('button', {name: 'Watching'})).toBeVisible();
+  await more.click();
+  await expect(page.getByRole('menuitem', {name: /^Watching \d+$/})).toBeVisible();
 });

@@ -34,12 +34,13 @@
 	{{end}}
 
 	<h4 class="file-header ui top attached header flex-left-right">
-		<div class="file-header-left tw-flex tw-items-center tw-py-2 tw-pr-4">
+		<div class="file-header-left flex-text-block tw-flex-wrap">
 			{{if .ReadmeInList}}
 				{{svg "octicon-book" 16 "tw-mr-2"}}
 				<strong><a class="muted" href="#readme">{{.ReadmeInList}}</a></strong>
 			{{else}}
 				{{template "repo/file_info" .}}
+				<a download class="ui mini basic button" href="{{$.RawFileLink}}" data-palette-action="{{ctx.Locale.Tr "repo.download_file"}}">{{svg "octicon-download"}} {{ctx.Locale.Tr "repo.download_file"}}</a>
 			{{end}}
 		</div>
 		<div class="file-header-right file-actions flex-text-block tw-flex-wrap">
@@ -67,28 +68,29 @@
 						<button type="button" class="ui mini basic button escape-button">{{ctx.Locale.Tr "repo.escape_control_characters"}}</button>
 					{{end}}
 				</div>
-				<a download class="btn interact-fg" data-tooltip-content="{{ctx.Locale.Tr "repo.download_file"}}" href="{{$.RawFileLink}}">{{svg "octicon-download"}}</a>
-				<button type="button" class="btn interact-fg {{if not .CanCopyContent}}disabled{{end}}" {{if not .CanCopyContent}}aria-disabled="true"{{end}} data-global-click="onCopyContentButtonClick"
-					{{if not .IsDisplayingSource}}data-raw-file-link="{{$.RawFileLink}}"{{end}}
-					data-tooltip-content="{{if .CanCopyContent}}{{ctx.Locale.Tr "copy_content"}}{{else}}{{ctx.Locale.Tr "copy_type_unsupported"}}{{end}}"
-				>{{svg "octicon-copy"}}</button>
-				{{if and .EnableFeed .RefFullName.IsBranch}}
-				<a class="btn interact-fg" href="{{$.RepoLink}}/rss/{{$.RefTypeNameSubURL}}/{{PathEscapeSegments .TreePath}}" data-tooltip-content="{{ctx.Locale.Tr "rss_feed"}}">
-					{{svg "octicon-rss"}}
-				</a>
-				{{end}}
-				{{if and .IsSigned .Repository.CanContentChange}}
-					{{if .CanEditFile}}
-						<a class="btn interact-fg" data-tooltip-content="{{.EditFileTooltip}}" href="{{.RepoLink}}/_edit/{{PathEscapeSegments .BranchName}}/{{PathEscapeSegments .TreePath}}">{{svg "octicon-pencil"}}</a>
-					{{else}}
-						<span class="btn disabled" data-tooltip-content="{{.EditFileTooltip}}">{{svg "octicon-pencil"}}</span>
+				<div class="flex-text-block tw-flex-wrap file-tools">
+					<button type="button" class="btn interact-fg {{if not .CanCopyContent}}disabled{{end}}" {{if not .CanCopyContent}}aria-disabled="true"{{end}} data-global-click="onCopyContentButtonClick"
+						{{if not .IsDisplayingSource}}data-raw-file-link="{{$.RawFileLink}}"{{end}}
+						data-tooltip-content="{{if .CanCopyContent}}{{ctx.Locale.Tr "copy_content"}}{{else}}{{ctx.Locale.Tr "copy_type_unsupported"}}{{end}}"
+					>{{svg "octicon-copy"}}</button>
+					{{if and .EnableFeed .RefFullName.IsBranch}}
+					<a class="btn interact-fg" href="{{$.RepoLink}}/rss/{{$.RefTypeNameSubURL}}/{{PathEscapeSegments .TreePath}}" data-tooltip-content="{{ctx.Locale.Tr "rss_feed"}}">
+						{{svg "octicon-rss"}}
+					</a>
 					{{end}}
-					{{if .CanDeleteFile}}
-						<a class="btn interact-fg interact-danger" data-tooltip-content="{{.DeleteFileTooltip}}" href="{{.RepoLink}}/_delete/{{PathEscapeSegments .BranchName}}/{{PathEscapeSegments .TreePath}}">{{svg "octicon-trash"}}</a>
-					{{else}}
-						<span class="btn disabled" data-tooltip-content="{{.DeleteFileTooltip}}">{{svg "octicon-trash"}}</span>
+					{{if and .IsSigned .Repository.CanContentChange}}
+						{{if .CanEditFile}}
+							<a class="btn interact-fg" data-tooltip-content="{{.EditFileTooltip}}" href="{{.RepoLink}}/_edit/{{PathEscapeSegments .BranchName}}/{{PathEscapeSegments .TreePath}}">{{svg "octicon-pencil"}}</a>
+						{{else}}
+							<span class="btn disabled" data-tooltip-content="{{.EditFileTooltip}}">{{svg "octicon-pencil"}}</span>
+						{{end}}
+						{{if .CanDeleteFile}}
+							<a class="btn interact-fg interact-danger" data-tooltip-content="{{.DeleteFileTooltip}}" href="{{.RepoLink}}/_delete/{{PathEscapeSegments .BranchName}}/{{PathEscapeSegments .TreePath}}">{{svg "octicon-trash"}}</a>
+						{{else}}
+							<span class="btn disabled" data-tooltip-content="{{.DeleteFileTooltip}}">{{svg "octicon-trash"}}</span>
+						{{end}}
 					{{end}}
-				{{end}}
+				</div>
 			{{else if .EscapeStatus.HasInvisible}}{{/* a rendered readme often has harmless ambiguous characters like × */}}
 				<button type="button" class="ui mini basic button unescape-button tw-mr-1 tw-hidden">{{ctx.Locale.Tr "repo.unescape_control_characters"}}</button>
 				<button type="button" class="ui mini basic button escape-button tw-mr-1">{{ctx.Locale.Tr "repo.escape_control_characters"}}</button>

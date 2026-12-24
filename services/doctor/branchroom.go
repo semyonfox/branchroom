@@ -18,24 +18,24 @@ func checkBranchroom(ctx context.Context, logger log.Logger, autofix bool) error
 		return err
 	}
 	for _, repaired := range report.Repaired {
-		logger.Info("Branchroom: %s", repaired)
+		logger.Info("Cearta: %s", repaired)
 	}
 	for _, problem := range report.Problems {
-		logger.Warn("Branchroom: %s", problem)
+		logger.Warn("Cearta: %s", problem)
 	}
 	if !setting.Branchroom.Enabled {
-		logger.Info("Branchroom is disabled, restricted stores were not checked")
+		logger.Info("Cearta is disabled, restricted stores were not checked")
 	}
 	if len(report.Problems) > 0 {
-		return fmt.Errorf("found %d Branchroom problems", len(report.Problems))
+		return fmt.Errorf("found %d Cearta problems", len(report.Problems))
 	}
-	logger.Info("Checked %d Branchroom scopes", report.Scopes)
+	logger.Info("Checked %d Cearta scopes", report.Scopes)
 	return nil
 }
 
 func init() {
 	Register(&Check{
-		Title:     "Check Branchroom audit chains, restricted stores and receive hooks",
+		Title:     "Check Cearta audit chains, restricted stores and receive hooks",
 		Name:      "branchroom",
 		IsDefault: false,
 		Run:       checkBranchroom,

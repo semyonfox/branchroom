@@ -4,13 +4,19 @@
 	<div class="ui container">
 		{{template "base/alert" .}}
 		{{template "repo/release_tag_header" .}}
+		{{with .LatestStableRelease}}
+			<a class="release-latest-link flex-text-block tw-mt-4" href="{{.Link}}">
+				{{svg "octicon-tag"}} <strong>{{ctx.Locale.Tr "repo.release.latest_stable"}}</strong>
+				<span class="tw-break-anywhere">{{.TagName}}</span> {{svg "octicon-arrow-right"}}
+			</a>
+		{{end}}
 		<ul id="release-list">
-			{{range $idx, $info := .Releases}}
+			{{range $info := .Releases}}
 				{{$release := $info.Release}}
 				<li class="release-entry">
 					<div class="meta">
-						<a class="muted" href="{{if not (and $release.Sha1 ($.Permission.CanRead ctx.Consts.RepoUnitTypeCode))}}#{{else}}{{$.RepoLink}}/src/tag/{{$release.TagName | PathEscapeSegments}}{{end}}" rel="nofollow">{{svg "octicon-tag" 16 "tw-mr-1"}}{{$release.TagName}}</a>
 						{{if and $release.Sha1 ($.Permission.CanRead ctx.Consts.RepoUnitTypeCode)}}
+							<a class="muted" href="{{$.RepoLink}}/src/tag/{{$release.TagName | PathEscapeSegments}}" rel="nofollow">{{svg "octicon-tag" 16 "tw-mr-1"}}{{$release.TagName}}</a>
 							<a class="muted tw-font-mono" href="{{$.RepoLink}}/src/commit/{{$release.Sha1}}" rel="nofollow">{{svg "octicon-git-commit" 16 "tw-mr-1"}}{{ShortSha $release.Sha1}}</a>
 							{{$compareTarget := ""}}
 							{{if $release.IsDraft}}
@@ -27,12 +33,14 @@
 								"DropdownFixedText" (ctx.Locale.Tr "repo.release.compare")
 								"RefLinkTemplate" (print "{RepoLink}/compare/{RefShortName}" "..." (PathEscapeSegments $compareTarget))
 							}}
+						{{else}}
+							<span>{{svg "octicon-tag" 16 "tw-mr-1"}}{{$release.TagName}}</span>
 						{{end}}
 					</div>
-					<div class="ui segment detail" data-global-init="initReleaseNotes" data-promote-downloads="{{or $info.IsLatest (and (eq $idx 0) (not $.PageIsSingleTag))}}">
+					<div class="ui segment detail" data-global-init="initReleaseNotes">
 						<div class="flex-left-right tw-mb-2">
 							<h4 class="release-list-title tw-break-anywhere">
-								{{if $.PageIsSingleTag}}{{$release.Title}}{{else}}<a class="muted" href="{{$.RepoLink}}/releases/tag/{{$release.TagName | PathEscapeSegments}}">{{$release.Title}}</a>{{end}}
+								{{if $.PageIsSingleTag}}{{or $release.Title $release.TagName}}{{else}}<a class="muted" href="{{$.RepoLink}}/releases/tag/{{$release.TagName | PathEscapeSegments}}">{{or $release.Title $release.TagName}}</a>{{end}}
 								{{template "repo/commit_statuses" dict "Status" $info.CommitStatus "Statuses" $info.CommitStatuses "AdditionalClasses" "tw-flex"}}
 								{{template "repo/release/label" (dict "Release" $release "IsLatest" $info.IsLatest)}}
 							</h4>
@@ -59,19 +67,94 @@
 								Ghost
 							{{end}}
 							</span>
-							{{if not $release.IsDraft}}
+							{{if and (not $release.IsDraft) $release.PublishedUnix}}
 								<span class="released">
 									{{ctx.Locale.Tr "repo.released_this"}}
 								</span>
 								<span class="time">{{DateUtils.TimeSince $release.PublishedUnix}}</span>
 							{{end}}
+							{{if $release.IsImmutable}}
+								| <span class="flex-text-inline" data-tooltip-content="{{ctx.Locale.Tr (Iif $release.IsTag "repo.release.tag_name_immutable" "repo.release.immutable_locked")}}">{{svg "octicon-lock"}}{{ctx.Locale.Tr "repo.release.immutable"}}</span>
+							{{end}}
 							{{if and (gt $release.NumCommits 0) (not $release.IsDraft) ($.Permission.CanRead ctx.Consts.RepoUnitTypeCode)}}
 								| <span class="ahead"><a href="{{$.RepoLink}}/compare/{{$release.TagName | PathEscapeSegments}}...{{$release.TargetBehind | PathEscapeSegments}}">{{ctx.Locale.TrN $release.NumCommitsBehind "repo.release.ahead.commit_formatted" "repo.release.ahead.commits_formatted" (ctx.Locale.PrettyNumber $release.NumCommitsBehind)}}</a> {{ctx.Locale.Tr "repo.release.ahead.target" $release.TargetBehind}}</span>
 							{{end}}
 						</p>
-						<div class="release-notes">
-							<div class="render-content markup">{{$release.RenderedNote}}</div>
-							<button type="button" class="ui small basic button tw-mt-3 tw-hidden" aria-expanded="false" data-show-more="{{ctx.Locale.Tr "repo.release.show_more"}}" data-show-less="{{ctx.Locale.Tr "repo.release.show_less"}}">{{ctx.Locale.Tr "repo.release.show_more"}}</button>
+						{{$showSource := and (not $.DisableDownloadSourceArchives) (not $release.IsDraft) ($.Permission.CanRead ctx.Consts.RepoUnitTypeCode)}}
+						{{if or $info.Downloads $showSource}}
+							<div class="download" id="downloads-{{$release.ID}}" tabindex="-1">
+								{{if $info.Downloads}}
+									<div class="flex-text-block tw-flex-wrap">
+										<h5 class="tw-m-0">{{ctx.Locale.Tr "repo.release.downloads"}}</h5>
+										{{if $release.Note}}<a href="#notes-{{$release.ID}}" class="tw-ml-auto">{{ctx.Locale.Tr "repo.release.notes"}}</a>{{end}}
+									</div>
+									{{if $release.IsPrerelease}}<p class="tw-text-warning">{{ctx.Locale.Tr "repo.release.preview_notice"}}</p>{{end}}
+									{{if gt (len $info.Downloads) 1}}
+										<div class="release-platform-links flex-text-block tw-flex-wrap">
+											{{range $i, $group := $info.Downloads}}
+												<a href="#files-{{$release.ID}}-{{$i}}">{{or $group.Platform (ctx.Locale.Tr "repo.release.other_files")}}</a>
+											{{end}}
+										</div>
+									{{end}}
+									{{range $i, $group := $info.Downloads}}
+										{{if or $group.Platform (gt (len $info.Downloads) 1)}}
+											<h6 id="files-{{$release.ID}}-{{$i}}" class="release-platform">{{or $group.Platform (ctx.Locale.Tr "repo.release.other_files")}}</h6>
+											{{template "repo/release/platform_help" $group}}
+										{{end}}
+										<ul class="ui divided list attachment-list">
+											{{range $att := $group.Files}}
+												<li class="item">
+													<a class="release-asset-name" rel="nofollow" download href="{{$att.DownloadURL ctx}}">
+														{{if or $att.Arch $att.Format}}<strong>{{$att.Arch}}{{if and $att.Arch $att.Format}} · {{end}}{{$att.Format}}</strong>{{end}}
+														<span class="release-asset-filename">{{$att.Name}}</span>
+													</a>
+													<div class="attachment-right-info flex-text-inline tw-flex-wrap">
+														<span>{{$att.Size | FormatByteSizeDecimal}}</span>
+														<span>{{ctx.Locale.TrN $att.DownloadCount "repo.release.download_count_one" "repo.release.download_count_other" (ctx.Locale.PrettyNumber $att.DownloadCount)}}</span>
+														<div class="flex-text-inline tw-flex-wrap">
+															<a class="ui small {{if eq (len $release.Attachments) 1}}primary{{else}}basic{{end}} button" rel="nofollow" download href="{{$att.DownloadURL ctx}}" aria-label="{{ctx.Locale.Tr "repo.release.download_asset" $att.Name}}">{{svg "octicon-download"}} {{ctx.Locale.Tr "repo.overview.download"}}</a>
+															{{if $att.HashSHA256}}<button type="button" class="ui mini basic icon button" data-clipboard-text="sha256:{{$att.HashSHA256}}" aria-label="{{ctx.Locale.Tr "copy_hash"}}: {{$att.Name}}" data-tooltip-content="{{ctx.Locale.Tr "copy_hash"}}">{{svg "octicon-shield-check"}}</button>{{end}}
+															{{$copyURL := $att.DownloadURL ctx}}
+															{{$copyLabel := ctx.Locale.Tr "copy_link"}}
+															{{if and $info.IsLatest $att.CustomDownloadURL}}
+																{{$copyURL = printf "%s/releases/latest/download/%s" ($.Repository.HTMLURL ctx) ($att.Name | PathEscape)}}
+																{{$copyLabel = ctx.Locale.Tr "repo.release.copy_latest"}}
+															{{end}}
+															<button type="button" class="ui mini basic icon button" data-clipboard-text="{{$copyURL}}" aria-label="{{$copyLabel}}: {{$att.Name}}" data-tooltip-content="{{$copyLabel}}">{{svg "octicon-copy"}}</button>
+														</div>
+													</div>
+												</li>
+											{{end}}
+										</ul>
+									{{end}}
+								{{else if and (not $release.IsTag) (or $info.IsLatest $.SingleReleaseTagName)}}
+									<p class="tw-text-text-light">{{ctx.Locale.Tr "repo.release.no_files"}}</p>
+								{{end}}
+								{{if $showSource}}
+									<details class="source-archive" {{if not $release.Attachments}}open{{end}}>
+										<summary class="flex-text-block">{{svg "octicon-chevron-right"}} {{ctx.Locale.Tr "repo.release.source_for_developers"}}</summary>
+										<div class="tw-text-sm tw-text-text-light">{{ctx.Locale.Tr "repo.release.source_help"}}</div>
+										<ul class="ui divided list attachment-list">
+											<li class="item">
+												<a download href="{{$.RepoLink}}/archive/{{$release.TagName | PathEscapeSegments}}.zip" rel="nofollow">
+													<strong class="flex-text-inline">{{svg "octicon-file-zip" 16 "download-icon"}}{{ctx.Locale.Tr "repo.release.source_code"}} (ZIP)</strong>
+												</a>
+											</li>
+											<li class="item">
+												<a download href="{{$.RepoLink}}/archive/{{$release.TagName | PathEscapeSegments}}.tar.gz" rel="nofollow">
+													<strong class="flex-text-inline">{{svg "octicon-file-zip" 16 "download-icon"}}{{ctx.Locale.Tr "repo.release.source_code"}} (TAR.GZ)</strong>
+												</a>
+											</li>
+										</ul>
+									</details>
+								{{end}}
+							</div>
+						{{end}}
+						<div class="release-notes" id="notes-{{$release.ID}}" {{if gt (len $.Releases) 1}}data-release-link="{{$release.Link}}"{{end}}>
+							<div class="release-notes-body" id="release-notes-{{$release.ID}}">
+								<div class="render-content markup">{{$release.RenderedNote}}</div>
+							</div>
+							<button type="button" class="ui small basic button tw-mt-3 tw-hidden" aria-controls="release-notes-{{$release.ID}}" aria-expanded="false" data-show-more="{{ctx.Locale.Tr "repo.release.show_more"}}" data-show-less="{{ctx.Locale.Tr "repo.release.show_less"}}">{{ctx.Locale.Tr "repo.release.show_more"}}</button>
 						</div>
 						<div class="divider"></div>
 						{{if $info.Contributors}}
@@ -82,49 +165,6 @@
 										{{template "shared/user/avatarlink" dict "user" $user "size" 32 "tooltip" true}}
 									{{end}}
 								</div>
-							</div>
-						{{end}}
-						{{$showSource := and (not $.DisableDownloadSourceArchives) (not $release.IsDraft) ($.Permission.CanRead ctx.Consts.RepoUnitTypeCode)}}
-						{{if or $release.Attachments $showSource}}
-							<div class="download">
-								{{if $release.Attachments}}
-									<div class="tw-font-semibold tw-mb-2">{{ctx.Locale.Tr "repo.release.downloads"}}</div>
-									<ul class="ui divided list attachment-list">
-										{{range $att := $release.Attachments}}
-											<li class="item">
-												<a target="_blank" class="release-asset-name tw-grow gt-ellipsis" rel="nofollow" download href="{{$att.DownloadURL ctx}}">
-													<strong class="flex-text-inline">{{svg "octicon-package" 16 "download-icon"}}<span class="gt-ellipsis">{{$att.Name}}</span></strong>
-												</a>
-												<div class="attachment-right-info flex-text-inline tw-flex-wrap">
-													<span>{{$att.Size | FormatByteSizeDecimal}}</span>
-													<span>{{ctx.Locale.TrN $att.DownloadCount "repo.release.download_count_one" "repo.release.download_count_other" (ctx.Locale.PrettyNumber $att.DownloadCount)}}</span>
-													<a class="ui mini basic icon button" download href="{{$att.DownloadURL ctx}}" aria-label="{{ctx.Locale.Tr "repo.release.download_asset" $att.Name}}">{{svg "octicon-download"}}</a>
-													{{if $att.HashSHA256}}<button type="button" class="ui mini basic icon button" data-clipboard-text="sha256:{{$att.HashSHA256}}" aria-label="{{ctx.Locale.Tr "copy_hash"}}: {{$att.Name}}" data-tooltip-content="{{ctx.Locale.Tr "copy_hash"}}">{{svg "octicon-shield-check"}}</button>{{end}}
-													{{$copyURL := printf "%s/releases/download/%s/%s" $.Repository.HTMLURL ($release.TagName | PathEscape) ($att.Name | PathEscape)}}
-													{{if $info.IsLatest}}{{$copyURL = printf "%s/releases/latest/download/%s" $.Repository.HTMLURL ($att.Name | PathEscape)}}{{end}}
-													<button type="button" class="ui mini basic icon button" data-clipboard-text="{{$copyURL}}" aria-label="{{ctx.Locale.Tr "copy_link"}}: {{$att.Name}}" data-tooltip-content="{{ctx.Locale.Tr "copy_link"}}">{{svg "octicon-copy"}}</button>
-												</div>
-											</li>
-										{{end}}
-									</ul>
-								{{end}}
-								{{if $showSource}}
-									<details class="source-archive" {{if not $release.Attachments}}open{{end}}>
-										<summary>{{ctx.Locale.Tr "repo.release.source_for_developers"}}</summary>
-										<ul class="ui divided list attachment-list">
-											<li class="item">
-												<a class="archive-link" download href="{{$.RepoLink}}/archive/{{$release.TagName | PathEscapeSegments}}.zip" rel="nofollow">
-													<strong class="flex-text-inline">{{svg "octicon-file-zip" 16 "download-icon"}}{{ctx.Locale.Tr "repo.release.source_code"}} (ZIP)</strong>
-												</a>
-											</li>
-											<li class="item">
-												<a class="archive-link" download href="{{$.RepoLink}}/archive/{{$release.TagName | PathEscapeSegments}}.tar.gz" rel="nofollow">
-													<strong class="flex-text-inline">{{svg "octicon-file-zip" 16 "download-icon"}}{{ctx.Locale.Tr "repo.release.source_code"}} (TAR.GZ)</strong>
-												</a>
-											</li>
-										</ul>
-									</details>
-								{{end}}
 							</div>
 						{{end}}
 						{{if not (or $release.IsTag $release.IsDraft)}}

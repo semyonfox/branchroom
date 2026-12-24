@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"testing"
+	"time"
 
 	auth_model "gitea.dev/models/auth"
 	issues_model "gitea.dev/models/issues"
@@ -48,6 +49,8 @@ func TestAPITaskManagementPrioritySubIssuesAndSavedViews(t *testing.T) {
 	var child api.Issue
 	DecodeJSON(t, resp, &child)
 	assert.Equal(t, 3, child.Priority)
+	require.NotNil(t, child.ParentIssue)
+	assert.Equal(t, parent.Index, child.ParentIssue.Index)
 
 	req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/user2/repo1/issues/%d/sub_issues", parent.Index)).AddTokenAuth(token)
 	resp = MakeRequest(t, req, http.StatusOK)
@@ -81,6 +84,29 @@ func TestAPITaskManagementPrioritySubIssuesAndSavedViews(t *testing.T) {
 	assert.Equal(t, 1, updatedChild.Priority)
 	assert.Equal(t, "low", updatedChild.PriorityLabel)
 
+	t.Run("RejectInvalidTaskBeforeWriting", func(t *testing.T) {
+		const path = "/api/v1/repos/user2/repo1/issues"
+		for _, tc := range []struct {
+			issue  api.CreateIssueOption
+			status int
+		}{
+			{api.CreateIssueOption{Title: "Unknown type", IssueType: "unknown"}, http.StatusBadRequest},
+			{api.CreateIssueOption{Title: "Invalid date", StartDate: "2026-02-31"}, http.StatusBadRequest},
+			{api.CreateIssueOption{Title: "Missing parent", ParentIndex: new(int64(99999))}, http.StatusNotFound},
+			{api.CreateIssueOption{Title: "Pull request as parent", ParentIndex: new(int64(3))}, http.StatusBadRequest},
+		} {
+			MakeRequest(t, NewRequestWithJSON(t, "POST", path, &tc.issue).AddTokenAuth(token), tc.status)
+			unittest.AssertNotExistsBean(t, &issues_model.Issue{RepoID: 1, Title: tc.issue.Title})
+		}
+
+		childPath := fmt.Sprintf("%s/%d", path, child.Index)
+		req := NewRequestWithJSON(t, "PATCH", childPath, &api.EditIssueOption{Title: "Renamed", RecurRule: new("every minute")}).AddTokenAuth(token)
+		MakeRequest(t, req, http.StatusBadRequest)
+		var saved api.Issue
+		DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", childPath).AddTokenAuth(token), http.StatusOK), &saved)
+		assert.Equal(t, child.Title, saved.Title)
+	})
+
 	t.Run("CrossRepoLinksStayPrivate", func(t *testing.T) {
 		subIssuesURL := fmt.Sprintf("/api/v1/repos/user2/repo1/issues/%d/sub_issues", parent.Index)
 		req := NewRequestWithJSON(t, "POST", subIssuesURL, &api.AddSubIssueOption{Owner: "user2", Repo: "repo2", SubIssueIndex: 2}).AddTokenAuth(token)
@@ -93,6 +119,23 @@ func TestAPITaskManagementPrioritySubIssuesAndSavedViews(t *testing.T) {
 		DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", subIssuesURL).AddTokenAuth(user4Token), http.StatusOK), &refs)
 		require.Len(t, refs, 1, "user4 can't read user2/repo2")
 		assert.Equal(t, child.Index, refs[0].Index)
+		var visible api.Issue
+		DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/user2/repo1/issues/%d", parent.Index)).AddTokenAuth(user4Token), http.StatusOK), &visible)
+		require.NotNil(t, visible.SubIssuesSummary)
+		assert.Equal(t, len(refs), visible.SubIssuesSummary.Total)
+		doc := fmt.Sprintf("/user2/repo1/issues/%d.md", parent.Index)
+		public := MakeRequest(t, NewRequest(t, "GET", doc), http.StatusOK).Body.String()
+		assert.Contains(t, public, "Child Task One")
+		assert.NotContains(t, public, "repo2")
+		private := session.MakeRequest(t, NewRequest(t, "GET", doc), http.StatusOK).Body.String()
+		assert.Contains(t, private, "/user2/repo2/issues/2.md")
+		restricted := NewRequestWithJSON(t, "POST", "/api/v1/users/user2/tokens", api.CreateAccessTokenOption{
+			Name: "task-reader", Scopes: []string{"read:issue", "read:repository"}, Repositories: []string{"user2/repo1"},
+		}).AddBasicAuth("user2")
+		scoped := DecodeJSON(t, MakeRequest(t, restricted, http.StatusCreated), api.AccessToken{})
+		limited := MakeRequest(t, NewRequest(t, "GET", doc).AddTokenAuth(scoped.Token), http.StatusOK).Body.String()
+		assert.Contains(t, limited, "Child Task One")
+		assert.NotContains(t, limited, "repo2")
 
 		var own api.Issue
 		req = NewRequestWithJSON(t, "POST", "/api/v1/repos/user5/repo4/issues", &api.CreateIssueOption{Title: "user4's epic"}).AddTokenAuth(user4Token)
@@ -174,6 +217,11 @@ func TestAPITaskManagementPrioritySubIssuesAndSavedViews(t *testing.T) {
 	})
 	require.False(t, isErr, text)
 	var labels []api.Label
+	text, isErr = callMCPTool(t, token, "task", map[string]any{
+		"action": "update",
+		"fields": map[string]any{"owner": "user2", "repo": "repo1", "index": parent.Index, "labels": []int64{}, "recur_rule": "bad"},
+	})
+	require.True(t, isErr, text)
 	DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/user2/repo1/issues/%d/labels", parent.Index)).AddTokenAuth(token), http.StatusOK), &labels)
 	require.Len(t, labels, 1)
 	assert.EqualValues(t, 1, labels[0].ID)
@@ -193,16 +241,25 @@ func TestAPITaskManagementPrioritySubIssuesAndSavedViews(t *testing.T) {
 		Title:     "Weekly Cert Check",
 		IssueType: "chore",
 		RecurRule: "weekly",
+		StartDate: "2026-11-11",
 		Priority:  &high,
 	}).AddTokenAuth(token)
 	resp = MakeRequest(t, req, http.StatusCreated)
 	var recurring api.Issue
 	DecodeJSON(t, resp, &recurring)
+	assert.Equal(t, "chore", recurring.IssueType)
+	assert.Equal(t, "weekly", recurring.RecurRule)
+	require.NotNil(t, recurring.StartDate)
+	assert.Equal(t, "2026-11-11", recurring.StartDate.UTC().Format(time.DateOnly))
 	closedState := "closed"
 	req = NewRequestWithJSON(t, "PATCH", fmt.Sprintf("/api/v1/repos/user2/repo1/issues/%d", recurring.Index), &api.EditIssueOption{
 		State: &closedState,
 	}).AddTokenAuth(token)
-	MakeRequest(t, req, http.StatusCreated)
+	var closed api.Issue
+	DecodeJSON(t, MakeRequest(t, req, http.StatusCreated), &closed)
+	assert.Equal(t, recurring.IssueType, closed.IssueType)
+	assert.Equal(t, recurring.StartDate, closed.StartDate)
+	assert.Empty(t, closed.RecurRule)
 
 	req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/user2/repo1/issues/%d", recurring.Index+1)).AddTokenAuth(token)
 	resp = MakeRequest(t, req, http.StatusOK)

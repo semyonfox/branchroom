@@ -18,7 +18,6 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/log"
-	"gitea.dev/modules/process"
 	"gitea.dev/modules/setting"
 )
 
@@ -122,7 +121,7 @@ func PublicSigningKey(ctx context.Context) (content, format string, err error) {
 		return string(content), signingKey.Format, nil
 	}
 
-	content, stderr, err := process.CommandContext(ctx, "gpg", "--export", "-a", signingKey.KeyID).WithDir(setting.Git.HomePath).OutputString()
+	content, stderr, err := git.NewGPGCommand(ctx, "gpg", "--export", "-a", signingKey.KeyID).WithDir(setting.Git.HomePath).OutputString()
 	if err != nil {
 		log.Error("Unable to get default signing key: %s, %s, %v", signingKey, stderr, err)
 		return "", signingKey.Format, err
@@ -323,7 +322,7 @@ Loop:
 			if protectedBranch == nil {
 				return false, nil, nil, &ErrWontSign{approved}
 			}
-			if issues_model.GetGrantedApprovalsCount(ctx, protectedBranch, pr) < 1 {
+			if issues_model.GetGrantedApprovalsCount(ctx, protectedBranch, pr, headCommit.ID.String()) < 1 {
 				return false, nil, nil, &ErrWontSign{approved}
 			}
 		case baseSigned:

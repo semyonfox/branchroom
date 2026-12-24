@@ -6,6 +6,8 @@ package migration
 import (
 	"context"
 	"net/url"
+
+	giturl "gitea.dev/modules/git/url"
 )
 
 // NullDownloader implements a blank downloader
@@ -70,7 +72,7 @@ func (n NullDownloader) GetSettings(_ context.Context) (*RepoSettings, error) {
 
 // FormatCloneURL add authentication into remote URLs
 func (n NullDownloader) FormatCloneURL(opts MigrateOptions, remoteAddr string) (string, error) {
-	if len(opts.AuthToken) > 0 || len(opts.AuthUsername) > 0 {
+	if (len(opts.AuthToken) > 0 || len(opts.AuthUsername) > 0) && !giturl.IsSSH(remoteAddr) {
 		u, err := url.Parse(remoteAddr)
 		if err != nil {
 			return "", err

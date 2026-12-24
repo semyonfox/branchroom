@@ -13,7 +13,7 @@ import (
 
 // ErrInvalidReceiveQuarantine collapses every malformed or unavailable quarantine fact so no
 // supplied path, store identity or filesystem detail is ever echoed.
-var ErrInvalidReceiveQuarantine = errors.New("invalid Branchroom receive quarantine")
+var ErrInvalidReceiveQuarantine = errors.New("invalid Cearta receive quarantine")
 
 // ReceiveQuarantineValues holds the raw quarantine facts exactly as received, before any derivation.
 type ReceiveQuarantineValues struct {

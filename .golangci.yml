@@ -152,6 +152,9 @@ linters:
           - unparam
         path: _test\.go
       - linters:
+          - forbidigo
+        path: ^cli/ # the terminal client prints to stdout and runs git itself, it has no server process to shut down
+      - linters:
           - dupl
         path: modelmigration/v
       - linters:
@@ -202,3 +205,4 @@ formatters:
 
 run:
   timeout: 10m
+  allow-parallel-runners: true

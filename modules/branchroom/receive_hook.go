@@ -10,7 +10,7 @@ import (
 	"gitea.dev/modules/util"
 )
 
-// ReceivePreReceiveHookTemplate renders the Branchroom-owned pre-receive delegate script.
+// ReceivePreReceiveHookTemplate renders the Cearta-owned pre-receive delegate script.
 // It stays inert until a "branchroom-pre-receive" hook command exists, and it embeds only
 // server-owned values: session and bearer secrets are delivered out-of-band via hook environment.
 func ReceivePreReceiveHookTemplate() string {

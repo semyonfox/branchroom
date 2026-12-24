@@ -1,0 +1,3 @@
+The package declares the MIT licence in its package.json. Neither the published
+package nor its repository at https://github.com/replit/codemirror-vscode-keymap
+contains a licence text or copyright notice.

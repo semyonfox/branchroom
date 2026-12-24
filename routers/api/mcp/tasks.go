@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -15,6 +16,8 @@ import (
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/optional"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/timeutil"
+	"gitea.dev/routers/common"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -41,6 +44,8 @@ type taskFields struct {
 	MilestoneID int64    `json:"milestone_id,omitempty"`
 	TargetID    int64    `json:"target_milestone_id,omitempty"`
 	Reason      string   `json:"reason,omitempty"`
+	// custom field values by field name, an empty value clears the field
+	CustomFields map[string]string `json:"custom_fields,omitempty"`
 }
 
 var taskFieldNames = func() []string {
@@ -54,10 +59,11 @@ var taskFieldNames = func() []string {
 }()
 
 func addTaskTools(s *mcp.Server, c *client) {
-	mcp.AddTool(s, &mcp.Tool{Name: "task", Description: "read, create, update, sub_list/add/remove, inbox_settle."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
+	mcp.AddTool(s, &mcp.Tool{Name: "task", Description: "read, create, update, sub_list/add/remove, fields, list_views, rollover_milestone, inbox_settle."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
 		Action string         `json:"action"`
 		Fields map[string]any `json:"fields,omitempty"`
-	}) (*mcp.CallToolResult, any, error) {
+	},
+	) (*mcp.CallToolResult, any, error) {
 		var f taskFields
 		for name := range a.Fields {
 			if !slices.Contains(taskFieldNames, name) {
@@ -156,6 +162,17 @@ func addTaskTools(s *mcp.Server, c *client) {
 				opts.Deadline = optional.Some(&d)
 			}
 			text, err := c.json(ctx, "POST", repoPath+"/issues", opts)
+			if err != nil || len(f.CustomFields) == 0 {
+				return result(text, err)
+			}
+			var created api.Issue
+			if err := json.Unmarshal([]byte(text), &created); err != nil {
+				return result("", err)
+			}
+			if _, err := c.json(ctx, "PATCH", fmt.Sprintf("%s/issues/%d/fields", repoPath, created.Index), fieldValues(f.CustomFields)); err != nil {
+				return result("", fmt.Errorf("created issue %d but could not set its fields: %w", created.Index, err))
+			}
+			text, err = c.json(ctx, "GET", fmt.Sprintf("%s/issues/%d", repoPath, created.Index), nil)
 			return result(text, err)
 		case "update":
 			if f.Index <= 0 {
@@ -164,7 +181,23 @@ func addTaskTools(s *mcp.Server, c *client) {
 			if f.ParentIndex != nil {
 				return result("", errors.New("parent_index only applies to create, use sub_add and sub_remove on the parent"))
 			}
+			if len(f.CustomFields) > 0 {
+				// all field values apply or none, so they go first and stop the update when invalid
+				if _, err := c.json(ctx, "PATCH", fmt.Sprintf("%s/issues/%d/fields", repoPath, f.Index), fieldValues(f.CustomFields)); err != nil {
+					return result("", err)
+				}
+			}
 			if f.Labels != nil {
+				// labels use a separate request, so reject invalid task fields before replacing them
+				var meta issues_model.IssueTaskMeta
+				if err := meta.SetFields(f.IssueType, f.RecurRule, f.StartDate); err != nil {
+					return result("", err)
+				}
+				if f.DueDate != nil {
+					if _, err := common.ApplyAPIDeadlineTimestamp(new(timeutil.TimeStamp), optional.Some(f.DueDate), nil); err != nil {
+						return result("", err)
+					}
+				}
 				labels := make([]any, len(f.Labels))
 				for i, id := range f.Labels {
 					labels[i] = id
@@ -200,6 +233,9 @@ func addTaskTools(s *mcp.Server, c *client) {
 		case "sub_remove":
 			text, err := c.json(ctx, "DELETE", fmt.Sprintf("%s/issues/%d/sub_issues/%d", repoPath, f.Index, f.SubIndex), nil)
 			return result(text, err)
+		case "fields":
+			text, err := c.json(ctx, "GET", repoPath+"/issue_fields", nil)
+			return result(text, err)
 		case "list_views":
 			text, err := c.json(ctx, "GET", repoPath+"/issues/saved_views", nil)
 			return result(text, err)
@@ -217,4 +253,12 @@ func addTaskTools(s *mcp.Server, c *client) {
 			return result("", fmt.Errorf("unknown action %q", a.Action))
 		}
 	})
+}
+
+func fieldValues(values map[string]string) api.SetIssueFieldsOption {
+	opts := api.SetIssueFieldsOption{Fields: make([]api.SetIssueFieldValue, 0, len(values))}
+	for _, name := range slices.Sorted(maps.Keys(values)) {
+		opts.Fields = append(opts.Fields, api.SetIssueFieldValue{Field: name, Value: values[name]})
+	}
+	return opts
 }

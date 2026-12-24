@@ -17,7 +17,6 @@ import (
 
 	"gitea.dev/modules/branchroom"
 	"gitea.dev/modules/git"
-	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/private"
 	repo_module "gitea.dev/modules/repository"
@@ -34,7 +33,7 @@ const (
 
 // errBranchroomReceiveDenied is the only error this command reports apart from redacted
 // push protection findings, so no session data or other response text can leak through git's push output.
-var errBranchroomReceiveDenied = errors.New("Branchroom receive denied")
+var errBranchroomReceiveDenied = errors.New("Cearta receive denied")
 
 func newHookCommand() *cli.Command {
 	return &cli.Command{
@@ -95,7 +94,6 @@ func newHookPostReceiveCommand() *cli.Command {
 	}
 }
 
-// Note: new hook since git 2.29
 func newHookProcReceiveCommand() *cli.Command {
 	return &cli.Command{
 		Name:        "proc-receive",
@@ -113,7 +111,7 @@ func newHookProcReceiveCommand() *cli.Command {
 func newHookBranchroomPreReceiveCommand() *cli.Command {
 	return &cli.Command{
 		Name:        "branchroom-pre-receive",
-		Usage:       "Delegate pre-receive Git hook to Branchroom",
+		Usage:       "Delegate pre-receive Git hook to Cearta",
 		Description: "This command should only be called by Git",
 		Hidden:      true,
 		Action:      runHookBranchroomPreReceive,
@@ -362,11 +360,6 @@ func runHookUpdate(_ context.Context, c *cli.Command) error {
 
 func runHookPostReceive(ctx context.Context, c *cli.Command) error {
 	setup(ctx, c.Bool("debug"))
-
-	// First of all run update-server-info no matter what
-	if err := gitcmd.NewCommand("update-server-info").RunWithStderr(ctx); err != nil {
-		return fmt.Errorf("failed to call 'git update-server-info': %w", err)
-	}
 
 	if len(os.Getenv("SSH_ORIGINAL_COMMAND")) == 0 {
 		if setting.OnlyAllowPushIfGiteaEnvironmentSet {

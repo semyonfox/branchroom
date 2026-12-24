@@ -4,14 +4,14 @@
 {{$showCloneLinks := or $cloneLink.SupportHTTPS $cloneLink.SupportSSH}}
 {{$showOpenWithEditorApps := and $showCloneLinks $openWithEditorApps}}{{/* the editor apps need the clone link */}}
 {{if or $showCloneLinks $showOpenWithEditorApps $downloadArchiveLinkPrefix}}
-<button type="button" class="ui compact primary button" data-global-init="initRepoClonePanel" data-palette-action="Clone this repository">
-	{{svg "octicon-code" 16}}
-	<span>{{ctx.Locale.Tr "repo.overview.clone"}}</span>
+<button type="button" class="ui compact {{if .HasDownloads}}basic{{else}}primary{{end}} button" aria-haspopup="dialog" data-global-init="initRepoClonePanel" data-palette-action="{{if $showCloneLinks}}{{ctx.Locale.Tr "repo.clone_this_repo"}}{{else}}{{ctx.Locale.Tr "repo.release.source_code"}}{{end}}">
+	{{svg "octicon-code"}}
+	<span>{{if $showCloneLinks}}{{ctx.Locale.Tr "repo.overview.clone"}}{{else}}{{ctx.Locale.Tr "repo.release.source_code"}}{{end}}</span>
+	{{svg "octicon-chevron-down" 12}}
 </button>
 <div class="clone-panel-popup tippy-target">
 	{{if $showCloneLinks}}
-		<div class="flex-text-block clone-panel-field">{{svg "octicon-terminal"}} Clone</div>
-		<div class="clone-panel-tab">
+		<div class="clone-panel-tab" role="group" aria-label="{{ctx.Locale.Tr "repo.clone_this_repo"}}">
 			<!-- gt repo clone also uses the git HTTPS/SSH transports, so the whole clone section is hidden when both are disabled -->
 			{{if $cloneLink.SupportHTTPS}}
 				<button type="button" class="item repo-clone-https" data-link="{{$cloneLink.HTTPS}}">HTTPS</button>
@@ -26,11 +26,17 @@
 		<div class="divider"></div>
 
 		<div class="clone-panel-field">
-			<div class="ui input tiny action">
-				<input size="30" class="repo-clone-url js-clone-url" value="{{Iif $cloneLink.SupportHTTPS $cloneLink.HTTPS $cloneLink.SSH}}" readonly>
-				<div class="ui small compact icon button" data-clipboard-target=".js-clone-url" data-tooltip-content="{{ctx.Locale.Tr "copy_url"}}">
+			<div class="ui input tiny action repo-clone-link">
+				<input size="30" class="repo-clone-url js-clone-url" aria-label="{{ctx.Locale.Tr "repo.clone_url"}}" value="{{Iif $cloneLink.SupportHTTPS $cloneLink.HTTPS $cloneLink.SSH}}" readonly>
+				<button type="button" class="ui small compact icon button" data-clipboard-target=".repo-clone-url" aria-label="{{ctx.Locale.Tr "copy_url"}}" data-tooltip-content="{{ctx.Locale.Tr "copy_url"}}">
 					{{svg "octicon-copy" 14}}
-				</div>
+				</button>
+			</div>
+			<div class="ui input tiny action repo-clone-command">
+				<input size="30" aria-label="{{ctx.Locale.Tr "repo.clone_command"}}" readonly>
+				<button type="button" class="ui small compact icon button" data-clipboard-target=".repo-clone-command input" aria-label="{{ctx.Locale.Tr "repo.copy_clone_command"}}" data-tooltip-content="{{ctx.Locale.Tr "repo.copy_clone_command"}}">
+					{{svg "octicon-copy" 14}}
+				</button>
 			</div>
 		</div>
 	{{end}}
@@ -44,11 +50,14 @@
 	{{end}}
 
 	{{if $downloadArchiveLinkPrefix}}
-		{{if $showOpenWithEditorApps}}<div class="divider"></div>{{end}}
-		<div class="flex-items-block clone-panel-list">
-			<a class="item muted archive-link" href="{{$downloadArchiveLinkPrefix}}.zip" rel="nofollow">{{svg "octicon-file-zip"}} {{ctx.Locale.Tr "repo.download_zip"}}</a>
-			<a class="item muted archive-link" href="{{$downloadArchiveLinkPrefix}}.tar.gz" rel="nofollow">{{svg "octicon-file-zip"}} {{ctx.Locale.Tr "repo.download_tar"}}</a>
-			<a class="item muted archive-link" href="{{$downloadArchiveLinkPrefix}}.bundle" rel="nofollow">{{svg "octicon-package"}} {{ctx.Locale.Tr "repo.download_bundle"}}</a>
+		{{if $showCloneLinks}}<div class="divider"></div>{{end}}
+		<div class="clone-panel-list">
+			<strong class="flex-text-block">{{svg "octicon-file-zip"}} {{ctx.Locale.Tr "repo.release.source_for_developers"}}</strong>
+			<div class="flex-text-block tw-flex-wrap">
+				<a download class="item archive-link" href="{{$downloadArchiveLinkPrefix}}.zip" rel="nofollow">ZIP</a>
+				<a download class="item archive-link" href="{{$downloadArchiveLinkPrefix}}.tar.gz" rel="nofollow">TAR.GZ</a>
+				<a download class="item archive-link" href="{{$downloadArchiveLinkPrefix}}.bundle" rel="nofollow">{{ctx.Locale.Tr "repo.git_bundle"}}</a>
+			</div>
 		</div>
 	{{end}}
 </div>

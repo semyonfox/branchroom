@@ -1,41 +1,9 @@
-import {queryElems, toggleElem} from '../utils/dom.ts';
-import {errorMessage} from '../modules/errors.ts';
-import {POST} from '../modules/fetch.ts';
-import {showErrorToast} from '../modules/toast.ts';
-import {sleep} from '../utils.ts';
+import {toggleElem} from '../utils/dom.ts';
 import RepoActivityTopAuthors from '../components/RepoActivityTopAuthors.vue';
 import {createApp} from 'vue';
 import {createTippy} from '../modules/tippy.ts';
 import {localUserSettings} from '../modules/user-settings.ts';
 import {registerGlobalInitFunc} from '../modules/observer.ts';
-
-async function onDownloadArchive(e: Event) {
-  e.preventDefault();
-  // there are many places using the "archive-link", eg: the dropdown on the repo code page, the release list
-  const el = (e.target as HTMLElement).closest<HTMLAnchorElement>('a.archive-link[href]')!;
-  const targetLoading = el.closest('.ui.dropdown') ?? el;
-  targetLoading.classList.add('is-loading', 'loading-icon-2px');
-  try {
-    for (let tryCount = 0; ;tryCount++) {
-      const response = await POST(el.href);
-      if (!response.ok) throw new Error(`Invalid server response: ${response.status}`);
-
-      const data = await response.json();
-      if (data.complete) break;
-      await sleep(Math.min((tryCount + 1) * 750, 2000));
-    }
-    window.location.assign(el.href); // the archive is ready, start real downloading
-  } catch (e) {
-    console.error(e);
-    showErrorToast(`Failed to download the archive: ${errorMessage(e)}`, {duration: 2500});
-  } finally {
-    targetLoading.classList.remove('is-loading', 'loading-icon-2px');
-  }
-}
-
-export function initRepoArchiveLinks() {
-  queryElems(document, 'a.archive-link[href]', (el) => el.addEventListener('click', onDownloadArchive));
-}
 
 export function initRepoActivityTopAuthorsChart() {
   const el = document.querySelector('#repo-activity-top-authors-chart');
@@ -61,6 +29,8 @@ function initRepoCloneButtonsCombo(parent: Element) {
   const tabSsh = parent.querySelector('.repo-clone-ssh');
   const tabCli = parent.querySelector('.repo-clone-cli');
   const listOpenWithEditorApps = parent.querySelector('.repo-clone-with-apps');
+  const cloneLink = parent.querySelector('.repo-clone-link');
+  const command = parent.querySelector<HTMLInputElement>('.repo-clone-command input');
 
   // not every tab exists in every panel, eg: the admin may disable HTTP/SSH, and the empty repo page has no Gitea CLI tab
   const tabByScheme: Record<string, Element | null> = {https: tabHttps, ssh: tabSsh, cli: tabCli};
@@ -71,8 +41,6 @@ function initRepoCloneButtonsCombo(parent: Element) {
       scheme = ['https', 'ssh', 'cli'].find((s) => tabByScheme[s]) ?? '';
     }
 
-    const isHttps = scheme === 'https';
-    const isSsh = scheme === 'ssh';
     const isCli = scheme === 'cli';
 
     if (listOpenWithEditorApps) {
@@ -82,20 +50,19 @@ function initRepoCloneButtonsCombo(parent: Element) {
     if (tabHttps) {
       const link = tabHttps.getAttribute('data-link')!;
       tabHttps.textContent = link.split(':')[0].toUpperCase(); // show "HTTP" or "HTTPS"
-      tabHttps.classList.toggle('active', isHttps);
     }
-    if (tabSsh) {
-      tabSsh.classList.toggle('active', isSsh);
-    }
-    if (tabCli) {
-      tabCli.classList.toggle('active', isCli);
+    for (const [name, button] of Object.entries(tabByScheme)) {
+      if (!button) continue;
+      button.classList.toggle('active', name === scheme);
+      button.setAttribute('aria-pressed', String(name === scheme));
     }
 
     const tab = tabByScheme[scheme];
     if (!tab) return; // no protocol available at all, leave the (hidden) input untouched
 
     const link = tab.getAttribute('data-link')!;
-
+    if (cloneLink) toggleElem(cloneLink, !isCli);
+    if (command) command.value = isCli ? link : `git clone ${link}`;
     for (const el of document.querySelectorAll('.js-clone-url')) {
       if (el.nodeName === 'INPUT') {
         (el as HTMLInputElement).value = link;
@@ -125,19 +92,40 @@ function initRepoCloneButtonsCombo(parent: Element) {
   elCloneUrlInput.addEventListener('focus', () => {
     elCloneUrlInput.select();
   });
+  if (command) command.addEventListener('focus', () => command.select());
 }
 
 function initRepoClonePanel(btn: HTMLButtonElement) {
   const elPanel = btn.nextElementSibling!;
   // "init" must be before the "createTippy" otherwise the "tippy-target" will be removed from the document
   initRepoCloneButtonsCombo(elPanel);
-  createTippy(btn, {
+  const popup = createTippy(btn, {
     content: elPanel,
     trigger: 'click',
     placement: 'bottom-end',
+    role: 'dialog',
+    theme: 'default',
+    appendTo: 'parent',
+    limitSizeToViewport: {vertical: true},
     interactive: true,
     hideOnClick: true,
     arrow: false,
+    onMount({popper}) {
+      popper.querySelector('[role="dialog"]')!.setAttribute('aria-label', btn.textContent.trim());
+      if (btn.matches(':focus-visible')) elPanel.querySelector<HTMLElement>('.item.active, .archive-link')!.focus();
+    },
+  });
+  const container = btn.parentElement!;
+  container.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && popup.state.isVisible) {
+      event.preventDefault();
+      popup.hide();
+      btn.focus();
+    }
+  });
+  container.addEventListener('focusout', (event) => {
+    const next = event.relatedTarget;
+    if (next instanceof Node && next !== btn && !elPanel.contains(next)) popup.hide();
   });
 }
 

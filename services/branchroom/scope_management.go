@@ -29,18 +29,18 @@ type CreateRepositoryScopeRequest struct {
 // It verifies actual repository ownership without treating site-administrator status as a bypass.
 func CreateRepositoryScope(ctx context.Context, request CreateRepositoryScopeRequest) (*branchroom_model.Scope, error) {
 	if !setting.Branchroom.Enabled {
-		return nil, util.NewNotExistErrorf("Branchroom scope does not exist")
+		return nil, util.NewNotExistErrorf("Cearta scope does not exist")
 	}
 	return createRepositoryScope(ctx, request)
 }
 
 func createRepositoryScope(ctx context.Context, request CreateRepositoryScopeRequest) (*branchroom_model.Scope, error) {
 	if request.RepoID <= 0 || request.Actor.Type != branchroom_model.ActorTypeUser || request.Actor.ID <= 0 || !branchroom_model.IsSurfaceValid(request.Surface) {
-		return nil, util.NewInvalidArgumentErrorf("invalid Branchroom scope creation request")
+		return nil, util.NewInvalidArgumentErrorf("invalid Cearta scope creation request")
 	}
 
 	return db.WithTx2(ctx, func(txCtx context.Context) (*branchroom_model.Scope, error) {
-		if err := requireScopeOwnerTx(txCtx, request.RepoID, request.Actor, "Branchroom scope does not exist"); err != nil {
+		if err := requireScopeOwnerTx(txCtx, request.RepoID, request.Actor, "Cearta scope does not exist"); err != nil {
 			return nil, err
 		}
 
@@ -129,7 +129,7 @@ func requireActiveScopeTx(ctx context.Context, repoID int64, actor Actor, scopeI
 // transfer and deletion, which also write the repository row in their transaction.
 func lockRepositoryLifecycle(ctx context.Context, repoID int64) error {
 	if repoID <= 0 {
-		return util.NewInvalidArgumentErrorf("invalid Branchroom repository ID")
+		return util.NewInvalidArgumentErrorf("invalid Cearta repository ID")
 	}
 	_, err := db.GetEngine(ctx).ID(repoID).Cols("updated_unix").Update(&repo_model.Repository{UpdatedUnix: timeutil.TimeStampNow()})
 	return err
@@ -139,7 +139,7 @@ func lockRepositoryLifecycle(ctx context.Context, repoID int64) error {
 // repository transfer and deletion without changing public repository metadata.
 func lockRepositoryLifecycleForRead(ctx context.Context, repoID int64) error {
 	if repoID <= 0 {
-		return util.NewInvalidArgumentErrorf("invalid Branchroom repository ID")
+		return util.NewInvalidArgumentErrorf("invalid Cearta repository ID")
 	}
 
 	repository := new(repo_model.Repository)
@@ -152,13 +152,13 @@ func lockRepositoryLifecycleForRead(ctx context.Context, repoID int64) error {
 		return err
 	}
 	if !has {
-		return util.NewNotExistErrorf("Branchroom repository does not exist")
+		return util.NewNotExistErrorf("Cearta repository does not exist")
 	}
 	return nil
 }
 
 // CanManageRepositoryScopes returns whether actor has real repository-owner authority.
-// It deliberately ignores site-administrator status as a Branchroom policy bypass.
+// It deliberately ignores site-administrator status as a Cearta policy bypass.
 func CanManageRepositoryScopes(ctx context.Context, repoID int64, actor Actor) (bool, error) {
 	if repoID <= 0 || actor.Type != branchroom_model.ActorTypeUser || actor.ID <= 0 {
 		return false, nil

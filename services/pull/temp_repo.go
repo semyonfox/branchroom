@@ -19,6 +19,7 @@ import (
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/git/gitrepo"
 	repo_module "gitea.dev/modules/repository"
+	"gitea.dev/modules/util"
 )
 
 // Temporary repos created here use standard branch names to help simplify
@@ -65,6 +66,19 @@ func GetHeadCommitID(ctx context.Context, pr *issues_model.PullRequest) (string,
 		return "", err
 	}
 	return git.GetFullCommitID(ctx, pr.HeadRepo, getPullHeadRef(pr))
+}
+
+// currentHeadCommitID reads the head again, a later push can have moved it since pr was loaded or its event was queued
+func currentHeadCommitID(ctx context.Context, pr *issues_model.PullRequest) (string, error) {
+	if pr.Flow == issues_model.PullRequestFlowGithub {
+		if headCommitID, err := GetHeadCommitID(ctx, pr); !errors.Is(err, util.ErrNotExist) {
+			return headCommitID, err
+		}
+	}
+	if err := pr.LoadBaseRepo(ctx); err != nil {
+		return "", err
+	}
+	return git.GetFullCommitID(ctx, pr.BaseRepo, pr.GetGitHeadRefName())
 }
 
 // createTemporaryRepoForPR creates a temporary repo with "base" for pr.BaseBranch and "tracking" for  pr.HeadBranch

@@ -1,4 +1,6 @@
 import {svg} from '../svg.ts';
+import {registerAsyncHashChangeListener} from '../modules/hashchange.ts';
+import {toggleElem} from '../utils/dom.ts';
 
 // Rendered content from users have IDs prefixed with `user-content-` to avoid conflicts with other IDs on the page.
 // - security concern: elements with IDs can affect frontend logic, for example: sending requests.
@@ -19,14 +21,14 @@ const addPrefix = (str: string): string => `user-content-${str}`;
 const removePrefix = (str: string): string => str.replace(/^user-content-/, '');
 const hasPrefix = (str: string): boolean => str.startsWith('user-content-');
 
-// scroll to anchor while respecting the `user-content` prefix that exists on the target
-function scrollToAnchor(encodedId?: string): void {
+// respect the `user-content` prefix that exists on the target
+export function findMarkupAnchor(encodedId: string): HTMLElement | null {
   // FIXME: need to rewrite this function with new a better markup anchor generation logic, too many tricks here
   let elemId: string | undefined;
   try {
-    elemId = decodeURIComponent(encodedId ?? '');
+    elemId = decodeURIComponent(encodedId);
   } catch {} // ignore the errors, since the "encodedId" is from user's input
-  if (!elemId) return;
+  if (!elemId) return null;
 
   const prefixedId = addPrefix(elemId);
   let el = document.querySelector<HTMLElement>(`#${CSS.escape(prefixedId)}`);
@@ -35,9 +37,40 @@ function scrollToAnchor(encodedId?: string): void {
   el = el ?? document.querySelector(`a[name="${CSS.escape(prefixedId)}"]`);
 
   // compat for links with old 'user-content-' prefixed hashes
-  el = (!el && hasPrefix(elemId)) ? document.querySelector<HTMLElement>(`#${CSS.escape(elemId)}`) : el;
+  return (!el && hasPrefix(elemId)) ? document.querySelector<HTMLElement>(`#${CSS.escape(elemId)}`) : el;
+}
 
-  el?.scrollIntoView();
+export function initMarkupExpansion(body: HTMLElement, button: HTMLButtonElement, limit: number) {
+  const content = body.querySelector<HTMLElement>('.markup')!;
+  const setExpanded = (expanded: boolean) => {
+    body.classList.toggle('markup-collapsed', !expanded && !button.classList.contains('tw-hidden'));
+    button.setAttribute('aria-expanded', String(expanded));
+    button.textContent = button.getAttribute(expanded ? 'data-show-less' : 'data-show-more');
+  };
+  const measure = () => {
+    const long = content.scrollHeight > limit;
+    toggleElem(button, long);
+    setExpanded(long && button.getAttribute('aria-expanded') === 'true');
+  };
+  new ResizeObserver(measure).observe(content);
+  measure();
+
+  button.addEventListener('click', () => setExpanded(button.getAttribute('aria-expanded') !== 'true'));
+  body.addEventListener('focusin', (e) => {
+    if (!(e.target instanceof HTMLElement) || !body.classList.contains('markup-collapsed')) return;
+    if (e.target.getBoundingClientRect().bottom > body.getBoundingClientRect().bottom) {
+      setExpanded(true);
+      e.target.scrollIntoView({block: 'center'});
+    }
+  });
+  registerAsyncHashChangeListener(async () => {
+    const target = document.querySelector(':target') ?? findMarkupAnchor(window.location.hash.substring(1));
+    if (target && body.contains(target)) {
+      setExpanded(true);
+      await document.fonts.ready;
+      target.scrollIntoView();
+    }
+  });
 }
 
 export function initMarkupAnchors(): void {
@@ -47,8 +80,10 @@ export function initMarkupAnchors(): void {
   for (const markupEl of markupEls) {
     // create link icons for markup headings, the resulting link href will remove `user-content-`
     for (const heading of markupEl.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
+      if (!heading.id) continue;
       const a = document.createElement('a');
       a.classList.add('anchor');
+      a.setAttribute('aria-labelledby', heading.id);
       a.setAttribute('href', `#${encodeURIComponent(removePrefix(heading.id))}`);
       a.innerHTML = svg('octicon-link');
       heading.prepend(a);
@@ -70,14 +105,14 @@ export function initMarkupAnchors(): void {
     }
 
     for (const a of markupEl.querySelectorAll<HTMLAnchorElement>('a[href^="#"]')) {
-      a.addEventListener('click', (e) => {
-        scrollToAnchor((e.currentTarget as HTMLAnchorElement).getAttribute('href')?.substring(1));
+      a.addEventListener('click', () => {
+        findMarkupAnchor(a.hash.substring(1))?.scrollIntoView();
       });
     }
   }
 
   // scroll to anchor unless the browser has already scrolled somewhere during page load
   if (!document.querySelector(':target')) {
-    scrollToAnchor(window.location.hash?.substring(1));
+    findMarkupAnchor(window.location.hash.substring(1))?.scrollIntoView();
   }
 }

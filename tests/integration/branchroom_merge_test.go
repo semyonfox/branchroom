@@ -118,7 +118,7 @@ func TestBranchroomMergeAndRepositoryMigrationIsolation(t *testing.T) {
 		require.NoError(t, err)
 		mainCommit := commitBranchroomIsolationFile(t, cloneDir, "restricted-main.txt", "restricted main\n", "add restricted main")
 		_, _, err = gitcmd.NewCommand().
-			AddOptionValues("-c", "user.name=Branchroom Test").
+			AddOptionValues("-c", "user.name=Cearta Test").
 			AddOptionValues("-c", "user.email=branchroom@example.com").
 			AddArguments("merge", "--no-ff").
 			AddOptionFormat("--message=%s", "merge restricted side").
@@ -186,7 +186,7 @@ func commitBranchroomIsolationFile(t *testing.T, repositoryPath, name, contents,
 	t.Helper()
 	require.NoError(t, os.WriteFile(filepath.Join(repositoryPath, name), []byte(contents), 0o600))
 	require.NoError(t, gitAddChangesDeprecated(t.Context(), repositoryPath, false, name))
-	signature := &git.Signature{Email: "branchroom@example.com", Name: "Branchroom Test", When: time.Now()}
+	signature := &git.Signature{Email: "branchroom@example.com", Name: "Cearta Test", When: time.Now()}
 	require.NoError(t, gitCommitChangesDeprecated(t.Context(), repositoryPath, gitCommitChangesOptions{
 		Committer: signature,
 		Author:    signature,

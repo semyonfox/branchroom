@@ -1,0 +1,26 @@
+<section class="issue-sidebar-agent-runs" aria-label="{{ctx.Locale.Tr "repo.issues.agent_runs"}}">
+	<span class="text"><strong>{{ctx.Locale.Tr "repo.issues.agent_runs"}}</strong></span>
+	{{range $view := .Runs}}
+		{{$run := $view.Run}}
+		<div class="tw-mt-2">
+			<div class="flex-text-block tw-flex-wrap">
+				{{ctx.AvatarUtils.Avatar $view.Agent 20}}
+				<span class="tw-font-semibold">{{$view.Agent.DisplayName}}</span>
+				<span class="ui tiny label agent-run-status agent-run-{{$run.Status}}" data-testid="agent-run-status">{{ctx.Locale.Tr (printf "repo.issues.agent_run.%s" $run.Status)}}</span>
+			</div>
+			{{if $run.Message}}<div class="tw-text-12 tw-text-text-light tw-break-anywhere tw-mt-1">{{$run.Message}}</div>{{end}}
+			<div class="flex-text-block tw-flex-wrap tw-mt-1 tw-text-12">
+				{{if $run.ActionRunID}}<a href="{{$.RepoLink}}/actions/runs/{{$run.ActionRunID}}">{{ctx.Locale.Tr "repo.issues.agent_run.view_run" $run.Attempt}}</a>{{end}}
+				{{if $.CanEdit}}
+					{{if $run.Status.IsActive}}
+						<button type="button" class="ui mini basic button link-action" data-url="{{$.Link}}/agent_runs/{{$run.ID}}/cancel">{{ctx.Locale.Tr "repo.issues.agent_run.cancel"}}</button>
+					{{end}}
+					{{if or (not $run.Status.IsActive) (eq $run.Status "needs_input")}}
+						<button type="button" class="ui mini basic button link-action" data-url="{{$.Link}}/agent_runs/{{$run.ID}}/retry">{{ctx.Locale.Tr "repo.issues.agent_run.retry"}}</button>
+					{{end}}
+				{{end}}
+			</div>
+		</div>
+	{{end}}
+</section>
+<div class="divider"></div>

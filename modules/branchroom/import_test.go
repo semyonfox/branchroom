@@ -38,7 +38,7 @@ func TestImportPublicBaseIsolated(t *testing.T) {
 	public, err := gitrepo.RepositoryManagedInRoot("public-store", publicRoot, "public.git")
 	require.NoError(t, err)
 	require.NoError(t, git.InitRepository(t.Context(), public, git.Sha1ObjectFormat.Name(), ""))
-	require.NoError(t, git.ForceFastImport(t.Context(), public, []git.FastImportCommit{
+	require.NoError(t, git.ForceFastImport(t.Context(), public, []git.FastImportCommand{
 		{
 			Ref:     "refs/heads/main",
 			Message: "public main",
@@ -73,7 +73,7 @@ func TestImportPublicBaseIsolated(t *testing.T) {
 	assertNoRemote(t, restricted)
 	assertObjectFilesAreDistinct(t, public, restricted)
 
-	require.NoError(t, git.ForceFastImport(t.Context(), restricted, []git.FastImportCommit{{
+	require.NoError(t, git.ForceFastImport(t.Context(), restricted, []git.FastImportCommand{{
 		Ref:     "refs/heads/restricted",
 		Message: "restricted change",
 		Files: []git.FastImportFile{

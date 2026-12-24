@@ -85,7 +85,7 @@ trap cleanup EXIT
 if [ "$PLAYWRIGHT_MODE" = "container" ]; then
   PLAYWRIGHT_SERVER_PORT=$(free_port)
   # --network=host: container needs host loopback to reach gitea.
-  "$CONTAINER_RUNTIME" run --network=host --name "$CONTAINER_NAME" -d --rm --init --workdir /home/pwuser --user pwuser "$PLAYWRIGHT_IMAGE" /bin/sh -c "npx -y playwright@${PLAYWRIGHT_VERSION} run-server --port ${PLAYWRIGHT_SERVER_PORT} --host 0.0.0.0"
+  "$CONTAINER_RUNTIME" run --network=host --name "$CONTAINER_NAME" -d --rm --init --workdir /home/pwuser --user pwuser "$PLAYWRIGHT_IMAGE" /bin/sh -c "npx -y playwright@${PLAYWRIGHT_VERSION} run-server --port ${PLAYWRIGHT_SERVER_PORT} --host 127.0.0.1"
 
   if ! wait_for_container; then
     exit 1
@@ -101,6 +101,7 @@ DB_TYPE = sqlite3
 PATH = $WORK_DIR/data/gitea.db
 
 [server]
+HTTP_ADDR = 127.0.0.1
 HTTP_PORT = $FREE_PORT
 ROOT_URL = http://localhost:$FREE_PORT
 STATIC_ROOT_PATH = $(pwd)
@@ -167,16 +168,16 @@ echo "Gitea server is ready at $E2E_URL"
 
 GITEA_TEST_E2E_DOMAIN="e2e.gitea.com"
 GITEA_TEST_E2E_USER="e2e-admin"
-GITEA_TEST_E2E_PASSWORD="password"
+GITEA_TEST_E2E_PASSWORD=$(node -p "require('node:crypto').randomBytes(24).toString('hex')")
 GITEA_TEST_E2E_EMAIL="$GITEA_TEST_E2E_USER@$GITEA_TEST_E2E_DOMAIN"
 
 # Create admin test user
 "./$EXECUTABLE" admin user create \
   --username "$GITEA_TEST_E2E_USER" \
-  --password "$GITEA_TEST_E2E_PASSWORD" \
+  --password-stdin \
   --email "$GITEA_TEST_E2E_EMAIL" \
   --must-change-password=false \
-  --admin
+  --admin <<< "$GITEA_TEST_E2E_PASSWORD"
 
 # timeout multiplier to make the tests pass on slow CI runners while using
 # factor 1 on a fast local machine like a MacBook Pro M1+

@@ -125,6 +125,8 @@ const (
 
 	CommentTypePRAddedToMergeQueue
 	CommentTypePRRemovedFromMergeQueue
+
+	CommentTypeIssueField // 41 custom field changed, Content is the field name
 )
 
 var commentStrings = []string{
@@ -169,6 +171,7 @@ var commentStrings = []string{
 	"change_time_estimate",
 	"added_to_merge_queue",
 	"removed_from_merge_queue",
+	"issue_field",
 }
 
 func (t CommentType) String() string {
@@ -263,6 +266,8 @@ type CommentMetaData struct {
 	ProjectWorkflowEvent project_model.WorkflowEvent `json:"project_workflow_event,omitempty"`
 
 	SpecialDoerName SpecialDoerNameType `json:"special_doer_name,omitempty"` // e.g. "CODEOWNERS" for CODEOWNERS-triggered review requests
+
+	MergeFailureMessage string `json:"merge_failure_message,omitempty"`
 }
 
 type projectWorkflowContextKey struct{}
@@ -876,6 +881,7 @@ func buildCreateCommentMetaData(ctx context.Context, opts *CreateCommentOptions)
 	if opts.SpecialDoerName != "" {
 		meta.SpecialDoerName = opts.SpecialDoerName
 	}
+	meta.MergeFailureMessage = opts.MergeFailureMessage
 	if meta == (CommentMetaData{}) {
 		return nil
 	}
@@ -1089,6 +1095,8 @@ type CreateCommentOptions struct {
 	IsForcePush        bool
 	Invalidated        bool
 	SpecialDoerName    SpecialDoerNameType // e.g. "CODEOWNERS" for CODEOWNERS-triggered review requests
+
+	MergeFailureMessage string
 }
 
 // GetCommentByID returns the comment by given ID.
@@ -1197,6 +1205,17 @@ func FindComments(ctx context.Context, opts *FindCommentsOptions) (CommentList, 
 		Asc("comment.created_unix").
 		Asc("comment.id").
 		Find(&comments)
+}
+
+func LatestDiscussionComments(ctx context.Context, issueID int64, limit int) (CommentList, error) {
+	var comments CommentList
+	err := db.GetEngine(ctx).Where("issue_id = ? AND type = ?", issueID, CommentTypeComment).
+		Desc("created_unix", "id").Limit(limit).Find(&comments)
+	if err != nil {
+		return nil, err
+	}
+	slices.Reverse(comments)
+	return comments, comments.LoadPosters(ctx)
 }
 
 // CountComments count all comments according options by ignoring pagination
@@ -1314,6 +1333,7 @@ const (
 	MergeQueueRemovedConflict      MergeQueueRemovalReason = "conflict"
 	MergeQueueRemovedHeadChanged   MergeQueueRemovalReason = "head_changed"
 	MergeQueueRemovedNotMergeable  MergeQueueRemovalReason = "not_mergeable"
+	MergeQueueRemovedPushRejected  MergeQueueRemovalReason = "push_rejected"
 	MergeQueueRemovedClosed        MergeQueueRemovalReason = "closed"
 	MergeQueueRemovedMerged        MergeQueueRemovalReason = "merged"
 	MergeQueueRemovedAlreadyMerged MergeQueueRemovalReason = "already_merged"

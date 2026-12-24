@@ -25,7 +25,7 @@ type IntegrityReport struct {
 	Repaired []string
 }
 
-// CheckIntegrity verifies every stored audit chain and, when Branchroom is enabled, that each
+// CheckIntegrity verifies every stored audit chain and, when Cearta is enabled, that each
 // mapping has its store and a verified receive hook and that no store lacks a mapping. Repair
 // only reinstalls hooks: it never touches audit rows or deletes a store, since either would
 // destroy evidence or restricted source.

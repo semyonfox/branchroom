@@ -292,6 +292,9 @@ func TestAPIEnvironmentValues(t *testing.T) {
 		pull(writerToken, "", http.StatusOK)
 		pull(readerToken, "", http.StatusForbidden)
 		pull(agent.Token, "", http.StatusForbidden)
+		pull(getUserToken(t, owner.Name, auth_model.AccessTokenScopeReadRepository), "", http.StatusForbidden) // a read-only token
+		MakeRequest(t, NewRequestWithJSON(t, "PATCH", environmentURL(apiRepo, "dev", "values"), api.ChangeEnvironmentValuesOption{Set: map[string]string{"A": "x"}}).AddTokenAuth(agent.Token), http.StatusForbidden)
+		MakeRequest(t, NewRequestWithJSON(t, "POST", environmentURL(apiRepo, "dev", "rollback"), api.RollbackEnvironmentOption{Revision: 1}).AddTokenAuth(agent.Token), http.StatusForbidden)
 		MakeRequest(t, NewRequest(t, "GET", environmentURL(apiRepo, "dev", "values")), http.StatusUnauthorized)
 		MakeRequest(t, NewRequestWithJSON(t, "PATCH", environmentURL(apiRepo, "dev", "values"), api.ChangeEnvironmentValuesOption{Set: map[string]string{"A": "x"}}).AddTokenAuth(writerToken), http.StatusForbidden)
 
@@ -370,6 +373,14 @@ func TestEnvironmentSettingsPages(t *testing.T) {
 	assert.Equal(t, "DB_URL", page.Find(".item-title.tw-font-mono").Text())
 	assert.NotContains(t, page.doc.Text(), "postgres://db", "the page never shows a value")
 	assert.Equal(t, 1, page.Find(`input[name="require_approval"][checked]`).Length())
+
+	t.Run("MissingEncryptionKey", func(t *testing.T) {
+		defer test.MockVariableValue(&setting.SecretKey, "")()
+		view := NewHTMLParser(t, session.MakeRequest(t, NewRequest(t, "GET", base+"/staging"), http.StatusOK).Body)
+		assert.Contains(t, view.Find(".warning.message").Text(), "encryption key")
+		assert.Empty(t, view.Find(`button[data-modal="#environment-value-modal"]`).Nodes)
+		assert.Equal(t, "DB_URL", view.Find(".item-title.tw-font-mono").Text())
+	})
 
 	env := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionEnvironment{Name: "staging"})
 	assert.True(t, env.RequireApproval)

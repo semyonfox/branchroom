@@ -26,10 +26,12 @@ func GetPathReviewerRules(ctx *context.APIContext) {
 	// parameters:
 	// - name: owner
 	//   in: path
+	//   description: owner of the repository
 	//   type: string
 	//   required: true
 	// - name: repo
 	//   in: path
+	//   description: name of the repository
 	//   type: string
 	//   required: true
 	// - name: name
@@ -66,10 +68,12 @@ func SetPathReviewerRules(ctx *context.APIContext) {
 	// parameters:
 	// - name: owner
 	//   in: path
+	//   description: owner of the repository
 	//   type: string
 	//   required: true
 	// - name: repo
 	//   in: path
+	//   description: name of the repository
 	//   type: string
 	//   required: true
 	// - name: name

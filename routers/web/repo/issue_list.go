@@ -16,7 +16,6 @@ import (
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/perm"
-	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
 	unit_model "gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
@@ -61,6 +60,7 @@ func SearchGlobalIssues(ctx *context.Context) {
 		Doer:      ctx.Doer,
 		OwnerName: ctx.FormString("owner"),
 		TeamName:  ctx.FormString("team"),
+		IsPull:    common.ParseIssueFilterTypeIsPull(ctx.FormString("type")),
 	})
 	if err != nil {
 		if errors.Is(err, util.ErrNotExist) || errors.Is(err, util.ErrInvalidArgument) {
@@ -234,6 +234,7 @@ func SearchRepoIssuesJSON(ctx *context.Context) {
 				continue
 			}
 			ctx.HTTPError(http.StatusInternalServerError, err.Error())
+			return
 		}
 	}
 
@@ -460,10 +461,10 @@ func prepareIssueFilterAndList(ctx *context.Context, milestoneID int64, projectI
 	priorityFilter := ctx.FormString("priority")
 	priorities := parsePriorityFilter(priorityFilter)
 	ctx.Data["PriorityFilter"] = priorityFilter
+	ctx.Data["SelectedPriorities"] = priorities
 
-	var keywordMatchedIssueIDs []int64
 	var issueStats *issues_model.IssueStats
-	statsOpts := &issues_model.IssuesOptions{
+	listOpts := &issues_model.IssuesOptions{
 		RepoIDs:           []int64{repo.ID},
 		LabelIDs:          preparedLabelFilter.SelectedLabelIDs,
 		MilestoneIDs:      mileIDs,
@@ -474,14 +475,19 @@ func prepareIssueFilterAndList(ctx *context.Context, milestoneID int64, projectI
 		ReviewRequestedID: reviewRequestedID,
 		ReviewedID:        reviewedID,
 		IsPull:            isPullOption,
-		IssueIDs:          nil,
 		Priorities:        priorities,
 		PullChecks:        pullChecks,
 		PullReview:        pullReview,
 	}
+	if isPullOption.Has() && !isPullOption.Value() && !prepareIssueListFields(ctx, repo.ID, sortType, listOpts) {
+		return
+	}
+	ctx.Data["HasIssueFilters"] = keyword != "" || viewType != "all" || len(preparedLabelFilter.SelectedLabelIDs) > 0 ||
+		len(mileIDs) > 0 || len(projectIDs) > 0 || assigneeID != "" || posterUsername != "" ||
+		len(priorities) > 0 || pullChecks != "" || pullReview != "" || len(listOpts.FieldFilters) > 0
 
 	if keyword != "" {
-		keywordMatchedIssueIDs, _, err = issue_indexer.SearchIssues(ctx, issue_indexer.ToSearchOptions(keyword, statsOpts))
+		keywordMatchedIssueIDs, _, err := issue_indexer.SearchIssues(ctx, issue_indexer.ToSearchOptions(keyword, listOpts))
 		if err != nil {
 			if issue_indexer.IsAvailable(ctx) {
 				ctx.ServerErrorAuto(err)
@@ -493,16 +499,12 @@ func prepareIssueFilterAndList(ctx *context.Context, milestoneID int64, projectI
 		if len(keywordMatchedIssueIDs) == 0 {
 			// It did search with the keyword, but no issue found, just set issueStats to empty, then no need to do query again.
 			issueStats = &issues_model.IssueStats{}
-			// set keywordMatchedIssueIDs to empty slice, so we can distinguish it from "nil"
-			keywordMatchedIssueIDs = []int64{}
 		}
-		statsOpts.IssueIDs = keywordMatchedIssueIDs
+		listOpts.IssueIDs = keywordMatchedIssueIDs
 	}
 
 	if issueStats == nil {
-		// Either it did search with the keyword, and found some issues, it needs to get issueStats of these issues.
-		// Or the keyword is empty, so it doesn't need issueIDs as filter, just get issueStats with statsOpts.
-		issueStats, err = issues_model.GetIssueStats(ctx, statsOpts)
+		issueStats, err = issues_model.GetIssueStats(ctx, listOpts)
 		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return
@@ -516,8 +518,12 @@ func prepareIssueFilterAndList(ctx *context.Context, milestoneID int64, projectI
 		isShowClosed = optional.None[bool]()
 	}
 
-	if repo.IsTimetrackerEnabled(ctx) {
-		totalTrackedTime, err := issues_model.GetIssueTotalTrackedTime(ctx, statsOpts, isShowClosed)
+	total := issueStats.OpenCount + issueStats.ClosedCount
+	if isShowClosed.Has() {
+		total = util.Iif(isShowClosed.Value(), issueStats.ClosedCount, issueStats.OpenCount)
+	}
+	if total > 0 && repo.IsTimetrackerEnabled(ctx) {
+		totalTrackedTime, err := issues_model.GetIssueTotalTrackedTime(ctx, listOpts, isShowClosed)
 		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return
@@ -526,41 +532,16 @@ func prepareIssueFilterAndList(ctx *context.Context, milestoneID int64, projectI
 	}
 
 	// prepare pager
-	total := issueStats.OpenCount + issueStats.ClosedCount
-	if isShowClosed.Has() {
-		total = util.Iif(isShowClosed.Value(), issueStats.ClosedCount, issueStats.OpenCount)
-	}
 	page := max(ctx.FormInt("page"), 1)
 	pager := context.NewPagerBuilder(ctx).TotalCount(total).PerPageLimit(setting.UI.IssuePagingNum).CurPage(page).Build()
 
 	// prepare real issue list:
 	var issues issues_model.IssueList
-	if keywordMatchedIssueIDs == nil || len(keywordMatchedIssueIDs) > 0 {
-		// Either it did search with the keyword, and found some issues, then keywordMatchedIssueIDs is not null, it needs to use db indexer.
-		// Or the keyword is empty, it also needs to usd db indexer.
-		// In either case, no need to use keyword anymore
-		searchResult, err := db_indexer.GetIndexer().FindWithIssueOptions(ctx, &issues_model.IssuesOptions{
-			Paginator: &db.ListOptions{
-				Page:     pager.Paginator.Current(),
-				PageSize: setting.UI.IssuePagingNum,
-			},
-			RepoIDs:           []int64{repo.ID},
-			AssigneeID:        assigneeID,
-			PosterID:          posterUserID,
-			MentionedID:       mentionedID,
-			ReviewRequestedID: reviewRequestedID,
-			ReviewedID:        reviewedID,
-			MilestoneIDs:      mileIDs,
-			ProjectIDs:        projectIDs,
-			IsClosed:          isShowClosed,
-			IsPull:            isPullOption,
-			LabelIDs:          preparedLabelFilter.SelectedLabelIDs,
-			SortType:          sortType,
-			IssueIDs:          keywordMatchedIssueIDs,
-			Priorities:        priorities,
-			PullChecks:        pullChecks,
-			PullReview:        pullReview,
-		})
+	if total > 0 {
+		listOpts.Paginator = &db.ListOptions{Page: pager.Paginator.Current(), PageSize: setting.UI.IssuePagingNum}
+		listOpts.IsClosed = isShowClosed
+		listOpts.SortType = sortType
+		searchResult, err := db_indexer.GetIndexer().FindWithIssueOptions(ctx, listOpts)
 		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return
@@ -602,17 +583,6 @@ func prepareIssueFilterAndList(ctx *context.Context, milestoneID int64, projectI
 	}
 
 	if err := issues.LoadAttributes(ctx); err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-
-	var pullIDs []int64
-	for _, issue := range issues {
-		if issue.PullRequest != nil {
-			pullIDs = append(pullIDs, issue.PullRequest.ID)
-		}
-	}
-	if ctx.Data["QueuedPulls"], err = pull_model.GetQueuedPullIDs(ctx, pullIDs); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
@@ -672,25 +642,7 @@ func prepareIssueFilterAndList(ctx *context.Context, milestoneID int64, projectI
 
 	ctx.Data["IssueRefEndNames"], ctx.Data["IssueRefURLs"] = issue_service.GetRefEndNamesAndURLs(issues, ctx.Repo.RepoLink)
 
-	ctx.Data["ApprovalCounts"] = func(issueID int64, typ string) int64 {
-		counts, ok := approvalCounts[issueID]
-		if !ok || len(counts) == 0 {
-			return 0
-		}
-		reviewTyp := issues_model.ReviewTypeApprove
-		switch typ {
-		case "reject":
-			reviewTyp = issues_model.ReviewTypeReject
-		case "waiting":
-			reviewTyp = issues_model.ReviewTypeRequest
-		}
-		for _, count := range counts {
-			if count.Type == reviewTyp {
-				return count.Count
-			}
-		}
-		return 0
-	}
+	ctx.Data["ApprovalCounts"] = issue.ApprovalCountsFunc(approvalCounts)
 
 	retrieveProjectsForIssueList(ctx, repo)
 	if ctx.Written() {
@@ -775,7 +727,13 @@ func Issues(ctx *context.Context) {
 		return
 	}
 
-	ctx.Data["CanWriteIssuesOrPulls"] = ctx.Repo.Permission.CanWriteIssuesOrPulls(isPullList)
+	ctx.Data["CanWriteIssuesOrPulls"] = !ctx.Repo.Repository.IsArchived && ctx.Repo.Permission.CanWriteIssuesOrPulls(isPullList)
+	if ctx.Data["IsTableLayout"] == true {
+		prepareIssueTable(ctx)
+		if ctx.Written() {
+			return
+		}
+	}
 
 	ctx.HTML(http.StatusOK, tplIssues)
 }

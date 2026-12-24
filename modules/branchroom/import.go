@@ -40,7 +40,7 @@ func ImportPublicBase(ctx context.Context, public, restricted gitrepo.Repository
 
 	if _, _, err := gitcmd.NewCommand("remote", "remove", "origin").WithRepo(restricted).RunStdString(ctx); err != nil {
 		// the import itself succeeded; a stale origin config is cosmetic, so keep the store
-		log.Error("unable to remove Branchroom public remote origin: %v", err)
+		log.Error("unable to remove Cearta public remote origin: %v", err)
 	}
 	return nil
 }

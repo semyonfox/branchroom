@@ -1,5 +1,5 @@
 name: Feature Request
-description: Suggest an idea for Branchroom.
+description: Suggest an idea for Cearta.
 labels: ["type/proposal"]
 body:
   - type: markdown

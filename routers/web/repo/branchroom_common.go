@@ -10,7 +10,7 @@ import (
 )
 
 // branchroomPrivacyResponseWriter stamps surface-specific privacy headers onto
-// every response crossing a Branchroom transport route.
+// every response crossing a Cearta transport route.
 type branchroomPrivacyResponseWriter struct {
 	http.ResponseWriter
 	setHeaders func(http.Header)
@@ -48,7 +48,7 @@ func newBranchroomPrivacyResponseWriter(resp http.ResponseWriter, setHeaders fun
 }
 
 // isEligibleBranchroomDoer reports whether the signed-in identity may use any
-// Branchroom transport surface at all.
+// Cearta transport surface at all.
 func isEligibleBranchroomDoer(ctx *context.Context) bool {
 	doer := ctx.Doer
 	// system users such as Gitea Actions and deploy keys have negative IDs

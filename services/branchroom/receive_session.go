@@ -18,7 +18,7 @@ func ReconcileStaleReceiveSessions(ctx context.Context, staleAfter time.Duration
 
 func reconcileStaleReceiveSessions(ctx context.Context, now timeutil.TimeStamp, staleAfter time.Duration) (int64, error) {
 	if now <= 0 || staleAfter < time.Second {
-		return 0, util.NewInvalidArgumentErrorf("invalid Branchroom receive session reconciliation")
+		return 0, util.NewInvalidArgumentErrorf("invalid Cearta receive session reconciliation")
 	}
 	return branchroom_model.FailStaleClaimedReceiveSessions(ctx, now.AddDuration(-staleAfter))
 }

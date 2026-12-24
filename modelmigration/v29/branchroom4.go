@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base32"
+	"strings"
 
 	"gitea.dev/modelmigration/base"
 
@@ -48,6 +49,7 @@ func AddBranchroomWorkspaceRouteKey(ctx context.Context, x base.EngineMigration)
 	}
 	used := make(map[string]struct{}, len(workspaces))
 	for _, workspace := range workspaces {
+		workspace.RouteKey = strings.TrimSpace(workspace.RouteKey) // postgres pads the empty CHAR default with spaces
 		if workspace.RouteKey != "" {
 			used[workspace.RouteKey] = struct{}{}
 		}

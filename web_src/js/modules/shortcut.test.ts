@@ -76,6 +76,7 @@ test('ignores editing, modifiers, composition and repeated keydown events', () =
 test('keeps input focus, hint visibility and Escape behavior', () => {
   const input = document.querySelector('input')!;
   const kbd = document.querySelector('kbd')!;
+  press('Tab');
   expect(press('S').defaultPrevented).toBe(true);
   expect(document.activeElement).toBe(input);
   expect(kbd.classList.contains('tw-hidden')).toBe(true);

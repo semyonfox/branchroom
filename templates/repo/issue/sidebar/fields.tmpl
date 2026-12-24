@@ -1,0 +1,31 @@
+{{$shown := false}}{{range $cell := .Cells}}{{if or $.CanEdit $cell.Value}}{{$shown = true}}{{end}}{{end}}
+{{if $shown}}
+<section class="issue-sidebar-fields" aria-label="{{ctx.Locale.Tr "repo.issues.fields"}}">
+	<div class="task-sidebar-meta-grid">
+		{{range $cell := .Cells}}
+			{{$f := $cell.Field}}
+			{{if or $.CanEdit $cell.Value}}
+				<div>
+					<label class="tw-text-12 tw-text-text-light" for="issue-field-{{$f.ID}}">{{$f.Name}}</label>
+					{{if $.CanEdit}}
+						{{if eq $f.Kind "select"}}
+							<select id="issue-field-{{$f.ID}}" class="task-inline-select js-issue-field-input tw-mt-1 tw-w-full" data-url="{{$.Link}}/fields" data-field="{{$f.ID}}" data-value="{{$cell.Value}}">
+								<option value=""></option>
+								{{range $o := $f.Options}}<option value="{{$o.Name}}" {{if eq $o.Name $cell.Value}}selected{{end}}>{{$o.Name}}</option>{{end}}
+							</select>
+						{{else if eq $f.Kind "checkbox"}}
+							<div class="tw-mt-1"><input id="issue-field-{{$f.ID}}" type="checkbox" class="js-issue-field-input" data-url="{{$.Link}}/fields" data-field="{{$f.ID}}" data-value="{{$cell.Value}}" {{if $cell.Value}}checked{{end}}></div>
+						{{else}}
+							<input id="issue-field-{{$f.ID}}" class="task-inline-select js-issue-field-input tw-mt-1 tw-w-full" data-url="{{$.Link}}/fields" data-field="{{$f.ID}}" data-value="{{$cell.Value}}" value="{{$cell.Value}}"
+								{{if eq $f.Kind "number"}}type="number" step="any"{{else if eq $f.Kind "date"}}type="date"{{else}}type="text" maxlength="255"{{end}}>
+						{{end}}
+					{{else}}
+						<div class="tw-break-anywhere">{{if eq $f.Kind "checkbox"}}{{svg "octicon-check" 14}}{{else}}{{$cell.Value}}{{end}}</div>
+					{{end}}
+				</div>
+			{{end}}
+		{{end}}
+	</div>
+</section>
+<div class="divider"></div>
+{{end}}

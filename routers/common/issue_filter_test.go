@@ -6,8 +6,12 @@ package common
 import (
 	"testing"
 
+	"gitea.dev/models/db"
+	"gitea.dev/models/organization"
+	"gitea.dev/models/perm"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/optional"
 	"gitea.dev/modules/util"
 
 	"github.com/stretchr/testify/assert"
@@ -16,6 +20,9 @@ import (
 
 func TestSearchIssuesRepoIDs(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
+	// teams 8 and 9 grant units the way current teams do, not through the legacy team-wide mode
+	_, err := db.GetEngine(t.Context()).In("id", 8, 9).Cols("authorize").Update(&organization.Team{AccessMode: perm.AccessModeNone})
+	require.NoError(t, err)
 	publicOnlyUser2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
 	publicOnlyUser2.ExtDoerData = user_model.NewTokenExtDoerData(user_model.CredentialAccessToken, 1, "public-only,read:issue")
 
@@ -27,6 +34,7 @@ func TestSearchIssuesRepoIDs(t *testing.T) {
 		opts      SearchIssuesRepoIDsOptions
 		allPublic bool
 		want      []int64
+		exclude   []int64
 		wantErr   error
 	}{
 		{
@@ -65,6 +73,24 @@ func TestSearchIssuesRepoIDs(t *testing.T) {
 			want:   []int64{1, 2},
 		},
 		{
+			name:    "team without the issues unit", // user20 only reads code in repo 24 through team 9
+			doerID:  20,
+			opts:    SearchIssuesRepoIDsOptions{OwnerName: "org17", IsPull: optional.Some(false)},
+			exclude: []int64{24},
+		},
+		{
+			name:   "team with only the issues unit", // user2 reads issues in repo 24 through team 8, which has no pull requests
+			doerID: 2,
+			opts:   SearchIssuesRepoIDsOptions{OwnerName: "org17", IsPull: optional.Some(false)},
+			want:   []int64{24},
+		},
+		{
+			name:    "both types without the issues unit",
+			doerID:  20,
+			opts:    SearchIssuesRepoIDsOptions{OwnerName: "org17"},
+			exclude: []int64{24},
+		},
+		{
 			name:    "team without owner",
 			opts:    SearchIssuesRepoIDsOptions{TeamName: "team1"},
 			wantErr: util.ErrInvalidArgument,
@@ -86,6 +112,9 @@ func TestSearchIssuesRepoIDs(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tc.allPublic, allPublic)
 			assert.Subset(t, repoIDs, tc.want)
+			for _, id := range tc.exclude {
+				assert.NotContains(t, repoIDs, id)
+			}
 			if allPublic {
 				assert.NotContains(t, repoIDs, int64(1), "already matched by the indexer's is_public")
 			}

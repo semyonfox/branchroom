@@ -68,6 +68,15 @@ type swaggerParameterBodies struct {
 	EditLabelOption api.EditLabelOption
 
 	// in:body
+	CreateIssueFieldOption api.CreateIssueFieldOption
+	// in:body
+	EditIssueFieldOption api.EditIssueFieldOption
+	// in:body
+	SetIssueFieldsOption api.SetIssueFieldsOption
+	// in:body
+	ReportAgentRunOption api.ReportAgentRunOption
+
+	// in:body
 	MarkupOption api.MarkupOption
 	// in:body
 	MarkdownOption api.MarkdownOption
@@ -91,6 +100,9 @@ type swaggerParameterBodies struct {
 
 	// in:body
 	AddToMergeQueueOption api.AddToMergeQueueOption
+
+	// in:body
+	RebasePullRequestStackOption api.RebasePullRequestStackOption
 
 	// in:body
 	CreateReleaseOption api.CreateReleaseOption
@@ -190,6 +202,9 @@ type swaggerParameterBodies struct {
 	SubmitPullReviewOptions api.SubmitPullReviewOptions
 
 	// in:body
+	UpdatePullReviewOptions api.UpdatePullReviewOptions
+
+	// in:body
 	DismissPullReviewOptions api.DismissPullReviewOptions
 
 	// in:body
@@ -215,6 +230,9 @@ type swaggerParameterBodies struct {
 
 	// in:body
 	CreateWikiPageOptions api.CreateWikiPageOptions
+
+	// in:body
+	EditWikiPageOptions api.EditWikiPageOptions
 
 	// in:body
 	CreatePushMirrorOption api.CreatePushMirrorOption

@@ -111,3 +111,18 @@ func TestCanGithubEventMatch(t *testing.T) {
 		})
 	}
 }
+
+func TestCanTrigger(t *testing.T) {
+	for _, event := range []string{
+		"push", "pull_request", "pull_request_target", "issues", "issue_comment", "release", "schedule", "workflow_dispatch",
+		"workflow_call", "workflow_run", "create", "delete", "fork", "gollum", "registry_package", "merge_group", "pull_request_review", "pull_request_review_comment",
+	} {
+		assert.True(t, CanTrigger(event), event)
+	}
+	for _, event := range []string{
+		"deployment", "deployment_status", "check_run", "check_suite", "status", "repository_dispatch", "label", "milestone",
+		"discussion", "discussion_comment", "page_build", "public", "watch", "branch_protection_rule", "workflow_job",
+	} {
+		assert.False(t, CanTrigger(event), event)
+	}
+}

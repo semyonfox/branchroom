@@ -8,7 +8,7 @@
 #release-list .release-list-title {
   font-size: 2rem;
   font-weight: var(--font-weight-medium);
-  line-height: 24px;
+  line-height: 1.2;
   display: flex;
   align-items: center;
   gap: 0.25em;
@@ -23,6 +23,8 @@
 
 #release-list .release-entry .meta {
   flex: 0 0 150px;
+  min-width: 0;
+  overflow-wrap: anywhere;
   position: relative;
   text-align: right;
   display: flex;
@@ -44,6 +46,7 @@
   #release-list .release-entry .meta {
     margin-left: 6px;
     flex-direction: row;
+    flex-wrap: wrap;
     flex-basis: auto;
     display: flex;
     align-items: center;
@@ -57,6 +60,11 @@
   }
 }
 
+#release-list :is(.author, .ahead) a {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
 #release-list .release-entry .detail .author img {
   margin-bottom: 2px; /* the legacy trick to align the avatar vertically, no better solution at the moment */
 }
@@ -64,27 +72,74 @@
 #release-list .release-entry .attachment-list {
   border: 1px solid var(--color-border);
   border-radius: var(--border-radius);
+  margin-top: 8px;
 }
 
-#release-list .release-entry .attachment-list > .item > a {
+#release-list .attachment-list > .item {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 10px 12px;
+}
+
+#release-list .release-asset-name {
+  flex: 1 1 260px;
   min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+#release-list .release-asset-name strong {
+  display: block;
+  color: var(--color-text);
+}
+
+#release-list .release-asset-name strong + .release-asset-filename {
+  font-size: 13px;
 }
 
 #release-list .release-entry .attachment-list .attachment-right-info {
-  flex-shrink: 0;
-  gap: 12px;
+  color: var(--color-text-light);
+  font-size: 13px;
+  gap: 6px 10px;
 }
 
-#release-list .release-entry .detail .download[open] summary {
-  margin-bottom: 10px;
+#release-list .download {
+  margin-block: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border);
+  outline-offset: 4px;
+}
+
+#release-list .download h5 {
+  font-size: 16px;
+}
+
+#release-list .release-platform {
+  margin: 16px 0 4px;
+  font-size: 14px;
+}
+
+#release-list .release-platform-links {
+  gap: 4px 16px;
+  margin-top: 8px;
+}
+
+#release-list :is(.release-platform, .download, .release-notes) {
+  scroll-margin-top: 16px;
+}
+
+#release-list .source-archive summary {
+  min-height: 36px;
+  font-weight: var(--font-weight-semibold);
+}
+
+#release-list .source-archive[open] .octicon-chevron-right {
+  transform: rotate(90deg);
 }
 
 #release-list .download-icon {
   color: var(--color-text-light-1);
-}
-
-#release-list .release-entry .detail .download .list li:last-child {
-  border-bottom: none;
 }
 
 #tags-table .tag-list-row-title {
@@ -92,22 +147,18 @@
   font-weight: var(--font-weight-normal);
 }
 
-.release-notes-collapsed {
+.release-notes-body.markup-collapsed {
   max-height: 30lh;
-  overflow: hidden;
+  overflow: clip;
 }
 
 #release-list .release-notes {
   margin-block: 16px;
 }
 
-#release-list .attachment-right-info .button {
-  margin: 0;
-}
-
 @media (max-width: 767.98px) {
-  #release-list .attachment-list > .item > .release-asset-name {
-    flex-basis: 100%;
-    margin-bottom: 8px;
+  #release-list .attachment-right-info .button {
+    min-width: 40px;
+    min-height: 44px;
   }
 }

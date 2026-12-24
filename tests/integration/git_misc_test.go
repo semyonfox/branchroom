@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
+	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
@@ -21,6 +23,7 @@ import (
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestDataAsyncDoubleRead_Issue29101(t *testing.T) {
@@ -191,6 +194,13 @@ func TestAgitPullPush(t *testing.T) {
 					_, err = generateCommitWithNewData(t.Context(), testFileSizeSmall, dstPath, "user2@example.com", "User Two", "updated-")
 					assert.NoError(t, err)
 
+					// an approval of the new commit that is there before the push is processed
+					newCommitID, err := gitRepo.GetRefCommitID(t.Context(), "HEAD")
+					require.NoError(t, err)
+					require.NoError(t, db.Insert(t.Context(), &git_model.ProtectedBranch{RepoID: pr.BaseRepoID, RuleName: pr.BaseBranch, DismissStaleApprovals: true}))
+					newReview := &issues_model.Review{IssueID: pr.IssueID, ReviewerID: 4, Type: issues_model.ReviewTypeApprove, CommitID: newCommitID}
+					require.NoError(t, db.Insert(t.Context(), newReview))
+
 					err = gitcmd.NewCommand("push", "origin", "HEAD:refs/for/master/test-agit-review").
 						WithDir(dstPath).
 						RunWithStderr(t.Context())
@@ -222,9 +232,13 @@ func TestAgitPullPush(t *testing.T) {
 						IssueID: pr.IssueID,
 					})
 					assert.NoError(t, err)
-					assert.Len(t, reviews, 1)
+					assert.Len(t, reviews, 2)
 
 					assert.True(t, reviews[0].Stale, "Review should be marked as stale after AGit PR update")
+					assert.True(t, reviews[0].Dismissed)
+					newReview = unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: newReview.ID})
+					assert.False(t, newReview.Stale)
+					assert.False(t, newReview.Dismissed)
 
 					// The review commit ID should remain the same (pointing to the original commit)
 					assert.Equal(t, initialCommitID, reviews[0].CommitID, "Review commit ID should remain unchanged and point to original commit")

@@ -1,10 +1,9 @@
 {{$root := ctx.RootData -}}
 {{$listType := .listType -}}
 <div id="issue-list" class="flex-divided-list items-with-main">
-	{{$approvalCounts := $root.ApprovalCounts}}
 	{{range $issue := $root.Issues}}
-		{{$queued := and $issue.IsPull $root.QueuedPulls ($root.QueuedPulls.Contains $issue.PullRequest.ID)}}
-		<div class="item js-task-list-row" tabindex="-1" data-issue-index="{{$issue.Index}}" data-issue-priority="{{$issue.Priority}}" data-issue-peek-url="{{if $root.RepoLink}}{{$root.RepoLink}}{{else}}{{$issue.Repo.Link}}{{end}}/issues/{{$issue.Index}}/peek" data-issue-priority-url="{{if $root.RepoLink}}{{$root.RepoLink}}{{else}}{{$issue.Repo.Link}}{{end}}/issues/{{$issue.Index}}/priority">
+		<div class="item js-task-list-row" tabindex="-1" data-issue-index="{{$issue.Index}}" data-issue-priority="{{$issue.Priority}}" data-issue-peek-url="{{if $root.RepoLink}}{{$root.RepoLink}}{{else}}{{$issue.Repo.Link}}{{end}}/issues/{{$issue.Index}}/peek"
+			{{if or (ne $listType "repo") $root.CanWriteIssuesOrPulls}}data-issue-priority-url="{{if $root.RepoLink}}{{$root.RepoLink}}{{else}}{{$issue.Repo.Link}}{{end}}/issues/{{$issue.Index}}/priority"{{end}}>
 
 			<div class="item-leading">
 				{{/* using some tw helpers is the only way to align the checkbox */}}
@@ -12,7 +11,7 @@
 					{{if $root.CanWriteIssuesOrPulls}}
 						<input type="checkbox" autocomplete="off" class="issue-checkbox tw-mr-[14px]" data-issue-id="{{$issue.ID}}" aria-label="{{ctx.Locale.Tr "repo.issues.action_check"}}: {{$issue.Title}}">
 					{{end}}
-					{{if $queued}}<span data-tooltip-content="{{ctx.Locale.Tr "repo.pulls.merge_queue.state.queued"}}">{{svg "octicon-git-merge-queue" 16 "tw-text-yellow"}}</span>{{else}}{{template "shared/issueicon" $issue}}{{end}}
+					{{template "shared/issueicon" (dict "Issue" $issue)}}
 				</div>
 			</div>
 
@@ -34,7 +33,8 @@
 					</div>
 					{{end}}
 				</div>
-				<div class="item-body tw-gap-2">
+				<div class="item-body tw-gap-1">
+					{{$sep := HTMLFormat `<span aria-hidden="true">%s</span>` "·"}}
 					<a class="index flex-text-inline" href="{{if $issue.Link}}{{$issue.Link}}{{else}}{{$root.Link}}/{{$issue.Index}}{{end}}">
 						{{if eq $listType "dashboard"}}
 							{{$issue.Repo.FullName}}#{{$issue.Index}}
@@ -43,16 +43,7 @@
 						{{end}}
 					</a>
 
-					<div class="flex-text-inline">
-					{{$timeStr := DateUtils.TimeSince $issue.GetLastEventTimestamp}}
-					{{if $issue.OriginalAuthor}}
-						{{ctx.Locale.Tr $issue.GetLastEventLabelFake $timeStr $issue.OriginalAuthor}}
-					{{else if gt $issue.Poster.ID 0}}
-						{{ctx.Locale.Tr $issue.GetLastEventLabel $timeStr $issue.Poster.HomeLink $issue.Poster.GetDisplayName}}
-					{{else}}
-						{{ctx.Locale.Tr $issue.GetLastEventLabelFake $timeStr $issue.Poster.GetDisplayName}}
-					{{end}}
-					</div>
+					<div class="flex-text-inline">{{template "shared/issue_last_event" $issue}}</div>
 					{{if $root.TaskMetaMap}}
 						{{$tm := index $root.TaskMetaMap $issue.ID}}
 						{{if and $tm $tm.IssueType}}<span class="task-type-pill">{{$tm.IssueType}}</span>{{end}}
@@ -69,11 +60,13 @@
 							<span class="forge-chip{{if eq $facts.Trust "first-time contributor"}} forge-chip-new{{end}}">{{$facts.Trust}}</span>
 						</span>
 					{{end}}{{end}}
-					{{if $queued}}
-						<a class="flex-text-inline muted" href="{{$issue.PullRequest.BaseRepo.Link}}/queue/{{PathEscapeSegments $issue.PullRequest.BaseBranch}}" aria-label="{{ctx.Locale.Tr "repo.pulls.merge_queue.view_queued"}}">{{svg "octicon-git-merge-queue" 14}}{{ctx.Locale.Tr "repo.pulls.merge_queue.state.queued"}}</a>
+					{{if and $issue.PullRequest ($issue.PullRequest.InMergeQueue ctx)}}
+						{{$sep}}
+						<a class="muted" href="{{$issue.PullRequest.BaseRepo.Link}}/queue/{{PathEscapeSegments $issue.PullRequest.BaseBranch}}" aria-label="{{ctx.Locale.Tr "repo.pulls.merge_queue.view_queued"}}">{{ctx.Locale.Tr "repo.pulls.merge_queue.state.queued"}}</a>
 					{{end}}
 
 					{{if $issue.IsPull}}
+						{{$sep}}
 						<div class="branches flex-text-inline">
 							<div class="branch">
 								<a href="{{$issue.PullRequest.BaseRepo.Link}}/src/branch/{{PathEscapeSegments $issue.PullRequest.BaseBranch}}">
@@ -93,18 +86,21 @@
 						</div>
 					{{end}}
 					{{if and $issue.Milestone (ne $listType "milestone")}}
+						{{$sep}}
 						<a class="milestone flex-text-inline tw-max-w-[300px]" {{if $root.RepoLink}}href="{{$root.RepoLink}}/milestone/{{$issue.Milestone.ID}}"{{else}}href="{{$issue.Repo.Link}}/milestone/{{$issue.Milestone.ID}}"{{end}}>
 							{{svg "octicon-milestone" 14}}
 							<span class="gt-ellipsis">{{$issue.Milestone.Name}}</span>
 						</a>
 					{{end}}
 					{{range $project := $issue.Projects}}
+						{{$sep}}
 						<a class="project flex-text-inline tw-max-w-[300px]" href="{{$project.Link ctx}}">
 							{{svg $project.IconName 14}}
 							<span class="gt-ellipsis">{{$project.Title}}</span>
 						</a>
 					{{end}}
 					{{if $issue.Ref}}{{/* TODO: ISSUE-SIDEBAR-REF-SELECTOR: see "repo/issue/branch_selector_field.tmpl" */}}
+						{{$sep}}
 						<a class="ref flex-text-inline tw-max-w-[300px]" {{if $root.RepoLink}}href="{{index $root.IssueRefURLs $issue.ID}}"{{else}}href="{{$issue.Repo.Link}}{{index $root.IssueRefURLs $issue.ID}}"{{end}}>
 							{{svg "octicon-git-branch" 14}}
 							<span class="gt-ellipsis">{{index $root.IssueRefEndNames $issue.ID}}</span>
@@ -113,6 +109,7 @@
 					{{$tasks := $issue.GetTasks}}
 					{{if gt $tasks 0}}
 						{{$tasksDone := $issue.GetTasksDone}}
+						{{$sep}}
 						<span class="checklist flex-text-inline">
 							{{svg "octicon-checklist" 14}}{{$tasksDone}} / {{$tasks}}
 							<progress value="{{$tasksDone}}" max="{{$tasks}}"></progress>
@@ -127,34 +124,16 @@
 						{{end}}
 					{{end}}
 					{{if ne $issue.DeadlineUnix 0}}
+						{{$sep}}
 						<span class="due-date flex-text-inline {{if and $issue.IsOverdue (not $issue.IsClosed)}}tw-text-red tw-font-semibold{{end}}" data-tooltip-content="{{ctx.Locale.Tr "repo.issues.due_date"}}">
 							{{svg "octicon-calendar" 14}}
 							{{DateUtils.AbsoluteShort $issue.DeadlineUnix}}
 						</span>
 					{{end}}
 					{{if $issue.IsPull}}
-						{{$approveOfficial := call $approvalCounts $issue.ID "approve"}}
-						{{$rejectOfficial := call $approvalCounts $issue.ID "reject"}}
-						{{$waitingOfficial := call $approvalCounts $issue.ID "waiting"}}
-						{{if gt $approveOfficial 0}}
-							<span class="approvals green flex-text-inline">
-								{{svg "octicon-check" 14}}
-								{{ctx.Locale.TrN $approveOfficial "repo.pulls.approve_count_1" "repo.pulls.approve_count_n" $approveOfficial}}
-							</span>
-						{{end}}
-						{{if gt $rejectOfficial 0}}
-							<span class="rejects red flex-text-inline">
-								{{svg "octicon-diff" 14}}
-								{{ctx.Locale.TrN $rejectOfficial "repo.pulls.reject_count_1" "repo.pulls.reject_count_n" $rejectOfficial}}
-							</span>
-						{{end}}
-						{{if gt $waitingOfficial 0}}
-							<span class="waiting flex-text-inline">
-								{{svg "octicon-eye" 14}}
-								{{ctx.Locale.TrN $waitingOfficial "repo.pulls.waiting_count_1" "repo.pulls.waiting_count_n" $waitingOfficial}}
-							</span>
-						{{end}}
+						{{template "shared/issue_approvals" dict "Issue" $issue "Sep" $sep}}
 						{{if and (not $issue.PullRequest.HasMerged) $issue.PullRequest.ConflictedFiles}}
+							{{$sep}}
 							<span class="conflicting flex-text-inline">
 								{{svg "octicon-x" 14}}
 								{{ctx.Locale.TrN (len $issue.PullRequest.ConflictedFiles) "repo.pulls.num_conflicting_files_1" "repo.pulls.num_conflicting_files_n" (len $issue.PullRequest.ConflictedFiles)}}
@@ -185,10 +164,27 @@
 			{{end}}
 		</div>
 	{{else}}
-		<div class="tw-text-center tw-p-8">
-			<h3 class="tw-my-4">{{ctx.Locale.Tr "repo.issues.filter_no_results"}}</h3>
-			<p class="tw-text-placeholder-text">{{ctx.Locale.Tr "repo.issues.filter_no_results_placeholder"}}</p>
-		</div>
+		{{if not $root.IssueIndexerUnavailable}}
+			<div class="tw-text-center tw-p-8">
+				{{if .empty}}
+					{{if $root.PageIsPullList}}
+						{{svg "octicon-git-pull-request" 24 "tw-text-text-light"}}
+						<h3 class="tw-my-4">{{ctx.Locale.Tr "repo.pulls.empty"}}</h3>
+						<p class="tw-text-text-light">{{ctx.Locale.Tr "repo.pulls.empty_hint"}}</p>
+					{{else}}
+						{{svg "octicon-issue-opened" 24 "tw-text-text-light"}}
+						<h3 class="tw-my-4">{{ctx.Locale.Tr "repo.issues.empty"}}</h3>
+						<p class="tw-text-text-light">{{ctx.Locale.Tr "repo.issues.empty_hint"}}</p>
+					{{end}}
+				{{else if and (eq $listType "repo") (not $root.HasIssueFilters)}}
+					<h3 class="tw-my-4">{{ctx.Locale.Tr (Iif $root.PageIsPullList "repo.pulls.empty_state" "repo.issues.empty_state")}}</h3>
+					<a href="{{$root.Link}}?state=all">{{ctx.Locale.Tr (Iif $root.PageIsPullList "repo.pulls.view_all_states" "repo.issues.view_all_states")}}</a>
+				{{else}}
+					<h3 class="tw-my-4">{{ctx.Locale.Tr "repo.issues.filter_no_results"}}</h3>
+					<p class="tw-text-text-light">{{ctx.Locale.Tr "repo.issues.filter_no_results_placeholder"}}</p>
+				{{end}}
+			</div>
+		{{end}}
 	{{end}}
 	{{if $root.IssueIndexerUnavailable}}
 		<div class="ui error message">

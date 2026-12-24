@@ -13,6 +13,7 @@ import (
 	"gitea.dev/models/perm"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
@@ -105,6 +106,7 @@ func Environment(ctx *context.Context) {
 	ctx.Data["Environment"] = env
 	ctx.Data["EnvironmentLink"] = environmentsLink(ctx) + "/" + env.Name
 	ctx.Data["ValueMaxLength"] = actions_model.EnvironmentValueMaxLength
+	ctx.Data["CanEncryptValues"] = setting.HasSecretKey()
 
 	values, err := actions_model.EnvironmentValueNames(ctx, env)
 	if err != nil {

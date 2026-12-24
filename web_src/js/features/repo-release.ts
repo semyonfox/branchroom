@@ -1,32 +1,26 @@
 import {POST} from '../modules/fetch.ts';
 import {hideToastsAll, showErrorToast} from '../modules/toast.ts';
 import {getComboMarkdownEditor} from './comp/ComboMarkdownEditor.ts';
-import {hideElem, showElem, generateElemId} from '../utils/dom.ts';
-import {fomanticQuery} from '../modules/fomantic/base.ts';
+import {createElementFromAttrs, hideElem} from '../utils/dom.ts';
+import {initDropdown} from '../modules/dropdown.ts';
+import {initMarkupExpansion, findMarkupAnchor} from '../markup/anchors.ts';
 import {hideModal, showModal} from '../modules/modal.ts';
 import {registerGlobalEventFunc, registerGlobalInitFunc} from '../modules/observer.ts';
-import {htmlEscape} from '../utils/html.ts';
 import {compareVersions} from 'compare-versions';
 
 export function initRepoReleaseNew() {
   registerGlobalInitFunc('initReleaseNotes', (detail: HTMLElement) => {
     const notes = detail.querySelector<HTMLElement>('.release-notes')!;
-    const content = notes.querySelector<HTMLElement>('.markup')!;
-    const button = notes.querySelector<HTMLButtonElement>('button')!;
-    const limit = Number.parseFloat(getComputedStyle(content).lineHeight) * 30;
-    if (content.scrollHeight <= limit) return;
-    content.id = generateElemId('release-notes-');
-    button.setAttribute('aria-controls', content.id);
-    content.classList.add('release-notes-collapsed');
-    showElem(button);
-    if (detail.getAttribute('data-promote-downloads') === 'true') {
-      notes.before(detail.querySelector('.download')!);
+    const body = notes.querySelector<HTMLElement>('.release-notes-body')!;
+    const button = notes.querySelector<HTMLButtonElement>('button[data-show-more]')!;
+    // multiple releases can have headings with the same name. Open the right tag before jumping
+    const releaseLink = notes.getAttribute('data-release-link');
+    if (releaseLink) {
+      for (const link of body.querySelectorAll<HTMLAnchorElement>('a[href^="#"]')) {
+        if (link.hash && !findMarkupAnchor(link.hash.substring(1))) link.href = releaseLink + link.hash;
+      }
     }
-    button.addEventListener('click', () => {
-      const collapsed = content.classList.toggle('release-notes-collapsed');
-      button.setAttribute('aria-expanded', String(!collapsed));
-      button.textContent = button.getAttribute(collapsed ? 'data-show-more' : 'data-show-less');
-    });
+    initMarkupExpansion(body, button, Number.parseFloat(getComputedStyle(body).lineHeight) * 30);
   });
   registerGlobalEventFunc('click', 'onReleaseEditAttachmentDelete', (el) => {
     const uuid = el.getAttribute('data-uuid')!;
@@ -104,15 +98,15 @@ function initGenerateReleaseNotes(elForm: HTMLFormElement) {
   const generateUrl = buttonShowModal.getAttribute('data-generate-url')!;
 
   const elModal = document.querySelector<HTMLDialogElement>('#generate-release-notes-modal')!;
+  const previousTagDropdown = initDropdown(elModal.querySelector('.ui.dropdown')!);
 
   const doSubmit = async (tagName: string) => {
-    const elPreviousTag = elModal.querySelector<HTMLSelectElement>('[name=previous_tag]')!;
     const comboEditor = getComboMarkdownEditor(elForm.querySelector<HTMLElement>('.combo-markdown-editor'))!;
 
     const form = new URLSearchParams();
     form.set('tag_name', tagName);
     form.set('tag_target', targetInput.value);
-    form.set('previous_tag', elPreviousTag.value);
+    form.set('previous_tag', previousTagDropdown.input!.value);
 
     elModal.classList.add('loading', 'disabled');
     try {
@@ -137,7 +131,6 @@ function initGenerateReleaseNotes(elForm: HTMLFormElement) {
     }
   };
 
-  let inited = false;
   const doShowModal = () => {
     const tagName = tagNameInput.value.trim();
     if (!tagName) {
@@ -148,13 +141,8 @@ function initGenerateReleaseNotes(elForm: HTMLFormElement) {
     }
 
     const existingTags = getReleaseFormExistingTags(elForm);
-    const $dropdown = fomanticQuery(elModal.querySelector('[name=previous_tag]')!);
-    if (!inited) {
-      inited = true;
-      const values = existingTags.map((tagName) => ({name: htmlEscape(tagName), value: tagName})); // ATTENTION: dropdown takes the "name" input as raw HTML
-      $dropdown.dropdown('change values', values);
-    }
-    $dropdown.dropdown('set selected', guessPreviousReleaseTag(tagName, existingTags));
+    previousTagDropdown.setItems(existingTags.map((tagName) => createElementFromAttrs('div', {class: 'item', 'data-value': tagName}, tagName)));
+    previousTagDropdown.setValue(guessPreviousReleaseTag(tagName, existingTags));
 
     showModal(elModal, {
       onApprove: () => {

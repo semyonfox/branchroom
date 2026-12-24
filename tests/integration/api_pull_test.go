@@ -8,24 +8,31 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
+	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
 	unit_model "gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	webhook_model "gitea.dev/models/webhook"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/optional"
+	"gitea.dev/modules/queue"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
+	webhook_module "gitea.dev/modules/webhook"
 	"gitea.dev/services/convert"
 	"gitea.dev/services/forms"
 	"gitea.dev/services/gitdiff"
@@ -38,6 +45,71 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestBranchroomPullStack(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	const path = "/api/v1/repos/user2/repo1/pulls/3/stack"
+	get := func(query string) api.PullRequestStack {
+		resp := MakeRequest(t, NewRequest(t, "GET", path+query), http.StatusOK)
+		stack := DecodeJSON(t, resp, api.PullRequestStack{})
+		assert.Equal(t, strconv.Itoa(stack.Total), resp.Header().Get("X-Total-Count"))
+		return stack
+	}
+	stack := get("")
+	require.Len(t, stack.Layers, 2)
+	assert.False(t, stack.Partial)
+	assert.EqualValues(t, 3, stack.Layers[0].Index)
+	assert.Equal(t, "issue3", stack.Layers[0].Title)
+	assert.Equal(t, &api.PullRequestStackNext{Action: "review", Index: 3, Base: "master"}, stack.Next)
+	assert.EqualValues(t, 3, stack.Layers[1].DependsOn)
+	assert.Equal(t, stack.Layers[0].Head, stack.Layers[1].Base)
+	second := get("?page=2&limit=1")
+	assert.Equal(t, stack.Layers[1:], second.Layers)
+	assert.Equal(t, stack.Next, second.Next)
+	assert.Empty(t, get("?page=3&limit=1").Layers)
+	page := MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/pulls/5/stack"), http.StatusOK)
+	doc := NewHTMLParser(t, page.Body)
+	assert.Equal(t, 2, doc.doc.Find(".forge-stack-list > li").Length())
+	assert.Equal(t, 1, doc.doc.Find(`[aria-current="step"] a[href="/user2/repo1/pulls/5/files"]`).Length())
+	for _, tab := range []string{"files", "commits"} {
+		page := MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/pulls/3/"+tab), http.StatusOK)
+		neighbour := NewHTMLParser(t, page.Body).doc.Find(`.forge-stack-nav a[href="/user2/repo1/pulls/5/` + tab + `"]`)
+		assert.Equal(t, 1, neighbour.Length())
+		assert.Equal(t, "#5 "+stack.Layers[1].Title, neighbour.AttrOr("aria-label", ""))
+	}
+
+	sibling := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 1})
+	sibling.BaseBranch = "branch2"
+	sibling.HasMerged = false
+	require.NoError(t, sibling.UpdateCols(t.Context(), "base_branch", "has_merged"))
+	split := get("")
+	assert.True(t, split.Partial)
+	assert.Nil(t, split.Next)
+	assert.Empty(t, split.Layers)
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
+	child := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 5})
+	for _, peer := range []*issues_model.PullRequest{sibling, pr, child} {
+		peer.BaseBranch = "release"
+		require.NoError(t, peer.UpdateCols(t.Context(), "base_branch"))
+	}
+	peers := get("")
+	assert.False(t, peers.Partial)
+	assert.Empty(t, peers.Layers)
+	child.BaseBranch = "branch2"
+	require.NoError(t, child.UpdateCols(t.Context(), "base_branch"))
+	sibling.HasMerged = true
+	require.NoError(t, sibling.UpdateCols(t.Context(), "has_merged"))
+
+	pr.BaseBranch = "pr-to-update"
+	require.NoError(t, pr.UpdateCols(t.Context(), "base_branch"))
+	cycle := get("")
+	assert.True(t, cycle.Partial)
+	assert.Empty(t, cycle.Layers)
+	pr.BaseBranch = "master"
+	pr.HasMerged = true
+	require.NoError(t, pr.UpdateCols(t.Context(), "base_branch", "has_merged"))
+	assert.Empty(t, get("").Layers)
+}
 
 func TestAPIViewPulls(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
@@ -126,6 +198,12 @@ func TestAPIViewPulls(t *testing.T) {
 			}))
 	}
 
+	pull = pulls[2]
+	assert.True(t, pull.HasMerged)
+	if assert.NotNil(t, pull.MergedBy) {
+		assert.EqualValues(t, 2, pull.MergedBy.ID)
+	}
+
 	pull = pulls[0]
 	assert.EqualValues(t, 1, pull.Poster.ID)
 	assert.Len(t, pull.RequestedReviewers, 2)
@@ -176,6 +254,21 @@ func TestAPIViewPulls(t *testing.T) {
 			}
 			assert.ElementsMatch(t, want, indexes, query)
 		}
+	})
+
+	t.Run("RequestedReviewersTeams", func(t *testing.T) {
+		writeToken := getTokenForLoggedInUser(t, ctx.Session, auth_model.AccessTokenScopeWriteRepository)
+		req := NewRequestWithJSON(t, http.MethodPost, "/api/v1/repos/org3/repo3/pulls/2/requested_reviewers", &api.PullReviewRequestOptions{
+			TeamReviewers: []string{"team1"},
+		}).AddTokenAuth(writeToken)
+		MakeRequest(t, req, http.StatusCreated)
+
+		req = NewRequest(t, "GET", "/api/v1/repos/org3/repo3/pulls").AddTokenAuth(ctx.Token)
+		listed := DecodeJSON(t, ctx.Session.MakeRequest(t, req, http.StatusOK), []*api.PullRequest{})
+		require.Len(t, listed, 1)
+		require.Len(t, listed[0].RequestedReviewersTeams, 1)
+		assert.Equal(t, "team1", listed[0].RequestedReviewersTeams[0].Name)
+		assert.Equal(t, "org3", listed[0].RequestedReviewersTeams[0].Organization.UserName)
 	})
 
 	t.Run("APIViewPullsByBaseHead", func(t *testing.T) {
@@ -290,7 +383,15 @@ func TestAPIMergePull(t *testing.T) {
 			return &prDTO
 		}
 
-		performMerge := func(t *testing.T, prIndex int64, params map[string]any, optExpectedStatus ...int) {
+		createChild := func(t *testing.T, parent *api.PullRequest, branch string) api.PullRequest {
+			t.Helper()
+			testCreateFileInBranch(t, owner, repo, createFileInBranchOptions{OldBranch: parent.Head.Ref, NewBranch: branch}, map[string]string{branch + ".txt": "next change"})
+			child, err := doAPICreatePullRequest(apiCtx, owner.Name, repo.Name, parent.Head.Ref, branch)(t)
+			require.NoError(t, err)
+			return child
+		}
+
+		performMerge := func(t *testing.T, prIndex int64, params map[string]any, optExpectedStatus ...int) *httptest.ResponseRecorder {
 			req := NewRequestWithJSON(t, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/merge", owner.Name, repo.Name, prIndex), params).AddTokenAuth(apiCtx.Token)
 			expectedStatus := util.OptionalArg(optExpectedStatus, http.StatusOK)
 			resp := MakeRequest(t, req, expectedStatus)
@@ -303,22 +404,65 @@ func TestAPIMergePull(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, &sha, merged.MergedCommitID)
 			}
+			return resp
 		}
 
 		t.Run("Normal", func(t *testing.T) {
 			newBranch := "test-pull-1"
 			prDTO := createTestBranchPR(t, newBranch)
-			performMerge(t, prDTO.Index, map[string]any{"do": "merge", "delete_branch_after_merge": false})
+			performMerge(t, prDTO.Index, map[string]any{"do": "merge", "head_commit_id": prDTO.Head.Sha, "expected_base": "old-target"}, http.StatusConflict)
+			performMerge(t, prDTO.Index, map[string]any{"do": "merge", "delete_branch_after_merge": false, "expected_base": repo.DefaultBranch})
 			checkBranchExists(t, newBranch, http.StatusOK)
 			// try to merge again, make sure we cannot perform a merge on the same PR
 			performMerge(t, prDTO.Index, map[string]any{"do": "merge"}, http.StatusMethodNotAllowed)
 		})
 
+		t.Run("ContinueStack", func(t *testing.T) {
+			parent := createTestBranchPR(t, "stack-parent")
+			child := createChild(t, parent, "stack-child")
+			performMerge(t, parent.Index, map[string]any{"do": "merge", "delete_branch_after_merge": false})
+			parentPage := apiCtx.Session.MakeRequest(t, NewRequestf(t, "GET", "/user2/repo1/pulls/%d", parent.Index), http.StatusOK)
+			doc := NewHTMLParser(t, parentPage.Body).doc
+			assert.Contains(t, doc.Find(".forge-next-step").Text(), fmt.Sprintf("PR #%d is next", child.Index))
+			assert.NotEmpty(t, doc.Find(".delete-branch-after-merge").AttrOr("data-modal-confirm-content", ""))
+			for _, index := range []int64{parent.Index, child.Index} {
+				resp := MakeRequest(t, NewRequestf(t, "GET", "/api/v1/repos/user2/repo1/pulls/%d/stack", index), http.StatusOK)
+				stack := DecodeJSON(t, resp, api.PullRequestStack{})
+				require.Len(t, stack.Layers, 1)
+				assert.Equal(t, child.Index, stack.Layers[0].Index)
+				assert.Equal(t, parent.Head.Ref, stack.Layers[0].Base)
+				assert.Equal(t, &api.PullRequestStackNext{Action: "retarget", Index: child.Index, MergedIndex: parent.Index, Base: repo.DefaultBranch}, stack.Next)
+			}
+			target := fmt.Sprintf("/user2/repo1/pull/%d/target_branch", child.Index)
+			snapshot := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: child.ID})
+			form := map[string]string{"target_branch": repo.DefaultBranch, "stack_parent": strconv.FormatInt(parent.Index, 10), "head_commit_id": parent.Head.Sha}
+			apiCtx.Session.MakeRequest(t, NewRequestWithValues(t, "POST", target, form), http.StatusConflict)
+			form["head_commit_id"] = child.Head.Sha
+			apiCtx.Session.MakeRequest(t, NewRequestWithValues(t, "POST", target, form), http.StatusOK)
+			apiCtx.Session.MakeRequest(t, NewRequestWithValues(t, "POST", target, form), http.StatusConflict)
+			err := pull_service.Merge(t.Context(), snapshot, owner, repo_model.MergeStyleMerge, child.Head.Sha, "reviewed before retarget", false)
+			require.ErrorIs(t, err, pull_service.ErrTargetChanged)
+			resp := MakeRequest(t, NewRequestf(t, "GET", "/api/v1/repos/user2/repo1/pulls/%d/stack", parent.Index), http.StatusOK)
+			assert.Equal(t, &api.PullRequestStackNext{Action: "review", Index: child.Index, Base: repo.DefaultBranch}, DecodeJSON(t, resp, api.PullRequestStack{}).Next)
+			stale := map[string]any{"do": "merge", "expected_base": parent.Head.Ref, "head_commit_id": child.Head.Sha}
+			performMerge(t, child.Index, stale, http.StatusConflict)
+			stale["expected_base"] = repo.DefaultBranch
+			performMerge(t, child.Index, stale)
+		})
+
 		t.Run("DeleteBranchAfterMergeByDefault", func(t *testing.T) {
 			newBranch := "test-pull-2"
 			prDTO := createTestBranchPR(t, newBranch)
+			child := createChild(t, prDTO, "follow-up")
+			require.NoError(t, pull_model.ScheduleAutoMerge(t.Context(), owner, child.ID, repo_model.MergeStyleMerge, "merge into the feature branch", false))
 			performMerge(t, prDTO.Index, map[string]any{"do": "merge"})
+			require.NoError(t, queue.GetManager().FlushAll(t.Context(), 5*time.Second))
 			checkBranchExists(t, newBranch, http.StatusNotFound)
+			unittest.AssertNotExistsBean(t, &pull_model.AutoMerge{PullID: child.ID})
+			current := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: child.ID})
+			unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: current.IssueID, Type: issues_model.CommentTypePRUnScheduledToAutoMerge, Content: "base_changed"})
+			assert.Equal(t, repo.DefaultBranch, current.BaseBranch)
+			assert.False(t, current.HasMerged)
 		})
 
 		t.Run("DeleteBranchAfterMergeDisabledByRepoSettings", func(t *testing.T) {
@@ -341,14 +485,44 @@ func TestAPIMergePull(t *testing.T) {
 		})
 
 		t.Run("SquashMergePreservesFormMessage", func(t *testing.T) {
-			req := NewRequestWithValues(t, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/merge", owner.Name, repo.Name, createTestBranchPR(t, "squash-form-message").Index), map[string]string{
-				"do":                  "squash",
-				"merge_message_field": "custom squash message",
+			parent := createTestBranchPR(t, "squash-form-message")
+			child := createChild(t, parent, "after-squash")
+			req := NewRequestWithValues(t, http.MethodPost, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d/merge", owner.Name, repo.Name, parent.Index), map[string]string{
+				"do":                        "squash",
+				"merge_message_field":       "custom squash message",
+				"delete_branch_after_merge": "false",
 			}).AddTokenAuth(apiCtx.Token)
 			MakeRequest(t, req, http.StatusOK)
 
 			req = NewRequestf(t, http.MethodGet, "/api/v1/repos/%s/%s/git/commits/%s", owner.Name, repo.Name, repo.DefaultBranch).AddTokenAuth(apiCtx.Token)
 			assert.Contains(t, DecodeJSON(t, MakeRequest(t, req, http.StatusOK), &api.Commit{}).RepoCommit.Message, "\n\ncustom squash message")
+			resp := MakeRequest(t, NewRequestf(t, "GET", "/api/v1/repos/user2/repo1/pulls/%d/stack", child.Index), http.StatusOK)
+			assert.Equal(t, &api.PullRequestStackNext{Action: "rebase", Index: child.Index, MergedIndex: parent.Index, Base: repo.DefaultBranch}, DecodeJSON(t, resp, api.PullRequestStack{}).Next)
+
+			rebase := func(head string, status int) {
+				body := api.RebasePullRequestStackOption{HeadCommitIDs: []string{head}}
+				MakeRequest(t, NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/user2/repo1/pulls/%d/stack/rebase", child.Index), body).AddTokenAuth(apiCtx.Token), status)
+			}
+			rebase(parent.Head.Sha, http.StatusConflict)
+			rebase(child.Head.Sha, http.StatusOK)
+			resp = MakeRequest(t, NewRequestf(t, "GET", "/api/v1/repos/user2/repo1/pulls/%d", child.Index), http.StatusOK)
+			assert.Equal(t, repo.DefaultBranch, DecodeJSON(t, resp, &api.PullRequest{}).Base.Ref)
+			resp = MakeRequest(t, NewRequestf(t, "GET", "/api/v1/repos/user2/repo1/pulls/%d/files", child.Index), http.StatusOK)
+			changed := DecodeJSON(t, resp, []*api.ChangedFile{})
+			require.Len(t, changed, 1)
+			assert.Equal(t, "after-squash.txt", changed[0].Filename)
+			rebase(child.Head.Sha, http.StatusConflict)
+		})
+
+		t.Run("MergeStyleValidationAndDefault", func(t *testing.T) {
+			prUnit := unittest.AssertExistsAndLoadBean(t, &repo_model.RepoUnit{RepoID: repo.ID, Type: unit_model.TypePullRequests})
+			prUnit.PullRequestsConfig().AllowMerge = false
+			prUnit.PullRequestsConfig().DefaultMergeStyle = repo_model.MergeStyleSquash
+			require.NoError(t, repo_model.UpdateRepoUnitConfig(t.Context(), prUnit))
+
+			resp := performMerge(t, createTestBranchPR(t, "test-pull-invalid-style").Index, map[string]any{"do": "merge", "merge_when_checks_succeed": true}, http.StatusBadRequest)
+			assert.Equal(t, "You cannot use this merge option for this pull request.", DecodeJSON(t, resp, &api.APIError{}).Message)
+			performMerge(t, createTestBranchPR(t, "test-pull-default-style").Index, map[string]any{})
 		})
 	})
 }
@@ -600,6 +774,19 @@ func TestAPIEditPull(t *testing.T) {
 	MakeRequest(t, req, http.StatusCreated)
 	issue = unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: pull.IssueID})
 	assert.Zero(t, issue.DeadlineUnix)
+
+	require.NoError(t, db.Insert(t.Context(), &webhook_model.Webhook{
+		RepoID:      repo10.ID,
+		URL:         "http://localhost/gitea-test-webhook-pull-label",
+		ContentType: webhook_model.ContentTypeJSON,
+		Events:      `{"send_everything":true}`,
+		IsActive:    true,
+	}))
+	req = NewRequestWithJSON(t, http.MethodPatch, fmt.Sprintf("/api/v1/repos/%s/%s/pulls/%d", owner10.Name, repo10.Name, pull.Index), &api.EditPullRequestOption{
+		Labels: []int64{5},
+	}).AddTokenAuth(token)
+	MakeRequest(t, req, http.StatusCreated)
+	unittest.AssertExistsAndLoadBean(t, &webhook_model.HookTask{EventType: webhook_module.HookEventPullRequestLabel})
 
 	t.Run("PullContentVersion", func(t *testing.T) {
 		testAPIPullContentVersion(t, pull.ID)

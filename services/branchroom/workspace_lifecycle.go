@@ -31,11 +31,11 @@ const (
 
 var (
 	// ErrWorkspaceQuotaReached denies provisioning without revealing quota state,
-	// surfacing like every other Branchroom not-exist denial.
-	ErrWorkspaceQuotaReached = util.ErrorWrap(util.ErrNotExist, "Branchroom workspace does not exist")
+	// surfacing like every other Cearta not-exist denial.
+	ErrWorkspaceQuotaReached = util.ErrorWrap(util.ErrNotExist, "Cearta workspace does not exist")
 	// ErrWorkspacePurgeStoreFailed leaves the mapping untouched when the filesystem
 	// store could not be removed, so purge stays crash-safe by ordering.
-	ErrWorkspacePurgeStoreFailed = errors.New("unable to remove Branchroom restricted store")
+	ErrWorkspacePurgeStoreFailed = errors.New("unable to remove Cearta restricted store")
 )
 
 type RetireWorkspaceRequest struct {
@@ -69,7 +69,7 @@ func RetireWorkspace(ctx context.Context, request RetireWorkspaceRequest) (*bran
 		return nil, err
 	}
 	return db.WithTx2(ctx, func(txCtx context.Context) (*branchroom_model.Workspace, error) {
-		scope, err := requireActiveScopeTx(txCtx, request.RepoID, request.Actor, request.ScopeID, "Branchroom workspace does not exist")
+		scope, err := requireActiveScopeTx(txCtx, request.RepoID, request.Actor, request.ScopeID, "Cearta workspace does not exist")
 		if err != nil {
 			return nil, err
 		}
@@ -149,7 +149,7 @@ func PurgeWorkspace(ctx context.Context, request PurgeWorkspaceRequest) (*branch
 
 func capturePurgeableWorkspace(ctx context.Context, request PurgeWorkspaceRequest) (*branchroom_model.Workspace, error) {
 	return db.WithTx2(ctx, func(txCtx context.Context) (*branchroom_model.Workspace, error) {
-		err := requireScopeOwnerTx(txCtx, request.RepoID, request.Actor, "Branchroom workspace does not exist")
+		err := requireScopeOwnerTx(txCtx, request.RepoID, request.Actor, "Cearta workspace does not exist")
 		if err != nil {
 			return nil, err
 		}
@@ -190,13 +190,13 @@ func removeRestrictedStore(ctx context.Context, storeID string) error {
 	}
 	if exists {
 		if err := git.DeleteRepository(ctx, restricted); err != nil {
-			log.Error("Unable to remove Branchroom restricted store %s: %v", storeID, err)
+			log.Error("Unable to remove Cearta restricted store %s: %v", storeID, err)
 			return ErrWorkspacePurgeStoreFailed
 		}
 	}
 	hookDir := filepath.Join(setting.Branchroom.RestrictedRepoRootPath, ".branchroom-hooks", storeID)
 	if err := os.RemoveAll(hookDir); err != nil {
-		log.Error("Unable to remove Branchroom restricted hook directory %s: %v", hookDir, err)
+		log.Error("Unable to remove Cearta restricted hook directory %s: %v", hookDir, err)
 		return ErrWorkspacePurgeStoreFailed
 	}
 	return nil
@@ -214,7 +214,7 @@ func RetryWorkspaceProvisioning(ctx context.Context, request RetryWorkspaceProvi
 	if err != nil {
 		return nil, err
 	} else if !owner {
-		return nil, util.NewNotExistErrorf("Branchroom workspace does not exist")
+		return nil, util.NewNotExistErrorf("Cearta workspace does not exist")
 	}
 	repository, err := repo_model.GetRepositoryByID(ctx, request.RepoID)
 	if err != nil {
@@ -255,7 +255,7 @@ func reserveWorkspaceRetry(ctx context.Context, request RetryWorkspaceProvisioni
 		if err != nil {
 			return nil, err
 		} else if !owner {
-			return nil, util.NewNotExistErrorf("Branchroom workspace does not exist")
+			return nil, util.NewNotExistErrorf("Cearta workspace does not exist")
 		}
 		workspace, err := branchroom_model.GetWorkspaceByScopeIDForUpdate(txCtx, scope.ID)
 		if err != nil {
@@ -304,10 +304,10 @@ func reserveWorkspaceRetry(ctx context.Context, request RetryWorkspaceProvisioni
 
 func requireLifecycleFeatureAndRequest(repoID, scopeID int64, actor Actor, surface branchroom_model.Surface) error {
 	if !setting.Branchroom.Enabled {
-		return util.NewNotExistErrorf("Branchroom workspace does not exist")
+		return util.NewNotExistErrorf("Cearta workspace does not exist")
 	}
 	if repoID <= 0 || scopeID <= 0 || actor.Type != branchroom_model.ActorTypeUser || actor.ID <= 0 || !branchroom_model.IsSurfaceValid(surface) {
-		return util.NewInvalidArgumentErrorf("invalid Branchroom workspace lifecycle request")
+		return util.NewInvalidArgumentErrorf("invalid Cearta workspace lifecycle request")
 	}
 	return nil
 }
@@ -394,7 +394,7 @@ func CheckRepositoryWorkspaceRetention(ctx context.Context, repoID int64) error 
 // ReleaseRepositoryWorkspaceRetention releases only mappings whose stores were purged.
 func ReleaseRepositoryWorkspaceRetention(ctx context.Context, repoID int64) error {
 	if repoID <= 0 {
-		return util.NewInvalidArgumentErrorf("invalid Branchroom repository ID")
+		return util.NewInvalidArgumentErrorf("invalid Cearta repository ID")
 	}
 	return db.WithTx(ctx, func(txCtx context.Context) error {
 		if err := lockRepositoryLifecycle(txCtx, repoID); err != nil {

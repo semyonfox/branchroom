@@ -34,23 +34,16 @@ func SyncMaxResourceIndex(ctx context.Context, tableName string, groupID, maxInd
 	if err != nil {
 		return err
 	}
-	if affected == 0 {
-		// if nothing is updated, the record might not exist or might be larger, it's safe to try to insert it again and then check whether the record exists
-		_, errIns := e.Exec(fmt.Sprintf("INSERT INTO %s (group_id, max_index) VALUES (?, ?)", tableName), groupID, maxIndex)
-		var savedIdx int64
-		has, err := e.SQL(fmt.Sprintf("SELECT max_index FROM %s WHERE group_id=?", tableName), groupID).Get(&savedIdx)
-		if err != nil {
-			return err
-		}
-		// if the record still doesn't exist, there must be some errors (insert error)
-		if !has {
-			if errIns == nil {
-				return errors.New("impossible error when SyncMaxResourceIndex, insert succeeded but no record is saved")
-			}
-			return errIns
-		}
+	if affected > 0 {
+		return nil
 	}
-	return nil
+	// look before inserting, a failed insert aborts the whole transaction on PostgreSQL
+	var savedIdx int64
+	if has, err := e.SQL(fmt.Sprintf("SELECT max_index FROM %s WHERE group_id=?", tableName), groupID).Get(&savedIdx); err != nil || has {
+		return err
+	}
+	_, err = e.Exec(fmt.Sprintf("INSERT INTO %s (group_id, max_index) VALUES (?, ?)", tableName), groupID, maxIndex)
+	return err
 }
 
 func postgresGetNextResourceIndex(ctx context.Context, tableName string, groupID int64) (int64, error) {

@@ -11,8 +11,10 @@ import (
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
+	access_model "gitea.dev/models/perm/access"
 	"gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/commitstatus"
@@ -113,7 +115,9 @@ func TestCheckSigningRequirementsHeadCommits(t *testing.T) {
 	require.NoError(t, pr.LoadHeadRepo(ctx))
 
 	check := func() error {
-		return checkSigningRequirements(ctx, pr, nil, repo_model.MergeStyleFastForwardOnly, false)
+		pb, err := git_model.GetFirstMatchProtectedBranchRule(ctx, pr.BaseRepoID, pr.BaseBranch)
+		require.NoError(t, err)
+		return checkSigningRequirements(ctx, pr, pb, nil, repo_model.MergeStyleFastForwardOnly)
 	}
 
 	// No protected branch rule on the base branch: the check must pass.
@@ -135,6 +139,26 @@ func TestCheckSigningRequirementsHeadCommits(t *testing.T) {
 	pb.RequireSignedCommits = true
 	require.NoError(t, git_model.UpdateProtectBranch(ctx, pr.BaseRepo, pb, git_model.WhitelistOptions{}))
 	require.ErrorIs(t, check(), ErrHeadCommitsNotAllVerified)
+}
+
+func TestCheckPullMergeableStyle(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
+	prUnit := unittest.AssertExistsAndLoadBean(t, &repo_model.RepoUnit{RepoID: pr.BaseRepoID, Type: unit.TypePullRequests})
+	prUnit.PullRequestsConfig().AllowMerge = false
+	require.NoError(t, repo_model.UpdateRepoUnitConfig(ctx, prUnit))
+	require.NoError(t, pr.LoadBaseRepo(ctx))
+	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
+	perm, err := access_model.GetDoerRepoPermission(ctx, pr.BaseRepo, doer)
+	require.NoError(t, err)
+
+	check := func() error {
+		return CheckPullMergeable(ctx, doer, &perm, pr, MergeCheckTypeAuto, repo_model.MergeStyleMerge, false)
+	}
+	require.ErrorAs(t, check(), &ErrInvalidMergeStyle{})
+	require.NoError(t, db.Insert(ctx, &git_model.ProtectedBranch{RepoID: pr.BaseRepoID, RuleName: pr.BaseBranch, ProtectedBranchConfig: git_model.ProtectedBranchConfig{RequireMergeQueue: true}}))
+	require.NoError(t, check())
 }
 
 func TestMarkPullRequestAsMergeable(t *testing.T) {
@@ -194,16 +218,62 @@ func TestGetReadiness(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, commitstatus.CommitStatusPending, r.ChecksState)
 	assert.Equal(t, []ReadinessBlocker{BlockerChecksPending, BlockerChangesRequested, BlockerApprovals}, r.Blockers)
+	assert.Equal(t, []string{"ci"}, r.MissingChecks)
 	before := r.Fingerprint
 
-	require.NoError(t, git_model.NewCommitStatus(t.Context(), git_model.NewCommitStatusOptions{
-		Repo:         unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1}),
-		Creator:      unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2}),
-		SHA:          git.MustIDFromString(r.HeadSHA),
-		CommitStatus: &git_model.CommitStatus{State: commitstatus.CommitStatusFailure, Context: "ci"},
-	}))
+	for _, name := range []string{"advisory", "ci"} {
+		require.NoError(t, git_model.NewCommitStatus(t.Context(), git_model.NewCommitStatusOptions{
+			Repo:         unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1}),
+			Creator:      unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2}),
+			SHA:          git.MustIDFromString(r.HeadSHA),
+			CommitStatus: &git_model.CommitStatus{State: commitstatus.CommitStatusFailure, Context: name},
+		}))
+	}
 	r, err = GetReadiness(t.Context(), pr)
 	require.NoError(t, err)
 	assert.Equal(t, []ReadinessBlocker{BlockerChecksFailing, BlockerChangesRequested, BlockerApprovals}, r.Blockers)
 	assert.NotEqual(t, before, r.Fingerprint)
+
+	// a runner can pick up a queued job in the same second
+	for _, description := range []string{"Waiting to run", "In progress"} {
+		require.Len(t, r.Deciding, 1)
+		previous := r.Deciding[0]
+		before = r.Fingerprint
+		_, err = db.GetEngine(t.Context()).NoAutoTime().Insert(&git_model.CommitStatus{
+			RepoID: pr.BaseRepoID, SHA: r.HeadSHA, Index: previous.Index + 1, UpdatedUnix: previous.UpdatedUnix,
+			Context: previous.Context, ContextHash: previous.ContextHash, CreatorID: user_model.ActionsUserID,
+			State: commitstatus.CommitStatusPending, Description: description,
+		})
+		require.NoError(t, err)
+		r, err = GetReadiness(t.Context(), pr)
+		require.NoError(t, err)
+		require.Len(t, r.Deciding, 1)
+		assert.Equal(t, description, r.Deciding[0].Description)
+		assert.Contains(t, r.Blockers, BlockerChecksPending)
+		assert.NotEqual(t, before, r.Fingerprint)
+	}
+}
+
+func TestMergeableState(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
+	assert.Equal(t, "clean", MergeableState(t.Context(), pr))
+
+	for status, expected := range map[issues_model.PullRequestStatus]string{
+		issues_model.PullRequestStatusChecking:  "unknown",
+		issues_model.PullRequestStatusConflict:  "dirty",
+		issues_model.PullRequestStatusUnrelated: "dirty",
+		issues_model.PullRequestStatusAncestor:  "blocked",
+	} {
+		pr.Status = status
+		assert.Equal(t, expected, MergeableState(t.Context(), pr), status)
+	}
+	pr.Status = issues_model.PullRequestStatusMergeable
+
+	restoreTitle := test.MockVariableValue(&pr.Issue.Title, "WIP: "+pr.Issue.Title)
+	assert.Equal(t, "blocked", MergeableState(t.Context(), pr))
+	restoreTitle()
+
+	require.NoError(t, db.Insert(t.Context(), &git_model.ProtectedBranch{RepoID: pr.BaseRepoID, RuleName: pr.BaseBranch, RequiredApprovals: 1}))
+	assert.Equal(t, "blocked", MergeableState(t.Context(), pr))
 }

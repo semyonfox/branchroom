@@ -19,11 +19,19 @@
 			{{end}}
 			{{if .ShowDiffSummaryInToolbar}}
 				<div class="diff-detail-stats tw-flex tw-items-center tw-flex-wrap">
-					{{svg "octicon-diff" 16 "tw-mr-1"}}{{ctx.Locale.Tr "repo.diff.stats_desc" .DiffShortStat.NumFiles .DiffShortStat.TotalAddition .DiffShortStat.TotalDeletion}}
+					{{svg "octicon-diff" 16 "tw-mr-1"}}
+					<strong>{{ctx.Locale.TrN .DiffShortStat.NumFiles "repo.diff.changed_file_1" "repo.diff.changed_file_n" .DiffShortStat.NumFiles}}</strong>
+					· <strong>{{ctx.Locale.TrN .DiffShortStat.TotalAddition "repo.activity.git_stats_addition_1" "repo.activity.git_stats_addition_n" .DiffShortStat.TotalAddition}}</strong>
+					· <strong>{{ctx.Locale.TrN .DiffShortStat.TotalDeletion "repo.activity.git_stats_deletion_1" "repo.activity.git_stats_deletion_n" .DiffShortStat.TotalDeletion}}</strong>
 				</div>
 			{{end}}
 		</div>
 		<div class="diff-detail-actions">
+			{{if .SupportRefreshButton}}
+				<a class="ui tiny orange button tw-hidden" href="{{.Issue.Link}}/files" data-global-init="initDiffRefresh" data-pull-id="{{.Issue.PullRequest.ID}}" data-head="{{.CompareInfo.HeadCommitID}}">
+					{{svg "octicon-sync"}}{{ctx.Locale.Tr "repo.pulls.refresh_diff"}}
+				</a>
+			{{end}}
 			{{if and .PageIsPullFiles $.SignedUserID (not .DiffNotAvailable)}}
 				<div class="not-mobile tw-flex tw-items-center tw-flex-col tw-whitespace-nowrap tw-mr-1">
 					<label for="viewed-files-summary" id="viewed-files-summary-label" data-text-changed-template="{{ctx.Locale.Tr "repo.pulls.viewed_files_label"}}">
@@ -40,7 +48,7 @@
 					data-queryparams="?style={{if $.IsSplitStyle}}split{{else}}unified{{end}}&whitespace={{$.WhitespaceBehavior}}&show-outdated={{$.ShowOutdatedComments}}"
 					data-text-filter-changes-by-commit="{{ctx.Locale.Tr "repo.pulls.filter_changes_by_commit"}}">
 					{{/* the following will be replaced by vue component, but this avoids any loading artifacts till the vue component is initialized */}}
-					<div class="ui jump dropdown tiny basic button custom">
+					<div class="ui dropdown tiny basic button custom">
 						{{svg "octicon-git-commit"}}
 					</div>
 				</div>
@@ -125,6 +133,9 @@
 							<div class="diff-file-header-actions flex-text-block tw-justify-end tw-flex-wrap">
 								{{if $file.IsBin}}
 									{{ctx.Locale.Tr "repo.diff.bin"}}
+									{{with $file.BinarySizeChange}}
+										<strong class="tw-text-[13px] {{if gt $file.RightBlobSize $file.LeftBlobSize}}tw-text-diff-added-fg{{else}}tw-text-diff-removed-fg{{end}}" data-tooltip-content="{{FormatByteSize $file.LeftBlobSize}} → {{FormatByteSize $file.RightBlobSize}}">{{.}}</strong>
+									{{end}}
 								{{else}}
 									{{template "repo/diff/stats" dict "Addition" .Addition "Deletion" .Deletion}}
 								{{end}}

@@ -139,6 +139,8 @@ func applyIssuesOptions(sess db.Session, opts *IssuesOptions, issueIDs []int64) 
 		sess.In("issue.id", issueIDs)
 	}
 
+	applyPriorityCondition(sess, opts)
+
 	applyLabelsCondition(sess, opts)
 
 	applyMilestoneCondition(sess, opts)

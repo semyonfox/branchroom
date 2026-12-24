@@ -88,7 +88,7 @@ test('pr review flow', async ({page, request}) => {
   // commits tab badge reflects the single PR commit, and the diff stats header counts one changed file
   const commitsTab = page.locator('.ui.pull.menu a.item', {has: page.locator('.octicon-git-commit')});
   await expect(commitsTab.locator('.label')).toHaveText('1');
-  await expect(page.locator('.diff-detail-stats')).toContainText(/1 changed file/);
+  await expect(page.locator('.diff-detail-stats')).toContainText(/\b1 changed file\b/);
 
   // poster replies to the reviewer's inline comment
   const conversation = fileBox.locator('.conversation-holder');

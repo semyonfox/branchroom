@@ -1,6 +1,6 @@
 # Merge queue design
 
-Gitea's merge queue now ships with Branchroom. Turn on **Require merge queue** in a
+Gitea's merge queue now ships with Cearta. Turn on **Require merge queue** in a
 branch protection rule. Each entry is tested on top of the ones ahead of it, and
 **Build concurrency** sets how many build at once. `merge_group` workflows and the
 `enqueued` and `dequeued` pull request events fire as they do on GitHub.
@@ -111,7 +111,7 @@ Do not replace that flow with a raw ref update that omits those effects.
 ## Persisted state and recovery
 
 Store opt-in policy, ordered entries and candidate generations in `branchroom_*`
-tables through the next available Branchroom migration. Do not reserve a migration
+tables through the next available Cearta migration. Do not reserve a migration
 number until rebasing onto current main. Keep actor credentials in the existing
 scheduled-merge record, rather than copying token material into queue rows.
 

@@ -73,7 +73,7 @@ func unmergedPullRequestsByHead(ctx context.Context, repoID int64, branch string
 // GetUnmergedPullRequestsByHeadInfo returns all pull requests that are open and has not been merged
 func GetUnmergedPullRequestsByHeadInfo(ctx context.Context, repoID int64, branch string) (PullRequestList, error) {
 	prs := make([]*PullRequest, 0, 2)
-	return prs, unmergedPullRequestsByHead(ctx, repoID, branch).Find(&prs)
+	return prs, unmergedPullRequestsByHead(ctx, repoID, branch).OrderBy("pull_request.id").Find(&prs) // a stable order, AddTestPullRequestTask locks them in it
 }
 
 // CanMaintainerWriteToBranch check whether user is a maintainer and could write to the branch
@@ -157,16 +157,22 @@ func CheckBranchNotQueuedForMerge(ctx context.Context, repoID int64, branch stri
 	return util.Iif(queued, ErrQueuedPullHead, err)
 }
 
+func unmergedPullRequestsByBase(ctx context.Context, repoID int64, branch string) db.Session {
+	return db.GetEngine(ctx).Table(new(PullRequest)).
+		Where("base_repo_id=? AND base_branch=? AND has_merged=? AND issue.is_closed=?",
+			repoID, branch, false, false).
+		Join("INNER", "issue", "issue.id=pull_request.issue_id")
+}
+
+func HasUnmergedPullRequestsByBaseInfo(ctx context.Context, repoID int64, branch string) (bool, error) {
+	return unmergedPullRequestsByBase(ctx, repoID, branch).Exist()
+}
+
 // GetUnmergedPullRequestsByBaseInfo returns all pull requests that are open and has not been merged
 // by given base information (repo and branch).
 func GetUnmergedPullRequestsByBaseInfo(ctx context.Context, repoID int64, branch string) (PullRequestList, error) {
 	prs := make([]*PullRequest, 0, 2)
-	return prs, db.GetEngine(ctx).
-		Where("base_repo_id=? AND base_branch=? AND has_merged=? AND issue.is_closed=?",
-			repoID, branch, false, false).
-		OrderBy("issue.updated_unix DESC").
-		Join("INNER", "issue", "issue.id=pull_request.issue_id").
-		Find(&prs)
+	return prs, unmergedPullRequestsByBase(ctx, repoID, branch).OrderBy("issue.updated_unix DESC").Find(&prs)
 }
 
 // GetPullRequestIDsByCheckStatus returns all pull requests according the special checking status.
@@ -407,4 +413,21 @@ func GetPullRequestByIssueIDs(ctx context.Context, issueIDs []int64) (PullReques
 		Where("issue_id > 0").
 		In("issue_id", issueIDs).
 		Find(&prs)
+}
+
+type MergeQueueMerge struct {
+	MergedUnix timeutil.TimeStamp
+	QueuedUnix timeutil.TimeStamp
+}
+
+func FindMergeQueueMerges(ctx context.Context, repoID int64, branch string, since timeutil.TimeStamp) ([]MergeQueueMerge, error) {
+	var merges []MergeQueueMerge
+	return merges, db.GetEngine(ctx).Table("pull_request").
+		Select("pull_request.merged_unix, MAX(comment.created_unix) AS queued_unix").
+		Join("INNER", "comment", "comment.issue_id = pull_request.issue_id AND comment.type = ? AND comment.created_unix <= pull_request.merged_unix", CommentTypePRAddedToMergeQueue).
+		Where(builder.Eq{"pull_request.base_repo_id": repoID, "pull_request.base_branch": branch, "pull_request.has_merged": true}.And(builder.Gte{"pull_request.merged_unix": since})).
+		And("NOT EXISTS (SELECT 1 FROM comment removed WHERE removed.issue_id = pull_request.issue_id AND removed.type = ? AND removed.created_unix >= comment.created_unix AND removed.created_unix <= pull_request.merged_unix)", CommentTypePRRemovedFromMergeQueue).
+		GroupBy("pull_request.id, pull_request.merged_unix").
+		OrderBy("pull_request.merged_unix DESC").
+		Find(&merges)
 }

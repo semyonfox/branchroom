@@ -157,7 +157,7 @@ func NewDBEvaluator() *DBEvaluator {
 	return &DBEvaluator{Now: timeutil.TimeStampNow}
 }
 
-// Evaluate composes the ordinary Gitea ceiling with an active Branchroom grant.
+// Evaluate composes the ordinary Gitea ceiling with an active Cearta grant.
 func (e *DBEvaluator) Evaluate(ctx context.Context, request Request) (Decision, error) {
 	if err := validateRequest(request); err != nil {
 		return Decision{}, err
@@ -171,7 +171,7 @@ func (e *DBEvaluator) Evaluate(ctx context.Context, request Request) (Decision, 
 		now = e.Now()
 	}
 	if now <= 0 {
-		return Decision{}, util.NewInvalidArgumentErrorf("invalid Branchroom policy clock")
+		return Decision{}, util.NewInvalidArgumentErrorf("invalid Cearta policy clock")
 	}
 
 	return db.WithTx2(ctx, func(txCtx context.Context) (Decision, error) {
@@ -344,27 +344,27 @@ func grantMatches(ctx context.Context, scope *branchroom_model.Scope, grant *bra
 		member, err := organization_model.IsTeamMember(ctx, repository.OwnerID, grant.SubjectID, request.Actor.ID)
 		return member, true, err
 	default:
-		return false, false, util.NewInvalidArgumentErrorf("invalid Branchroom grant subject")
+		return false, false, util.NewInvalidArgumentErrorf("invalid Cearta grant subject")
 	}
 }
 
 func validateRequest(request Request) error {
 	if request.ScopeID <= 0 || request.RepoID <= 0 || request.WorkflowRepoID < 0 || request.RunnerID < 0 || !branchroom_model.IsActorTypeValid(request.Actor.Type) || !branchroom_model.IsActionValid(request.Action) || !branchroom_model.IsResourceTypeValid(request.ResourceType) || !branchroom_model.IsSurfaceValid(request.Surface) || !branchroom_model.IsConditionValue(request.WorkflowID) || !branchroom_model.IsConditionValue(request.Ref) || request.WorkflowCommitSHA != "" && !branchroom_model.IsGitObjectID(request.WorkflowCommitSHA) {
-		return util.NewInvalidArgumentErrorf("invalid Branchroom policy request")
+		return util.NewInvalidArgumentErrorf("invalid Cearta policy request")
 	}
 	if request.Actor.Type == branchroom_model.ActorTypeAnonymous || request.Actor.Type == branchroom_model.ActorTypeSystem {
 		if request.Actor.ID != 0 {
-			return util.NewInvalidArgumentErrorf("invalid Branchroom policy actor")
+			return util.NewInvalidArgumentErrorf("invalid Cearta policy actor")
 		}
 	} else if request.Actor.ID <= 0 {
-		return util.NewInvalidArgumentErrorf("invalid Branchroom policy actor")
+		return util.NewInvalidArgumentErrorf("invalid Cearta policy actor")
 	}
 	if request.Actor.Type == branchroom_model.ActorTypeActionsTask {
 		if request.WorkflowID == "" || request.WorkflowRepoID <= 0 || !branchroom_model.IsGitObjectID(request.WorkflowCommitSHA) || request.Ref == "" || request.RunnerID <= 0 {
-			return util.NewInvalidArgumentErrorf("incomplete Branchroom Actions task facts")
+			return util.NewInvalidArgumentErrorf("incomplete Cearta Actions task facts")
 		}
 	} else if request.WorkflowID != "" || request.WorkflowRepoID != 0 || request.WorkflowCommitSHA != "" || request.Ref != "" || request.RunnerID != 0 {
-		return util.NewInvalidArgumentErrorf("unexpected Branchroom workload facts")
+		return util.NewInvalidArgumentErrorf("unexpected Cearta workload facts")
 	}
 	return nil
 }

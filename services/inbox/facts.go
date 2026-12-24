@@ -68,11 +68,11 @@ func posterTrust(ctx context.Context, issue *issues_model.Issue) (string, error)
 
 func pullSize(ctx context.Context, issue *issues_model.Issue) (string, error) {
 	pr := issue.PullRequest
-	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, issue.Repo)
+	gitRepo, err := git.OpenRepositoryFromContext(ctx, issue.Repo)
 	if err != nil {
 		return "", err
 	}
-	defer closer.Close()
+	defer gitRepo.Close()
 	head, err := gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
 	if err != nil {
 		return "", nil // a PR whose head ref is gone just shows no size

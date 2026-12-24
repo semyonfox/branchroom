@@ -4,14 +4,14 @@ HASH := \#
 GO ?= go
 SHASUM ?= shasum -a 256
 
-AIR_PACKAGE ?= github.com/air-verse/air@v1.67.4 # renovate: datasource=go
+AIR_PACKAGE ?= github.com/air-verse/air@v1.67.7 # renovate: datasource=go
 EDITORCONFIG_CHECKER_PACKAGE ?= github.com/editorconfig-checker/editorconfig-checker/v4/cmd/editorconfig-checker@v4.0.2 # renovate: datasource=go
-GOLANGCI_LINT_PACKAGE ?= github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0 # renovate: datasource=go
-GXZ_PACKAGE ?= github.com/ulikunitz/xz/cmd/gxz@v0.5.17 # renovate: datasource=go
-SWAGGER_PACKAGE ?= github.com/go-swagger/go-swagger/cmd/swagger@v0.36.8 # renovate: datasource=go
-GOVULNCHECK_PACKAGE ?= golang.org/x/vuln/cmd/govulncheck@v1.10.0 # renovate: datasource=go
+GOLANGCI_LINT_PACKAGE ?= github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 # renovate: datasource=go
+GXZ_PACKAGE ?= github.com/ulikunitz/xz/cmd/gxz@v0.5.18 # renovate: datasource=go
+SWAGGER_PACKAGE ?= github.com/go-swagger/go-swagger/cmd/swagger@v0.37.0 # renovate: datasource=go
+GOVULNCHECK_PACKAGE ?= golang.org/x/vuln/cmd/govulncheck@v1.11.0 # renovate: datasource=go
 ACTIONLINT_PACKAGE ?= github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 # renovate: datasource=go
-SHELLCHECK_IMAGE ?= docker.io/koalaman/shellcheck:v0.11.0@sha256:61862eba1fcf09a484ebcc6feea46f1782532571a34ed51fedf90dd25f925a8d # renovate: datasource=docker
+SHELLCHECK_IMAGE ?= docker.io/koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149 # renovate: datasource=docker
 
 CONTAINER_RUNTIME ?= $(shell hash docker >/dev/null 2>&1 && echo docker || echo podman)
 
@@ -68,8 +68,10 @@ endif
 
 # GOTEST_FLAGS is for unit test and integration test
 GOTEST_FLAGS ?= -timeout 40m
-# disable race detection for the packages that slow down the tests
-GOTEST_FLAGS := -gcflags=modernc.org/sqlite/lib=-race=false $(GOTEST_FLAGS)
+# disable race detection for the packages that slow down the tests, only with -race so other builds share the gitea binary's build cache
+ifneq ($(filter -race,$(GOTEST_FLAGS)),)
+	GOTEST_FLAGS := -gcflags=modernc.org/sqlite/lib=-race=false $(GOTEST_FLAGS)
+endif
 
 STORED_VERSION_FILE := VERSION
 
@@ -77,7 +79,7 @@ GITHUB_REF_TYPE ?= branch
 GITHUB_REF_NAME ?= $(shell git rev-parse --abbrev-ref HEAD)
 
 # VERSION: the name for the build and filenames, e.g.: "1.2.3" for tag "v1.2.3", "main-nightly" for branch "main"
-# GITEA_VERSION: the Gitea's internal version for display, e.g. "1.28.0+dev-356-ge47d0b66ea"
+# GITEA_VERSION: the version for display, e.g. "0.1.1+5-ge47d0b66ea" for 5 commits after tag "branchroom-v0.1.1"
 ifeq ($(GITHUB_REF_TYPE),tag)
 	# convert tag "v1.2.3" to "1.2.3"
 	VERSION ?= $(subst v,,$(GITHUB_REF_NAME))
@@ -95,7 +97,7 @@ else ifeq ($(GITHUB_REF_TYPE),branch)
 	ifneq ($(STORED_VERSION),)
 		GITEA_VERSION ?= $(STORED_VERSION)
 	else
-		GITEA_VERSION ?= $(shell git describe --tags --always | sed 's/-/+/' | sed 's/^v//')
+		GITEA_VERSION ?= $(shell git describe --tags --match 'branchroom-v*' 2>/dev/null | sed 's/^branchroom-v//; s/-/+/' | grep . || git rev-parse --short HEAD 2>/dev/null | sed 's/^/0.0.0+/')
 	endif
 else
 	$(error unsupported ref type $(GITHUB_REF_TYPE))
@@ -175,6 +177,7 @@ all: build
 .PHONY: help
 help: Makefile ## print Makefile help information.
 	@awk 'BEGIN {FS = ":.*##"; printf "\nUsage:\n  make \033[36m[TARGETS] default target: build\033[0m\n\n\033[35mTargets:\033[0m\n"} /^[0-9A-Za-z._-]+:.*?##/ { printf "  \033[36m%-45s\033[0m %s\n", $$1, $$2 }' Makefile #$(MAKEFILE_LIST)
+	@printf "  \033[36m%-46s\033[0m %s\n" "$(CLI_NAME)" "build the static command-line client for Linux, macOS and Windows into dist/cli"
 	@printf "  \033[36m%-46s\033[0m %s\n" "test-e2e" "test end to end using playwright"
 	@printf "  \033[36m%-46s\033[0m %s\n" "test-backend[#TestSpecificName]" "run unit test (sqlite only)"
 	@printf "  \033[36m%-46s\033[0m %s\n" "test-integration[#TestSpecificName]" "run integration test for GITEA_TEST_DATABASE (sqlite, mysql, pgsql, mssql)"
@@ -442,7 +445,7 @@ test-integration: $(EXECUTABLE)
 
 .PHONY: test-integration-compile
 test-integration-compile:
-	$(GO) test -ldflags=-w $(GOTEST_FLAGS) -tags '$(TAGS)' -c -o /dev/null gitea.dev/tests/integration
+	$(GO) test -ldflags=-w $(GOTEST_FLAGS) -tags '$(TAGS)' -c -o $(if $(filter Windows_NT,$(OS)),NUL,/dev/null) gitea.dev/tests/integration
 
 TEST_INTEGRATION_GOALS := $(filter test-integration$(HASH)%,$(MAKECMDGOALS))
 .PHONY: $(TEST_INTEGRATION_GOALS)
@@ -503,6 +506,19 @@ $(EXECUTABLE): $(GO_SOURCES) $(TAGS_PREREQ)
 
 $(DIST_DIRS):
 	mkdir -p $(DIST_DIRS)
+
+# the CLI's name lives in cli/main.go
+CLI_NAME := $(shell sed -n 's/^const name = "\(.*\)"$$/\1/p' cli/main.go)
+CLI_PLATFORMS ?= linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64
+
+.PHONY: $(CLI_NAME)
+$(CLI_NAME):
+	@for platform in $(CLI_PLATFORMS); do \
+		os=$${platform%/*}; arch=$${platform#*/}; ext=; [ "$$os" = windows ] && ext=.exe; \
+		out=$(DIST)/cli/$(CLI_NAME)-$$os-$$arch$$ext; \
+		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch $(GO) build $(EXTRA_GOFLAGS) -trimpath -ldflags '-s -w -X "main.version=$(GITEA_VERSION)"' -o $$out ./cli || exit 1; \
+		echo $$out; \
+	done
 
 # Release builds always use Go's native cross compilation. To cross-compile with CGO,
 # use "build" target with proper TAGS/LDFLAGS/CGO_CFLAGS to make "$(EXECUTABLE)" target run the "go build" command.

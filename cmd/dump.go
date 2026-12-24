@@ -90,7 +90,7 @@ func newDumpCommand() *cli.Command {
 			},
 			&cli.BoolFlag{
 				Name:  "branchroom-stores",
-				Usage: "Include Branchroom restricted stores, so the archive holds restricted source",
+				Usage: "Include Cearta restricted stores, so the archive holds restricted source",
 			},
 			&cli.StringFlag{
 				Name:  "type",
@@ -186,14 +186,14 @@ func runDump(ctx context.Context, cmd *cli.Command) error {
 	includeBranchroomStores := cmd.Bool("branchroom-stores")
 	if includeBranchroomStores {
 		if setting.Branchroom.RestrictedRepoRootPath == "" {
-			fatal("Branchroom is not enabled, there are no restricted stores to dump")
+			fatal("Cearta is not enabled, there are no restricted stores to dump")
 		}
-		log.Info("Dumping Branchroom restricted stores... %s", setting.Branchroom.RestrictedRepoRootPath)
+		log.Info("Dumping Cearta restricted stores... %s", setting.Branchroom.RestrictedRepoRootPath)
 		if err := dumpBranchroomStores(dumper, setting.Branchroom.RestrictedRepoRootPath); err != nil {
-			fatal("Failed to include Branchroom restricted stores: %v", err)
+			fatal("Failed to include Cearta restricted stores: %v", err)
 		}
 	} else if setting.Branchroom.RestrictedRepoRootPath != "" {
-		log.Info("Skip dumping Branchroom restricted stores, add --branchroom-stores to include them")
+		log.Info("Skip dumping Cearta restricted stores, add --branchroom-stores to include them")
 	}
 
 	if cmd.Bool("skip-db") {
@@ -276,7 +276,6 @@ func runDump(ctx context.Context, cmd *cli.Command) error {
 		excludes = append(excludes, setting.LFS.Storage.Path)
 		excludes = append(excludes, setting.Attachment.Storage.Path)
 		excludes = append(excludes, setting.Packages.Storage.Path)
-		excludes = append(excludes, setting.RepoArchive.Storage.Path)
 		excludes = append(excludes, setting.Log.RootPath)
 		if err := dumper.AddRecursiveExclude("data", setting.AppDataPath, excludes); err != nil {
 			fatal("Failed to include data directory: %v", err)
@@ -333,7 +332,7 @@ func runDump(ctx context.Context, cmd *cli.Command) error {
 
 	var summarySuffix string
 	if setting.Branchroom.Enabled {
-		summarySuffix = util.Iif(includeBranchroomStores, " (Branchroom restricted stores included)", " (Branchroom restricted stores excluded)")
+		summarySuffix = util.Iif(includeBranchroomStores, " (Cearta restricted stores included)", " (Cearta restricted stores excluded)")
 	}
 	if outFileName == "-" {
 		log.Info("Finish dumping to stdout%s", summarySuffix)

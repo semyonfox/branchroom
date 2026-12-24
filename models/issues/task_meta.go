@@ -6,6 +6,7 @@ package issues
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -28,13 +29,11 @@ func init() {
 	db.RegisterModel(new(IssueTaskMeta))
 }
 
+var issueTypes = []string{"bug", "feature", "task", "epic", "chore"}
+
 func ValidIssueType(t string) bool {
-	switch strings.ToLower(strings.TrimSpace(t)) {
-	case "", "bug", "feature", "task", "epic", "chore":
-		return true
-	default:
-		return false
-	}
+	t = NormalizeIssueType(t)
+	return t == "" || slices.Contains(issueTypes, t)
 }
 
 func NormalizeIssueType(t string) string {
@@ -99,7 +98,33 @@ func GetIssueTaskMetaMap(ctx context.Context, issueIDs []int64) (map[int64]*Issu
 	return res, nil
 }
 
-func UpsertIssueTaskMeta(ctx context.Context, meta *IssueTaskMeta) error {
+func (meta *IssueTaskMeta) SetFields(issueType, recurRule, startDate *string) error {
+	if issueType != nil {
+		meta.IssueType = *issueType
+	}
+	if recurRule != nil {
+		meta.RecurRule = *recurRule
+	}
+	if startDate != nil {
+		meta.StartUnix = 0
+		if raw := strings.TrimSpace(*startDate); raw != "" {
+			var date time.Time
+			var err error
+			for _, layout := range []string{time.DateOnly, time.DateTime, time.RFC3339} {
+				if date, err = time.Parse(layout, raw); err == nil {
+					break
+				}
+			}
+			if err != nil {
+				return util.NewInvalidArgumentErrorf("invalid start date %q", raw)
+			}
+			meta.StartUnix = timeutil.TimeStamp(time.Date(date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, time.UTC).Unix())
+		}
+	}
+	return meta.validate()
+}
+
+func (meta *IssueTaskMeta) validate() error {
 	meta.IssueType = NormalizeIssueType(meta.IssueType)
 	meta.RecurRule = NormalizeRecurRule(meta.RecurRule)
 	if !ValidIssueType(meta.IssueType) {
@@ -108,9 +133,20 @@ func UpsertIssueTaskMeta(ctx context.Context, meta *IssueTaskMeta) error {
 	if !ValidRecurRule(meta.RecurRule) {
 		return util.NewInvalidArgumentErrorf("invalid recurrence rule %q", meta.RecurRule)
 	}
+	return nil
+}
+
+func (meta *IssueTaskMeta) IsEmpty() bool {
+	return meta.IssueType == "" && meta.StartUnix == 0 && meta.RecurRule == ""
+}
+
+func UpsertIssueTaskMeta(ctx context.Context, meta *IssueTaskMeta) error {
+	if err := meta.validate(); err != nil {
+		return err
+	}
 	return db.WithTx(ctx, func(ctx context.Context) error {
 		e := db.GetEngine(ctx)
-		if meta.IssueType == "" && meta.StartUnix == 0 && meta.RecurRule == "" {
+		if meta.IsEmpty() {
 			_, err := e.ID(meta.IssueID).Delete(new(IssueTaskMeta))
 			return err
 		}

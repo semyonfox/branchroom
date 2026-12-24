@@ -43,11 +43,8 @@ async function initRepoWikiForm(form: HTMLFormElement) {
   renderEasyMDEPreview();
 
   editor = await initComboMarkdownEditor(editorContainer, {
-    // EasyMDE has some problems of height definition, it has inline style height 300px by default, so we also use inline styles to override it.
-    // And another benefit is that we only need to write the style once for both editors.
-    // TODO: Move height style to CSS after EasyMDE removal.
-    editorHeights: {minHeight: '300px', height: 'calc(100dvh - 600px)'},
     easyMDEOptions: {
+      minHeight: '0', // the height comes from CSS
       previewRender: (_content, previewTarget) => previewTarget.innerHTML, // disable builtin preview render
       toolbar: ['bold', 'italic', 'strikethrough', '|',
         'heading-1', 'heading-2', 'heading-3', 'heading-bigger', 'heading-smaller', '|',

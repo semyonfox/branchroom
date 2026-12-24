@@ -1,0 +1,13 @@
+<div class="ui message runner-add-status" role="status"{{if .RunnerAddRefresh}} data-global-init="initRunnerAddStatus" data-refresh-link="{{.RunnerAddStatusLink}}"{{end}}>
+	{{if eq .RunnerAddState "waiting"}}
+		<span class="flex-text-inline">{{svg "octicon-clock" 16}}<span>{{ctx.Locale.Tr "actions.runners.add.state.waiting" (DateUtils.TimeSince .RunnerAddExpires)}}</span></span>
+	{{else if eq .RunnerAddState "expired"}}
+		{{ctx.Locale.Tr "actions.runners.add.state.expired"}}
+	{{else if eq .RunnerAddState "deleted"}}
+		{{ctx.Locale.Tr "actions.runners.add.state.deleted"}}
+	{{else if eq .RunnerAddState "registered"}}
+		<span class="flex-text-inline">{{svg "octicon-clock" 16}}<span>{{ctx.Locale.Tr "actions.runners.add.state.registered" .RunnerAddRunnerLink .RunnerAddRunner.Name}}</span></span>
+	{{else if eq .RunnerAddState "online"}}
+		<span class="flex-text-inline tw-text-green">{{svg "octicon-check-circle-fill" 16}}<span>{{ctx.Locale.Tr "actions.runners.add.state.online" .RunnerAddRunnerLink .RunnerAddRunner.Name}}</span></span>
+	{{end}}
+</div>

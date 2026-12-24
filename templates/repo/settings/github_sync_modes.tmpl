@@ -1,0 +1,12 @@
+<fieldset class="grouped fields">
+	<legend>{{ctx.Locale.Tr "repo.settings.github_sync.direction"}}</legend>
+	{{range $mode := $.Modes}}
+		<div class="field">
+			<div class="ui radio checkbox">
+				<input type="radio" id="github-sync-mode-{{$mode}}" name="mode" value="{{$mode}}" {{if eq (print $.Mode) $mode}}checked{{end}}>
+				<label for="github-sync-mode-{{$mode}}">{{ctx.Locale.Tr (printf "repo.settings.github_sync.mode.%s" $mode)}}</label>
+				<p class="help">{{ctx.Locale.Tr (printf "repo.settings.github_sync.mode.%s_desc" $mode)}}{{if and $.IsMirror (ne $mode "follow")}} {{ctx.Locale.Tr "repo.settings.github_sync.mode.converts_mirror"}}{{end}}</p>
+			</div>
+		</div>
+	{{end}}
+</fieldset>

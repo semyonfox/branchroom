@@ -4,9 +4,13 @@
 package modelmigration
 
 import (
+	"reflect"
+	"runtime"
+	"strings"
 	"testing"
 
 	"gitea.dev/modelmigration/migrationtest"
+	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
@@ -31,6 +35,13 @@ func TestMigrations(t *testing.T) {
 	assert.Equal(t, []*migration{{idNumber: 70}, {idNumber: 71}}, getPendingMigrations(70, preparedMigrations))
 	assert.Equal(t, []*migration{{idNumber: 71}}, getPendingMigrations(71, preparedMigrations))
 	assert.Equal(t, []*migration{}, getPendingMigrations(72, preparedMigrations))
+}
+
+func TestUpstreamVersionMatchesMigrations(t *testing.T) {
+	migrations := prepareMigrationTasks()
+	last := runtime.FuncForPC(reflect.ValueOf(migrations[len(migrations)-1].migrate).Pointer()).Name()
+	major, _, _ := strings.Cut(setting.UpstreamVersion, ".")
+	assert.Contains(t, last, "/modelmigration/v"+major+".", "set setting.UpstreamVersion to the -dev tag of the merged Gitea main")
 }
 
 type legacyBranchroomScope struct {

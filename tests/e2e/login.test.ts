@@ -1,11 +1,14 @@
 import {createHmac} from 'node:crypto';
 import {env} from 'node:process';
 import {test, expect, type Page} from '@playwright/test';
-import {apiCreateUser, loginUser, logout, randomString, signInWithPassword} from './utils.ts';
+import {apiCreateUser, loginUser, logout, navbarSignIn, randomString, signInWithPassword} from './utils.ts';
 
-test('homepage', async ({page}) => {
+test('homepage links to the forge and sign-in form', async ({page}) => {
   await page.goto('/');
-  await expect(page.getByRole('img', {name: 'Logo'})).toHaveAttribute('src', '/assets/img/logo.svg');
+  const home = page.getByRole('navigation', {name: 'Navigation Bar'}).getByRole('link', {name: /^.+ · Home$/});
+  await expect(home).toBeVisible();
+  await expect(home).toHaveAttribute('href', '/');
+  await expect(page.getByRole('main').getByRole('link', {name: 'Sign In'})).toHaveAttribute('href', '/user/login');
 });
 
 test('login form in tab order and logout', async ({page, browserName}) => {
@@ -22,7 +25,7 @@ test('login form in tab order and logout', async ({page, browserName}) => {
   }
   await password.fill(env.GITEA_TEST_E2E_PASSWORD);
   await signIn.click();
-  await expect(page.getByRole('link', {name: 'Sign In'})).toBeHidden();
+  await expect(navbarSignIn(page)).toBeHidden();
   await logout(page);
 });
 

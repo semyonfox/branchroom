@@ -23,12 +23,13 @@ import (
 
 func TestVersion(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
-	defer test.MockVariableValue(&setting.AppVer, "test-version-1")()
+	defer test.MockVariableValue(&setting.AppVer, "1.0.0-rc.11+branchroom.07a051fa")()
 	req := NewRequest(t, "GET", "/api/v1/version")
 	resp := MakeRequest(t, req, http.StatusOK)
 
 	version := DecodeJSON(t, resp, &structs.ServerVersion{})
-	assert.Equal(t, setting.AppVer, version.Version)
+	assert.Equal(t, setting.UpstreamVersion+"+1.0.0-rc.11.branchroom.07a051fa", version.Version)
+	assert.Equal(t, setting.AppVer, version.ProductVersion)
 }
 
 func TestView(t *testing.T) {

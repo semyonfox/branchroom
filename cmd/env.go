@@ -30,7 +30,7 @@ const envManifestPath = actions_service.EnvironmentManifestPath
 // NewEnvCommand pulls environment values for people, agents and servers outside CI
 func NewEnvCommand() *cli.Command {
 	flags := []cli.Flag{
-		&cli.StringFlag{Name: "url", Sources: cli.EnvVars("BRANCHROOM_URL"), Usage: "Branchroom address, like https://git.example.com"},
+		&cli.StringFlag{Name: "url", Sources: cli.EnvVars("BRANCHROOM_URL"), Usage: "Cearta address, like https://git.example.com"},
 		&cli.StringFlag{Name: "token", Sources: cli.EnvVars("BRANCHROOM_TOKEN"), Usage: "access token, or an environment token starting with bre_"},
 		&cli.StringFlag{Name: "repo", Usage: "owner/name, read from the origin remote when left out"},
 		&cli.StringFlag{Name: "env", Aliases: []string{"e"}, Sources: cli.EnvVars("BRANCHROOM_ENV"), Usage: "environment name, not needed with an environment token"},

@@ -1,0 +1,81 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository issue-fields">
+	{{template "repo/header" .}}
+	<div class="ui container">
+		<div class="issue-navbar tw-mb-4">
+			{{template "repo/issue/navbar" .}}
+		</div>
+		{{template "base/alert" .}}
+		<h4 class="ui top attached header">{{ctx.Locale.Tr "repo.issues.fields"}}</h4>
+		<div class="ui attached segment">
+			<p>{{ctx.Locale.Tr "repo.issues.fields.desc"}}</p>
+			{{if not .IssueFieldRows}}
+				<p class="tw-text-text-light">{{ctx.Locale.Tr "repo.issues.fields.none"}}</p>
+			{{end}}
+			<div class="flex-divided-list items-with-main tw-mb-4">
+				{{range $row := .IssueFieldRows}}
+					<div class="item">
+						<div class="item-main">
+							<div class="item-title">{{$row.Field.Name}} <span class="ui small label">{{ctx.Locale.Tr (printf "repo.issues.fields.kind_%s" $row.Field.Kind)}}</span></div>
+							<div class="item-body">
+								{{ctx.Locale.TrN $row.ValueCount "repo.issues.fields.value_count_1" "repo.issues.fields.value_count_n" $row.ValueCount}}
+								{{if $row.Field.Options}} · {{range $i, $o := $row.Field.Options}}{{if $i}}, {{end}}{{$o.Name}}{{end}}{{end}}
+							</div>
+							{{if $.CanEditIssueFields}}
+								<details class="tw-mt-2">
+									<summary class="ui mini basic button">{{ctx.Locale.Tr "edit"}}</summary>
+									<form class="ui form tw-mt-2" method="post" action="{{$.Link}}">
+										<input type="hidden" name="id" value="{{$row.Field.ID}}">
+										<div class="field">
+											<label>{{ctx.Locale.Tr "repo.issues.fields.name"}}</label>
+											<input name="name" value="{{$row.Field.Name}}" required maxlength="64">
+										</div>
+										{{if eq $row.Field.Kind "select"}}
+											<div class="field">
+												<label>{{ctx.Locale.Tr "repo.issues.fields.options"}}</label>
+												<textarea name="options" rows="4" required>{{$row.Options}}</textarea>
+												<p class="help">{{ctx.Locale.Tr "repo.issues.fields.options_edit_help"}}</p>
+											</div>
+										{{end}}
+										<button type="submit" class="ui small primary button">{{ctx.Locale.Tr "save"}}</button>
+									</form>
+								</details>
+							{{end}}
+						</div>
+						{{if $.CanEditIssueFields}}
+							<div class="item-trailing">
+								<button type="button" class="ui red tiny button link-action" data-url="{{$.Link}}/{{$row.Field.ID}}/delete"
+									data-modal-confirm-header="{{ctx.Locale.Tr "repo.issues.fields.delete_title" $row.Field.Name}}"
+									data-modal-confirm-content="{{ctx.Locale.TrN $row.ValueCount "repo.issues.fields.delete_desc_1" "repo.issues.fields.delete_desc_n" $row.ValueCount}}">{{ctx.Locale.Tr "remove"}}</button>
+							</div>
+						{{end}}
+					</div>
+				{{end}}
+			</div>
+			{{if .CanEditIssueFields}}
+				<div class="divider"></div>
+				<form class="ui form" method="post" action="{{.Link}}">
+					<div class="two fields">
+						<div class="required field">
+							<label>{{ctx.Locale.Tr "repo.issues.fields.name"}}</label>
+							<input name="name" required maxlength="64" autocomplete="off">
+						</div>
+						<div class="required field">
+							<label>{{ctx.Locale.Tr "repo.issues.fields.kind"}}</label>
+							<select name="kind" required>
+								{{range $kind := .IssueFieldKinds}}<option value="{{$kind}}">{{ctx.Locale.Tr (printf "repo.issues.fields.kind_%s" $kind)}}</option>{{end}}
+							</select>
+						</div>
+					</div>
+					<div class="field">
+						<label>{{ctx.Locale.Tr "repo.issues.fields.options"}}</label>
+						<textarea name="options" rows="3"></textarea>
+						<p class="help">{{ctx.Locale.Tr "repo.issues.fields.options_help"}}</p>
+					</div>
+					<button type="submit" class="ui primary button">{{ctx.Locale.Tr "repo.issues.fields.add"}}</button>
+				</form>
+			{{end}}
+		</div>
+	</div>
+</div>
+{{template "base/footer" .}}

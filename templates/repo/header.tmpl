@@ -14,7 +14,7 @@
 			</div>
 			{{if not (or .IsBeingCreated .IsBroken)}}
 				{{/* right part */}}
-				<div class="flex-text-block tw-flex-wrap">
+				<div class="flex-text-block tw-flex-wrap tw-min-w-min">
 					{{if $.CanUserAcceptOrRejectTransfer}}
 						<button type="button" class="ui compact small basic primary button link-action" data-url="{{$.RepoLink}}/action/accept_transfer"
 							data-tooltip-content="{{ctx.Locale.Tr "repo.transfer.accept_desc" $.RepoTransfer.Recipient.GetDisplayName}}"
@@ -27,17 +27,19 @@
 							<button type="button" class="ui compact small basic red button" disabled>{{ctx.Locale.Tr "repo.transfer.is_transferring"}}</button>
 						</div>
 					{{end}}
-					{{if not $.DisableStars}}
-						<div class="forge-repo-star">{{template "repo/header/star" $}}</div>
-					{{end}}
-					<div class="ui dropdown jump forge-repo-more">
-						<button type="button" class="btn" aria-label="{{ctx.Locale.Tr "forge.more"}}">{{svg "octicon-kebab-horizontal"}}</button>
-						<div class="menu">
-							<div class="item">{{template "repo/header/watch" $}}</div>
-							{{if and (not .IsEmpty) ($.Permission.CanRead ctx.Consts.RepoUnitTypeCode)}}
-								<div class="item">{{template "repo/header/fork" $}}</div>
-							{{end}}
-							{{if $.EnableFeed}}<a class="item" href="{{$.RepoLink}}.rss">{{svg "octicon-rss"}} {{ctx.Locale.Tr "rss_feed"}}</a>{{end}}
+					<div class="flex-text-block tw-shrink-0">
+						{{if not $.DisableStars}}
+							<div class="forge-repo-star">{{template "repo/header/star" $}}</div>
+						{{end}}
+						<div class="ui dropdown forge-repo-more">
+							<button type="button" class="btn" aria-label="{{ctx.Locale.Tr "forge.more"}}">{{svg "octicon-kebab-horizontal"}}</button>
+							<div class="menu">
+								<div class="item" role="none">{{template "repo/header/watch" $}}</div>
+								{{if and (not .IsEmpty) ($.Permission.CanRead ctx.Consts.RepoUnitTypeCode)}}
+									<div class="item" role="none">{{template "repo/header/fork" $}}</div>
+								{{end}}
+								{{if $.EnableFeed}}<a class="item" href="{{$.RepoLink}}.rss">{{svg "octicon-rss"}} {{ctx.Locale.Tr "rss_feed"}}</a>{{end}}
+							</div>
 						</div>
 					</div>
 				</div>
@@ -48,7 +50,11 @@
 		{{if $.PullMirror}}
 			<div class="secondary-info">
 				{{ctx.Locale.Tr "repo.mirror_from"}}
-				<a target="_blank" href="{{$.PullMirror.RemoteAddress}}">{{$.PullMirror.RemoteAddress}}</a>
+				{{if $.PullMirror.IsSSHRemoteAddress}}
+					<span>{{$.PullMirror.RemoteAddress}}</span>
+				{{else}}
+					<a target="_blank" href="{{$.PullMirror.RemoteAddress}}">{{$.PullMirror.RemoteAddress}}</a>
+				{{end}}
 				{{if $.PullMirror.UpdatedUnix}}{{ctx.Locale.Tr "repo.mirror_sync"}} {{DateUtils.TimeSince $.PullMirror.UpdatedUnix}}{{end}}
 			</div>
 		{{end}}
@@ -137,8 +143,8 @@
 						</a>
 					{{end}}
 
-					<div class="ui dropdown jump item {{if or .PageIsActivity (and .PageIsWiki (not .HasRepositoryWiki)) (and .IsPackagesPage (not .HasRepositoryPackages)) (and .IsProjectsPage (not .Repository.NumProjects)) (and (or .PageIsReleaseList .PageIsTagList) (not .NumReleases))}}active{{end}}">
-						<span>{{ctx.Locale.Tr "forge.more"}}</span>
+					<div class="ui dropdown item {{if or .PageIsActivity (and .PageIsWiki (not .HasRepositoryWiki)) (and .IsPackagesPage (not .HasRepositoryPackages)) (and .IsProjectsPage (not .Repository.NumProjects)) (and (or .PageIsReleaseList .PageIsTagList) (not .NumReleases))}}active{{end}}">
+						<button type="button" class="btn" aria-label="{{ctx.Locale.Tr "forge.more_tabs"}}">{{ctx.Locale.Tr "forge.more"}}</button>
 						<div class="menu">
 							{{if .BranchroomDiscoverable}}<a class="item" href="{{.RepoLink}}/-/branchroom">{{ctx.Locale.Tr "repo.branchroom.entry"}}</a>{{end}}
 					{{if and (.Permission.CanReadAny ctx.Consts.RepoUnitTypePullRequests ctx.Consts.RepoUnitTypeIssues ctx.Consts.RepoUnitTypeReleases ctx.Consts.RepoUnitTypeCode) (not .IsEmptyRepo)}}

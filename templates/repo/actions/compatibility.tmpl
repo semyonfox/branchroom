@@ -1,0 +1,48 @@
+{{template "base/head" .}}
+<div class="page-content repository actions">
+	{{template "repo/header" .}}
+	<div class="ui container">
+		{{template "base/alert" .}}
+		<div class="flex-container">
+			{{template "repo/actions/sidebar" .}}
+			<div class="flex-container-main">
+				<h4 class="ui top attached header">{{ctx.Locale.Tr "actions.compat.title"}}</h4>
+				<div class="ui attached segment">
+					<p>{{ctx.Locale.Tr "actions.compat.desc" .Repository.DefaultBranch}}</p>
+					{{if .CompatReadDir}}<p>{{ctx.Locale.Tr "actions.compat.read_dir" .CompatReadDir}}</p>{{end}}
+				</div>
+				{{if .CompatWorkflows}}
+				<div class="ui attached segment flex-divided-list">
+					{{range $workflow := .CompatWorkflows}}
+					<section class="item actions-compat-workflow">
+						<div class="flex-text-block tw-flex-wrap">
+							<strong class="tw-break-anywhere">{{$workflow.Path}}</strong>
+							{{if eq $workflow.Status "will_run"}}
+								<span class="ui green label">{{ctx.Locale.Tr "actions.compat.status.will_run"}}</span>
+							{{else if eq $workflow.Status "needs_changes"}}
+								<span class="ui yellow label">{{ctx.Locale.Tr "actions.compat.status.needs_changes"}}</span>
+							{{else}}
+								<span class="ui red label">{{ctx.Locale.Tr "actions.compat.status.unsupported"}}</span>
+							{{end}}
+						</div>
+						{{if $workflow.Findings}}
+						<ul class="tw-mt-2">
+							{{range $finding := $workflow.Findings}}
+							<li>
+								{{if $finding.Job}}<code>{{$finding.Job}}</code>: {{end}}{{$finding.Message ctx.Locale}}
+								<div class="tw-text-text-light-2">{{$finding.Fix ctx.Locale}}</div>
+							</li>
+							{{end}}
+						</ul>
+						{{end}}
+					</section>
+					{{end}}
+				</div>
+				{{else}}
+				<div class="ui attached segment">{{ctx.Locale.Tr "actions.compat.none"}}</div>
+				{{end}}
+			</div>
+		</div>
+	</div>
+</div>
+{{template "base/footer" .}}

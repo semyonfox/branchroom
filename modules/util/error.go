@@ -18,6 +18,7 @@ var (
 	ErrInvalidArgument  = errorForUser{400, "invalid argument"}
 	ErrPermissionDenied = errorForUser{403, "permission denied"}
 	ErrNotExist         = errorForUser{404, "resource does not exist"}
+	ErrConflict         = errorForUser{409, "conflict"}
 	ErrAlreadyExist     = errorForUser{409, "resource already exists"} // 409 Conflict
 	ErrContentTooLarge  = errorForUser{413, "content exceeds limit"}   // 413 Request Entity Too Large
 

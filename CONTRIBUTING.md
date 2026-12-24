@@ -1,6 +1,6 @@
-# Contributing to Branchroom
+# Contributing to Cearta
 
-Report Branchroom bugs and feature requests in the [Branchroom issue tracker](https://github.com/semyonfox/branchroom/issues).
+Report Cearta bugs and feature requests in the [Cearta issue tracker](https://github.com/semyonfox/branchroom/issues).
 
 Run the tests that cover your change. See [the testing guide](docs/testing.md) for setup.
 
@@ -12,9 +12,9 @@ GITEA_TEST_E2E_FLAGS=tests/e2e/branchroom.test.ts make test-e2e
 ```
 
 Maintainers fetch Gitea's `main` from a read-only upstream remote, merge it into a
-Branchroom sync branch, then bring the sync into Branchroom through a pull request.
+Cearta sync branch, then bring the sync into Cearta through a pull request.
 See the [December upstream sync](https://github.com/semyonfox/branchroom/pull/101)
-for an example. Branchroom changes stay in this fork.
+for an example. Cearta changes stay in this fork.
 
 # Contribution Guidelines
 

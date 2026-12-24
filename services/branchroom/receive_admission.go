@@ -21,7 +21,7 @@ import (
 	"github.com/google/uuid"
 )
 
-var errReceiveAdmissionDenied = errors.New("Branchroom receive admission denied")
+var errReceiveAdmissionDenied = errors.New("Cearta receive admission denied")
 
 const receiveAdmissionLifetime = time.Minute
 

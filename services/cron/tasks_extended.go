@@ -13,7 +13,6 @@ import (
 	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/system"
 	user_model "gitea.dev/models/user"
-	"gitea.dev/modules/git/gitcmd"
 	issue_indexer "gitea.dev/modules/indexer/issues"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/updatechecker"
@@ -21,7 +20,6 @@ import (
 	"gitea.dev/services/audit"
 	branchroom_service "gitea.dev/services/branchroom"
 	repo_service "gitea.dev/services/repository"
-	archiver_service "gitea.dev/services/repository/archiver"
 	user_service "gitea.dev/services/user"
 )
 
@@ -35,36 +33,6 @@ func registerDeleteInactiveUsers() {
 		OlderThan: time.Minute * time.Duration(setting.Service.ActiveCodeLives),
 	}, func(ctx context.Context, doer *user_model.User, config *OlderThanConfig) error {
 		return user_service.DeleteInactiveUsers(audit.WithDoer(ctx, doer), config.OlderThan)
-	})
-}
-
-func registerDeleteRepositoryArchives() {
-	RegisterTaskFatal("delete_repo_archives", &BaseConfig{
-		Enabled:    false,
-		RunAtStart: false,
-		Schedule:   "@annually",
-	}, func(ctx context.Context, _ *user_model.User, _ *BaseConfig) error {
-		return archiver_service.DeleteRepositoryArchives(ctx)
-	})
-}
-
-func registerGarbageCollectRepositories() {
-	type RepoHealthCheckConfig struct {
-		BaseConfig
-		Timeout time.Duration
-		Args    []string `delim:" "`
-	}
-	RegisterTaskFatal("git_gc_repos", &RepoHealthCheckConfig{
-		BaseConfig: BaseConfig{
-			Enabled:    false,
-			RunAtStart: false,
-			Schedule:   "@every 72h",
-		},
-		Timeout: time.Duration(setting.Git.Timeout.GC) * time.Second,
-		Args:    setting.Git.GCArgs,
-	}, func(ctx context.Context, _ *user_model.User, config *RepoHealthCheckConfig) error {
-		// the git args are set by config, they can be safe to be trusted
-		return repo_service.GitGcRepos(ctx, config.Timeout, gitcmd.ToTrustedCmdArgs(config.Args))
 	})
 }
 
@@ -165,7 +133,7 @@ func registerUpdateGiteaChecker() {
 	}
 	RegisterTaskFatal("update_checker", &UpdateCheckerConfig{
 		BaseConfig: BaseConfig{
-			Enabled:    true,
+			Enabled:    false, // the feed announces Gitea releases, not ours
 			RunAtStart: false,
 			Schedule:   "@every 168h",
 		},
@@ -254,7 +222,7 @@ func registerBranchroomIntegrity() {
 			return err
 		}
 		if len(report.Problems) > 0 {
-			return fmt.Errorf("Branchroom integrity: %s. Run gitea doctor check --run branchroom", strings.Join(report.Problems, "; "))
+			return fmt.Errorf("Cearta integrity: %s. Run gitea doctor check --run branchroom", strings.Join(report.Problems, "; "))
 		}
 		return nil
 	})
@@ -263,8 +231,6 @@ func registerBranchroomIntegrity() {
 func initExtendedTasks() {
 	registerBranchroomIntegrity()
 	registerDeleteInactiveUsers()
-	registerDeleteRepositoryArchives()
-	registerGarbageCollectRepositories()
 	registerRewriteAllPublicKeys()
 	registerRewriteAllPrincipalKeys()
 	registerRepositoryUpdateHook()

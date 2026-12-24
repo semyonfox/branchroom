@@ -78,6 +78,7 @@ func GetPullRequestReadiness(ctx *context.APIContext) {
 	}
 	ctx.JSON(http.StatusOK, &api.PullRequestReadiness{
 		HeadSHA:        r.HeadSHA,
+		Base:           pr.BaseBranch,
 		Draft:          r.Draft,
 		Mergeable:      r.Mergeable,
 		ReviewDecision: string(r.ReviewDecision),

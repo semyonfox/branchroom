@@ -1,14 +1,17 @@
-# Branchroom operations
+# Cearta operations
 
-This runbook covers running Branchroom with real restricted source. It assumes the
+This runbook covers running Cearta with real restricted source. It assumes the
 supported shape below. Anything outside it is unsupported, not merely untested.
 
 ## Supported deployment
 
 - One self-hosted, single-tenant Gitea server run by a trusted operator.
-- SQLite, PostgreSQL or MySQL. Branchroom refuses to start on MSSQL.
-- HTTP or HTTPS. Branchroom refuses to start under FastCGI.
-- `[security] DISABLE_GIT_HOOKS = true`, the default. Branchroom refuses to start
+- Git 2.43 or later, except 2.43.1. Cearta refuses to start with an older version.
+- SQLite, PostgreSQL or MySQL. Cearta refuses to start on MSSQL. SQLite suits one person or a
+  trial. Use PostgreSQL or MySQL for a team, because SQLite allows one writer at a time and
+  a push that arrives while the server is busy can fail to update its pull request.
+- HTTP or HTTPS. Cearta refuses to start under FastCGI.
+- `[security] DISABLE_GIT_HOOKS = true`, the default. Cearta refuses to start
   otherwise, because editable server-side hooks run as the service account.
 - A TLS-terminating reverse proxy when the server is reachable over a network.
 - No Gitea Actions runner on the same host or under the same account. A runner there
@@ -19,10 +22,25 @@ supported shape below. Anything outside it is unsupported, not merely untested.
   port) unless the service account is dedicated. The default mode writes users' keys
   into the service account's `~/.ssh/authorized_keys`.
 
-Site administrators, host administrators and database operators are trusted. Branchroom
+Site administrators, host administrators and database operators are trusted. Cearta
 does not protect restricted source from them. An internet-facing or multi-tenant
 deployment needs an independent security review first, see
 [production readiness](#production-readiness).
+
+## Keep every repository private
+
+On a dedicated internal host, set `PRIVATE_ONLY = true` under `[repository]`.
+It implies `FORCE_PRIVATE` and also prevents administrators from making a
+repository public through settings, the API or a first push. The web service
+refuses to start if a public repository exists. Review existing visibility and
+backups before enabling this option. It never converts an existing site for you.
+
+Require sign-in, disable open registration, set `ENABLE_DEVICE_FLOW = false` under
+`[oauth2]` if no device signs in with a code, and keep the host on a private network
+with TLS. Check team membership, integrations, mirrors, runner access and backup
+permissions separately. Encrypt the storage and its backups. The repository
+setting controls visibility within Cearta. It cannot recall copies already
+downloaded or prevent a reader from sending their copy elsewhere.
 
 ## Git object isolation
 
@@ -33,6 +51,12 @@ object store, even when the client already knows a restricted commit's object ID
 A client with repository access may still be able to fetch objects by ID even
 when Git omits their refs from advertisements. Keep confidential data out of
 the ordinary object store.
+
+Use **Copy workspace page link** to send the same access-checked page to
+teammates. The link contains the ordinary repository name. Keep the workspace
+name, clone URL and review links inside the authorised group. Branch protection
+controls updates. A name or branch protection rule cannot limit who reads an
+ordinary branch.
 
 ## Install
 
@@ -79,12 +103,12 @@ analytics logs where you can.
 
 Pushes can only create or fast-forward `refs/heads/branchroom/*`. Incoming objects are
 checked with `receive.fsckObjects`, which rejects legacy defects such as zero-padded
-file modes that an ordinary Gitea push accepts. While Branchroom is enabled, the
+file modes that an ordinary Gitea push accepts. While Cearta is enabled, the
 ordinary repository refuses updates to `branchroom/*`. Use the restricted clone URL.
 Existing branches with this prefix are kept.
 
 Give contractors **Read only** on the ordinary repository, then grant discovery,
-source read and source write in Branchroom. Restricted pushes need ordinary code
+source read and source write in Cearta. Restricted pushes need ordinary code
 Read because the store is separate and only accepts `refs/heads/branchroom/*`.
 Only repository administrators can publish restricted commits to ordinary refs,
 including branches, tags and refs used to open pull requests. This restriction also
@@ -95,7 +119,7 @@ Team grants still support discovery and source read only.
 ## Crawlers
 
 Crawlers that follow every link walk blame, history and diffs for every file at every
-commit, and can saturate a server with `git` processes. Branchroom serves a
+commit, and can saturate a server with `git` processes. Cearta serves a
 `robots.txt` that disallows those pages unless you provide
 `custom/public/robots.txt`. Many AI crawlers ignore it, so on a public instance also:
 
@@ -115,7 +139,7 @@ commit, and can saturate a server with `git` processes. Branchroom serves a
 - A ready workspace whose store is missing, for example after restoring a dump taken
   without `--branchroom-stores`, is never served. Clones and pushes fail as if it did
   not exist, the handoff page leaves it out and its owner sees **copy missing** in
-  Branchroom settings. Restore the store, or purge the workspace.
+  the workspace settings. Restore the store, or purge the workspace.
 - `gitea doctor check --run branchroom` runs the same check on demand. `--fix` only
   reinstalls receive hooks. It never deletes a store or repairs an audit row, since
   either would destroy restricted source or evidence. A broken audit chain means rows
@@ -131,7 +155,9 @@ it, the archive holds restricted source, so keep it at least as protected as tha
 2. `gitea dump --branchroom-stores --database <type> --file gitea-dump.zip` writes the
    stores under `branchroom/` with their modes, and creates the archive as `0600`.
    Encrypt it before it leaves the host.
-3. Back up `custom/conf/app.ini` separately. It holds secrets.
+3. Back up `custom/conf/app.ini` separately. It holds secrets. If you use
+   `SECRET_KEY_URI`, also preserve the exact key it points to. Keep that key
+   separate from the database backup and restrict access to both.
 
 ## Restore
 
@@ -141,7 +167,9 @@ it, the archive holds restricted source, so keep it at least as protected as tha
 2. As the service account, move `branchroom/` from the unpacked dump to the new
    `RESTRICTED_ROOT`. `unzip` and `tar -xpf` keep its `0700` mode. Check it with
    `stat -c %a`, because Gitea will not serve stores from a root that others can read.
-3. Point `RESTRICTED_ROOT` at it and start Gitea.
+3. Restore the original configuration and site key before starting Gitea.
+   Point `RESTRICTED_ROOT` at the restored store. Verify you can read a test
+   environment revision without logging its value.
 4. Run `gitea doctor check --run branchroom`. If the executable, config or restricted
    root moved, it reports receive hooks that fail verification. Run it again with
    `--fix`, then once more without, which must be clean.
@@ -158,29 +186,38 @@ or changing the backup procedure.
 3. Run `gitea doctor check --run branchroom`. If the binary or config path changed, run
    it with `--fix`.
 
-Branchroom tracks its own migrations in the `branchroom_version` table, apart from
-upstream's numbering, so upstream releases can add migrations freely. Earlier Branchroom
+Publish approved restricted revisions before upgrading a site that ran under the
+name Branchroom. The commit author changed with the name, so a publication left
+pending goes stale and needs a new approval.
+
+Check [environment key requirements](environments.md#upgrading-an-existing-site)
+before the first write. To roll back across the change in encryption format,
+stop the server and restore the old binary with its matching pre-upgrade data,
+configuration and key. Restoring a snapshot also discards subsequent changes.
+
+Cearta tracks its own migrations in the `branchroom_version` table, apart from
+upstream's numbering, so upstream releases can add migrations freely. Earlier Cearta
 builds numbered them inside upstream's sequence, first 352 to 358 and then 369 to 375.
 On first start such a database is rewound to just before those numbers, upstream's
-migrations run, and Branchroom's replay under their own tracking. The replay changes
+migrations run, and Cearta's replay under their own tracking. The replay changes
 nothing they already created.
 
 ## Incidents
 
 Suspected disclosure of restricted source:
 
-1. Revoke the affected grants in **Settings > Branchroom**. Each new request needs
+1. Revoke the affected grants in **Settings > Cearta**. Each new request needs
    an active grant. Remove any remaining access through teams or direct grants.
    An already authorised clone or fetch request may finish, but each later Git
    request is checked again. A push the server already claimed may finish.
    Anyone who already has a clone or other copy keeps that data.
 2. Rotate the clone URL if it was exposed. Revoking a grant leaves the URL valid
    for people who still have access. Rotation disables the old URL for all new requests.
-3. Export the audit evidence first, because the audit page is a Branchroom route too.
+3. Export the audit evidence first, because the audit page is a Cearta route too.
    To shut everything at once, set `[branchroom] ENABLED = false` and restart. Every
-   Branchroom route returns 404 and claimed pushes are rejected in the hook.
+   Cearta route returns 404 and claimed pushes are rejected in the hook.
 4. Read the audit trail. Open the scope's **Audit evidence** page in the repository's
-   **Settings > Branchroom**. Filter by actor, kind or UTC date range, check the chain
+   **Settings > Cearta**. Filter by actor, kind or UTC date range, check the chain
    status and select **Export evidence** to download JSON Lines. Exports contain
    the filtered events and decisions followed by a summary of the whole scope's
    chain verification. Each export is recorded in the audit trail. Decisions whose audit event is
@@ -204,7 +241,9 @@ Suspected disclosure of restricted source:
 
 ## Production readiness
 
-Verified for the supported deployment, with evidence in `review-2026-11.md`:
+The November 2026 review (`review-2026-11.md`) covered restricted workspaces
+on the supported deployment. Its findings predate the current
+[deployment environments](environments.md).
 
 - Restricted objects are never served by public Git, web, API, dump or local import
   paths, and every gateway cell of the access matrix is asserted.
@@ -212,16 +251,19 @@ Verified for the supported deployment, with evidence in `review-2026-11.md`:
   browser and with real Git clients.
 - Backup, restore to new paths and hook repair work in a drill, and an upgrade
   rehearsal on a copy of the live LAN instance migrated and served its real workspaces.
-- The Branchroom suites pass on SQLite, PostgreSQL and MySQL. Both Docker images build
-  and start with Branchroom enabled.
+- The Cearta suites pass on SQLite, PostgreSQL and MySQL. Both Docker images build
+  and start with restricted workspaces enabled.
 
 Not done, so not supported:
 
 - An independent security review. Required before internet exposure.
 - Restricted CI.
 - SSH and LFS for restricted workspaces.
-- An audit viewer, an audit retention period and per-user rate limits.
-- Environment materialization and key management.
+- Site-wide audit search, an audit retention policy and per-user rate limits.
+  The audit evidence page covers one scope. API limits apply per token.
+- One-use leases for environment values and external key management. The
+  server can decrypt values with the site key. Keep it separate from database
+  backups and review workflows before approving a deployment.
 
 ## Grant lifetimes and offboarding
 
@@ -232,7 +274,7 @@ expire after this duration. It must be positive. `MAX_GRANT_DURATION` defaults t
 days. Explicit expiries beyond the maximum, and non-expiring grants when a maximum
 is set, are rejected. The default lifetime is capped at the maximum.
 
-Repository owners can renew active grants from Branchroom settings. Choose the new
+Repository owners can renew active grants from the workspace settings. Choose the new
 expiry in the renewal dialog. It starts at the default duration from now, capped at
 the maximum. Renewal is audited.
 Expiries within seven days are highlighted. Existing grants keep their expiry
@@ -281,7 +323,7 @@ PUSH_PROTECTION = true
 Push protection checks new commit content in Git pushes to branches, tags,
 AGit and other commit refs, including restricted workspace pushes. It also checks
 web and API file commits, PR merges and branch updates, merge queue landing and
-tags created in Branchroom. Merge commits are checked for lines added relative
+tags created in Cearta. Merge commits are checked for lines added relative
 to every parent. A match names the file and commit and shows a redacted prefix.
 
 The scan excludes history already on ordinary branches or tags or reachable
@@ -312,7 +354,7 @@ operator can prepare the equivalent change locally and push from Git with
 the override enabled. Use migration for bulk imports.
 
 Push protection is enabled on the live host. git-sync sends no override, so a
-rejected ref stops updating in Branchroom and git-sync opens an issue without
+rejected ref stops updating in Cearta and git-sync opens an issue without
 the hook details. Remove any credentials from the incoming commits and
 retry the sync. Use the same recovery options for updates that hit a limit.
 
@@ -348,6 +390,9 @@ an agent name, an HTTP or HTTPS task URL and a sponsor. API clients send
 sponsor is the token owner. A site-admin-created bot account must name an active
 individual user as its sponsor. Token permissions and
 repository restrictions still apply.
+Agent tokens cannot create access tokens, add SSH keys to an account or act as another user with `sudo`.
+No token can create a token that expires later than itself. A token created
+without an expiry by an expiring token expires at the same time.
 
 The server records that identity when the token creates an issue, pull request,
 comment or review. The web page shows a small attribution marker and API responses
@@ -358,13 +403,13 @@ marker. Commit trailers do not supply this evidence.
 Accepted Git pushes made with an agent token record the ref, old and new object
 IDs, token ID, agent and task. The commit page and PR commits list show receipts
 for pushed tips. Ordinary repository receipts are stored separately from the
-Branchroom audit chain. Restricted workspace pushes include identity with their
+Cearta audit chain. Restricted workspace pushes include identity with their
 existing receive outcome evidence. A rejected or unconfirmed restricted push is
 not evidence that Git accepted the refs.
 
 ## PR factory labels
 
-Import the **Branchroom** label template into each repository. The scoped
+Import the **Cearta** label template into each repository. The scoped
 `pr/in-progress`, `pr/needs-review` and `pr/ready` labels are exclusive. Applying
 one replaces the other labels in the `pr/` scope. The `land` label is independent.
 
@@ -381,13 +426,13 @@ label names because it replaces the full label set.
 
 ## Restricted reviews
 
-Open **Restricted reviews** from the Branchroom access page. A current clone
+Open **Restricted reviews** from the Cearta access page. A current clone
 grant lets you read reviews in that workspace. To let someone start a review,
 add revisions or submit a verdict, select **Can review** when saving their
-access in **Settings → Branchroom**. Review access works with read-only clone
+access in **Settings → Restricted workspaces**. Review access works with read-only clone
 access. Remove clone access to block the person's next review-page request.
 
-Start a review by naming an existing `branchroom/*` branch. Branchroom compares
+Start a review by naming an existing `branchroom/*` branch. Cearta compares
 the pinned revision to the workspace's public base. After another push, use
 **Add latest revision** to review the new commit. The previous diff and
 responses stay on the earlier revision. Purging the workspace deletes those
@@ -398,7 +443,7 @@ pull request list, search, inbox and notifications do not include them.
 
 ## Publish a restricted revision
 
-1. In **Settings → Branchroom**, give the release approver and publisher clone
+1. In **Settings → Restricted workspaces**, give the release approver and publisher clone
    access and select **Can publish** for each user. Both also need ordinary
    repository code write access. For a protected target, the publisher needs
    push rights on that branch, including any push allowlist entry the branch
@@ -421,7 +466,7 @@ pull request list, search, inbox and notifications do not include them.
 A change to either branch head or the loss or expiry of the approving grant
 requires a new preview and approval. If publishing was interrupted after the
 commit landed, use **Record publication** to finish without pushing again.
-Branchroom credits the publisher only if the approval is still valid. A
+Cearta credits the publisher only if the approval is still valid. A
 rejected push shows the public hook's reason. Purging the workspace deletes
 its publication records and retains the audit chain.
 
@@ -447,10 +492,31 @@ approvals. Missing owners, invalid ownership rules or a matching timeout block
 merging. The PR author cannot count towards either kind of rule.
 
 Only each reviewer's latest non-dismissed approval counts. Stale approvals follow
-the branch's existing stale-review policy. These rules apply to ordinary and
-automatic merges and appear as `path_reviews_missing` in readiness. Existing
-administrator and bypass permissions still apply.
+the branch's [stale-review policy](#stale-approvals). These rules apply to
+ordinary, automatic and queued merges and appear as `path_reviews_missing` in
+readiness. Existing administrator and bypass permissions still apply.
 
 `GET` on the same endpoint lists the rules. `PUT` replaces the complete list and
 `{"rules":[]}` clears it. Invalid replacements leave the existing rules intact.
-Rules live in `branchroom_path_reviewer`, created by Branchroom migration 13.
+Rules live in `branchroom_path_reviewer`, created by Cearta migration 13.
+
+### Stale approvals
+
+With "Dismiss stale approvals" or "Ignore stale approvals" enabled on the branch
+rule, an approval only counts for the content the reviewer saw. This covers the
+required approval count, path reviewers and code owners. The content is compared
+again when merging, so a push that is still being processed cannot use an earlier
+approval. Until it is processed, readiness reports `checking` and merging is
+refused.
+
+- An approval of the new commit counts, even if the reviewer gives it before the
+  push has been processed. There is no need to approve again.
+- A rebase, reworded commit or update from the target branch keeps the approval
+  if the pull request's own changes stay the same.
+- Changing the target branch keeps the approval if the head commit is still the
+  approved one. If the head was rewritten after the approval, the changes are
+  compared against the new target and may need another review.
+- An approval stops counting if its commit can no longer be read, for example
+  after a force push and repository cleanup. Ask for a new review.
+
+With both options disabled, approvals carry over to later commits.

@@ -47,6 +47,8 @@ type IssuesOptions struct { //nolint:revive // export stutter
 	SortType           string
 	IssueIDs           []int64
 	Priorities         []int
+	FieldFilters       []*IssueFieldFilter
+	FieldSort          *IssueFieldSort // overrides SortType
 	PullChecks         PullChecksFilter
 	PullReview         PullReviewFilter
 	UpdatedAfterUnix   int64
@@ -132,6 +134,14 @@ func applySorts(sess db.Session, sortType string, priorityRepoID int64) {
 	default:
 		sess.Desc("issue.created_unix").Desc("issue.id")
 	}
+}
+
+func applyIssueSorts(sess db.Session, opts *IssuesOptions) {
+	if opts.FieldSort != nil {
+		opts.FieldSort.apply(sess)
+		return
+	}
+	applySorts(sess, opts.SortType, opts.PriorityRepoID)
 }
 
 func applyLimit(sess db.Session, opts *IssuesOptions) {
@@ -230,14 +240,32 @@ func applyRepoConditions(sess db.Session, opts *IssuesOptions) {
 	}
 }
 
+// ReadableUnitRepoCond limits issues to the repositories matching repoOpts whose repoOpts.UnitType is enabled and readable by the doer
+func ReadableUnitRepoCond(doer *user_model.User, repoOpts repo_model.SearchRepoOptions) builder.Cond {
+	cond := repo_model.SearchRepositoryCondition(repoOpts)
+	if user_model.DoerIsSiteAdminFullAccess(doer) {
+		cond = cond.And(repo_model.HasAnyEnabledUnit(repoOpts.UnitType))
+	} else {
+		cond = cond.And(repo_model.AccessibleRepositoryCondition(doer, repoOpts.UnitType))
+	}
+	return builder.In("issue.repo_id", builder.Select("id").From("repository").Where(cond))
+}
+
+func applyPriorityCondition(sess db.Session, opts *IssuesOptions) {
+	if len(opts.Priorities) > 0 {
+		sess.In("issue.priority", opts.Priorities)
+	}
+}
+
 func applyConditions(sess db.Session, opts *IssuesOptions) {
 	if len(opts.IssueIDs) > 0 {
 		sess.In("issue.id", opts.IssueIDs)
 	}
-	if len(opts.Priorities) > 0 {
-		sess.In("issue.priority", opts.Priorities)
-	}
 
+	applyPriorityCondition(sess, opts)
+	for _, ff := range opts.FieldFilters {
+		sess.And(ff.cond())
+	}
 	applyRepoConditions(sess, opts)
 
 	if opts.IsClosed.Has() {
@@ -377,6 +405,18 @@ func issuePullAccessibleRepoCond(repoIDstr string, userID int64, owner *user_mod
 	return cond
 }
 
+// ReadableRepoCond is an IssuesOptions.RepoCond selecting the issues and pull requests
+// whose repository unit doer can read, nil if doer can read all of them.
+func ReadableRepoCond(doer *user_model.User) builder.Cond {
+	if user_model.DoerIsSiteAdminFullAccess(doer) {
+		return nil
+	}
+	return builder.Or(
+		builder.Eq{"issue.is_pull": false}.And(repo_model.UnitReadableRepositoryCondition(doer, unit.TypeIssues)),
+		builder.Eq{"issue.is_pull": true}.And(repo_model.UnitReadableRepositoryCondition(doer, unit.TypePullRequests)),
+	)
+}
+
 func applyAssigneeCondition(sess db.Session, assigneeID string) {
 	// old logic: 0 is also treated as "not filtering assignee", because the "assignee" was read as FormInt64
 	if assigneeID == "(none)" {
@@ -402,23 +442,13 @@ func applyMentionedCondition(sess db.Session, mentionedID int64) {
 }
 
 func applyReviewRequestedCondition(sess db.Session, reviewRequestedID int64) {
-	existInTeamQuery := builder.Select("team_user.team_id").
-		From("team_user").
-		Where(builder.Eq{"team_user.uid": reviewRequestedID})
-
-	subQuery := builder.Select("review.issue_id").
-		From("review").
-		Where(builder.Eq{"review.type": ReviewTypeRequest}).
-		And(builder.Or(
-			builder.Eq{"review.reviewer_id": reviewRequestedID},
-			builder.In("review.reviewer_team_id", existInTeamQuery),
-		)).
-		// if the review is approved or rejected, it should not be shown in the review requested list
-		And(builder.NotExists(builder.Select("1").From("review as r").
-			Where(builder.Expr("r.issue_id = review.issue_id AND r.reviewer_id = review.reviewer_id AND r.reviewer_team_id = review.reviewer_team_id AND r.id > review.id").
-				And(builder.In("r.type", []ReviewType{ReviewTypeApprove, ReviewTypeReject, ReviewTypeRequest})))))
-	sess.Where("issue.poster_id <> ?", reviewRequestedID).
-		And(builder.In("issue.id", subQuery))
+	notSuperseded := fmt.Sprintf("NOT EXISTS (SELECT 1 FROM review AS r WHERE r.issue_id = review.issue_id AND r.reviewer_id = review.reviewer_id AND r.reviewer_team_id = review.reviewer_team_id AND r.id > review.id AND r.type IN (%d, %d, %d))", ReviewTypeApprove, ReviewTypeReject, ReviewTypeRequest)
+	// joining a UNION lets the database start from the few requested issues, raw SQL because SQLite rejects the parentheses of builder.Union
+	requested := fmt.Sprintf("(SELECT review.issue_id FROM review WHERE review.type = %[1]d AND review.reviewer_id = ? AND %[2]s"+
+		" UNION SELECT review.issue_id FROM review INNER JOIN team_user ON team_user.team_id = review.reviewer_team_id"+
+		" WHERE review.reviewer_team_id > 0 AND review.type = %[1]d AND team_user.uid = ? AND %[2]s) review_requested", ReviewTypeRequest, notSuperseded)
+	sess.Join("INNER", requested, "review_requested.issue_id = issue.id", reviewRequestedID, reviewRequestedID).
+		And("issue.poster_id <> ?", reviewRequestedID)
 }
 
 func applyReviewedCondition(sess db.Session, reviewedID int64) {
@@ -488,7 +518,7 @@ func Issues(ctx context.Context, opts *IssuesOptions) (IssueList, error) {
 		Join("INNER", "repository", "`issue`.repo_id = `repository`.id")
 	applyLimit(sess, opts)
 	applyConditions(sess, opts)
-	applySorts(sess, opts.SortType, opts.PriorityRepoID)
+	applyIssueSorts(sess, opts)
 
 	issues := IssueList{}
 	if err := sess.Find(&issues); err != nil {
@@ -512,7 +542,7 @@ func IssueIDs(ctx context.Context, opts *IssuesOptions, otherConds ...builder.Co
 	}
 
 	applyLimit(sess, opts)
-	applySorts(sess, opts.SortType, opts.PriorityRepoID)
+	applyIssueSorts(sess, opts)
 
 	var res []int64
 	total, err := sess.Select("`issue`.id").Table(&Issue{}).FindAndCount(&res)

@@ -37,7 +37,7 @@ func RedirectToUser(ctx *Base, doer *user_model.User, userName string, redirectU
 	}
 
 	// Handle Visibility
-	if user.Visibility != structs.VisibleTypePublic && !user_model.DoerCanViewPrivate(doer) {
+	if user.Visibility != structs.VisibleTypePublic && !isProfileVisibleToDoer(ctx, user, doer) {
 		// We must be signed in to see limited or private organizations
 		ctx.HTTPError(http.StatusNotFound, "user does not exist")
 		return
@@ -169,6 +169,29 @@ func (ctx *Context) FlashErrorAuto(err error) {
 
 func (ctx *Context) JSONRedirect(redirect string) {
 	ctx.JSON(http.StatusOK, map[string]any{"redirect": redirect})
+}
+
+// JSONRedirectForForm is for a "form-fetch-action" form which the browser may submit itself before the page's scripts are loaded.
+// "Accept" tells the two apart, browsers don't send "Sec-Fetch-Mode" to a plain HTTP site.
+func (ctx *Context) JSONRedirectForForm(redirect string) {
+	if httplib.ClientAcceptHTML(ctx.Req) {
+		ctx.Redirect(redirect)
+		return
+	}
+	ctx.JSONRedirect(redirect)
+}
+
+// JSONErrorForForm is the refusal which goes with JSONRedirectForForm, showForm renders the page again with the submitted values.
+func (ctx *Context) JSONErrorForForm[T string | template.HTML](msg T, field string, showForm func(status int)) {
+	switch {
+	case httplib.ClientAcceptHTML(ctx.Req):
+		ctx.Flash.Error(msg, true)
+		showForm(http.StatusBadRequest)
+	case field != "":
+		ctx.JSONErrorWithField(msg, field)
+	default:
+		ctx.JSONError(msg)
+	}
 }
 
 func (ctx *Context) JSONOK() {

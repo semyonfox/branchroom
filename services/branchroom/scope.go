@@ -31,7 +31,7 @@ type ScopeMetadata struct {
 
 func getScopeMetadata(ctx context.Context, evaluator Evaluator, request ScopeMetadataRequest) (*ScopeMetadata, error) {
 	if evaluator == nil {
-		return nil, util.NewNotExistErrorf("Branchroom scope does not exist")
+		return nil, util.NewNotExistErrorf("Cearta scope does not exist")
 	}
 	decision, err := evaluator.Evaluate(ctx, Request{
 		ScopeID:      request.ScopeID,
@@ -45,7 +45,7 @@ func getScopeMetadata(ctx context.Context, evaluator Evaluator, request ScopeMet
 		RequestID:    request.RequestID,
 	})
 	if err != nil || !decision.Allowed || decision.Scope == nil {
-		return nil, util.NewNotExistErrorf("Branchroom scope does not exist")
+		return nil, util.NewNotExistErrorf("Cearta scope does not exist")
 	}
 	return &ScopeMetadata{
 		ID:     decision.Scope.ID,

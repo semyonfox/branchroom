@@ -1,11 +1,11 @@
 ---
 name: delete-comment
-description: Use when auditing or deleting Branchroom code comments and updating the per-file comment baseline.
+description: Use when auditing or deleting Cearta code comments and updating the per-file comment baseline.
 ---
 
-# Audit Branchroom comments
+# Audit Cearta comments
 
-1. Use the second parent of the latest `Merge upstream main` commit to identify upstream Gitea paths. Work only on Branchroom-owned source. Skip generated code, vendored code, fixtures and migration folders. Leave applied migrations alone.
+1. Use the second parent of the latest `Merge upstream main` commit to identify upstream Gitea paths. Work only on Cearta-owned source. Skip generated code, vendored code, fixtures and migration folders. Leave applied migrations alone.
 2. Delete comments that repeat the code or describe old behaviour. If a comment excuses a workaround, delete it and file an issue for the workaround when authorised. Group trivial follow-ups.
 3. Keep short local decisions inline. Move longer explanations and decisions that span files into ADRs, with at most a one-line `ADR-NNNN` pointer at each relevant site. Use an existing ADR directory. If there is none, avoid creating one for a single entry. Always keep security, deploy safety, authorisation and data safety reasoning inline.
 4. Keep licence headers, shebangs and tool directives. The linter exempts these and ADR pointers.

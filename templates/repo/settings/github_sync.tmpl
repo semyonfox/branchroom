@@ -1,0 +1,93 @@
+{{template "repo/settings/layout_head" (dict "ctxData" . "pageClass" "repository settings github-sync")}}
+	<div class="repo-setting-content">
+		{{if .WebhookSecret}}
+			<div class="ui info message">
+				<p>{{ctx.Locale.Tr "repo.settings.github_sync.webhook_secret_once"}}</p>
+				<div class="flex-text-block tw-flex-wrap">
+					<code class="tw-break-anywhere" id="github-sync-webhook-secret">{{.WebhookSecret}}</code>
+					<button type="button" class="ui mini basic icon button" data-clipboard-target="#github-sync-webhook-secret" aria-label="{{ctx.Locale.Tr "copy"}}">{{svg "octicon-copy" 14}}</button>
+				</div>
+			</div>
+		{{end}}
+		<h4 class="ui top attached header">{{ctx.Locale.Tr "repo.settings.github_sync"}}</h4>
+		{{if .Connected}}
+			{{$sync := .GitHubSync}}
+			<div class="ui attached segment">
+				<table class="ui very basic compact table github-sync-status">
+					<tbody>
+						<tr><th scope="row" class="tw-text-left">{{ctx.Locale.Tr "repo.settings.github_sync.repository"}}</th><td><a href="https://github.com/{{$sync.FullName}}" rel="noopener noreferrer" target="_blank">{{$sync.FullName}}</a></td></tr>
+						<tr><th scope="row" class="tw-text-left">{{ctx.Locale.Tr "repo.settings.github_sync.in_charge"}}</th><td>{{ctx.Locale.Tr (printf "repo.settings.github_sync.mode.%s" $sync.Mode)}}</td></tr>
+						<tr><th scope="row" class="tw-text-left">{{ctx.Locale.Tr "repo.settings.github_sync.last_commit"}}</th><td>{{if $sync.LastCommit}}<a class="ui sha label" href="{{.RepoLink}}/commit/{{$sync.LastCommit}}">{{ShortSha $sync.LastCommit}}</a>{{else}}-{{end}}</td></tr>
+						<tr><th scope="row" class="tw-text-left">{{ctx.Locale.Tr "repo.settings.github_sync.last_sync"}}</th><td>{{if $sync.LastSyncUnix}}{{DateUtils.TimeSince $sync.LastSyncUnix}}{{else}}{{ctx.Locale.Tr "repo.settings.github_sync.never"}}{{end}}</td></tr>
+						{{if .PausedUntil}}
+							<tr><th scope="row" class="tw-text-left">{{ctx.Locale.Tr "repo.settings.github_sync.paused"}}</th><td>{{DateUtils.FullTime .PausedUntil}}</td></tr>
+						{{end}}
+					</tbody>
+				</table>
+				{{if .Problems}}
+					<div class="ui warning message">
+						<p>{{ctx.Locale.Tr "repo.settings.github_sync.problems"}} {{DateUtils.TimeSince $sync.LastErrorUnix}}</p>
+						<ul>{{range $problem := .Problems}}<li>{{$problem}}</li>{{end}}</ul>
+					</div>
+				{{end}}
+				{{if .StoppedRefs}}
+					<p>{{ctx.Locale.Tr "repo.settings.github_sync.stopped_refs"}}</p>
+					<ul>
+						{{range $ref := .StoppedRefs}}
+							<li><code>{{$ref.RefName}}</code> {{ctx.Locale.Tr (printf "repo.settings.github_sync.ref.%s" $ref.Problem)}}{{if $ref.LocalSHA}} {{ctx.Locale.Tr "repo.settings.github_sync.here"}} <span class="ui sha label">{{ShortSha $ref.LocalSHA}}</span>{{end}}{{if $ref.RemoteSHA}} {{ctx.Locale.Tr "repo.settings.github_sync.on_github"}} <span class="ui sha label">{{ShortSha $ref.RemoteSHA}}</span>{{end}}</li>
+						{{end}}
+					</ul>
+					<p class="help">{{ctx.Locale.Tr "repo.settings.github_sync.resolve"}}</p>
+				{{end}}
+				<form method="post" action="{{.RepoLink}}/settings/github_sync">
+					<input type="hidden" name="action" value="sync">
+					<button type="submit" class="ui button">{{ctx.Locale.Tr "repo.settings.sync_mirror"}}</button>
+				</form>
+			</div>
+			<h4 class="ui top attached header">{{ctx.Locale.Tr "repo.settings.github_sync.direction"}}</h4>
+			<div class="ui attached segment">
+				<form class="ui form" method="post" action="{{.RepoLink}}/settings/github_sync">
+					<input type="hidden" name="action" value="mode">
+					{{template "repo/settings/github_sync_modes" (dict "Mode" $sync.Mode "IsMirror" .Repository.IsMirror "Modes" .GitHubSyncModes)}}
+					<button type="submit" class="ui primary button">{{ctx.Locale.Tr "repo.settings.update_settings"}}</button>
+				</form>
+			</div>
+			<h4 class="ui top attached header">{{ctx.Locale.Tr "repo.settings.github_sync.webhook"}}</h4>
+			<div class="ui attached segment">
+				<p>{{ctx.Locale.Tr "repo.settings.github_sync.webhook_desc"}}</p>
+				<code class="tw-break-anywhere">{{.WebhookURL}}</code>
+			</div>
+			<h4 class="ui top attached error header">{{ctx.Locale.Tr "repo.settings.github_sync.disconnect"}}</h4>
+			<div class="ui attached error segment">
+				<p>{{ctx.Locale.Tr "repo.settings.github_sync.disconnect_desc"}}</p>
+				<button type="button" class="ui red button show-modal" data-modal="#github-sync-disconnect-modal">{{ctx.Locale.Tr "repo.settings.github_sync.disconnect"}}</button>
+				<dialog class="modal-dialog" id="github-sync-disconnect-modal">
+					<div class="header">{{ctx.Locale.Tr "repo.settings.github_sync.disconnect"}}</div>
+					<div class="content"><p>{{ctx.Locale.Tr "repo.settings.github_sync.disconnect_desc"}}</p></div>
+					<form method="post" action="{{.RepoLink}}/settings/github_sync">
+						<input type="hidden" name="action" value="disconnect">
+						{{template "base/modal_actions_confirm" (dict "ModalButtonDangerText" (ctx.Locale.Tr "repo.settings.github_sync.disconnect"))}}
+					</form>
+				</dialog>
+			</div>
+		{{else}}
+			<div class="ui attached segment">
+				<p>{{ctx.Locale.Tr "repo.settings.github_sync.desc"}}</p>
+				<form class="ui form" method="post" action="{{.RepoLink}}/settings/github_sync">
+					<input type="hidden" name="action" value="connect">
+					<div class="required field">
+						<label for="github-sync-repository">{{ctx.Locale.Tr "repo.settings.github_sync.repository"}}</label>
+						<input id="github-sync-repository" name="github_repository" placeholder="owner/name" value="{{if .GitHubSync}}{{.GitHubSync.FullName}}{{end}}" required autocomplete="off">
+					</div>
+					<div class="required field">
+						<label for="github-sync-token">{{ctx.Locale.Tr "repo.settings.github_sync.token"}}</label>
+						<input id="github-sync-token" name="token" type="password" required autocomplete="off">
+						<p class="help">{{ctx.Locale.Tr "repo.settings.github_sync.token_help"}}</p>
+					</div>
+					{{template "repo/settings/github_sync_modes" (dict "Mode" "follow" "IsMirror" .Repository.IsMirror "Modes" .GitHubSyncModes)}}
+					<button type="submit" class="ui primary button">{{ctx.Locale.Tr "repo.settings.github_sync.connect"}}</button>
+				</form>
+			</div>
+		{{end}}
+	</div>
+{{template "repo/settings/layout_footer" .}}

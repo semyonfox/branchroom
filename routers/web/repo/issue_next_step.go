@@ -5,6 +5,7 @@ package repo
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 
 	git_model "gitea.dev/models/git"
@@ -12,7 +13,9 @@ import (
 	access_model "gitea.dev/models/perm/access"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/container"
+	api "gitea.dev/modules/structs"
 	"gitea.dev/services/context"
+	issue_service "gitea.dev/services/issue"
 )
 
 type conversationNextInput struct {
@@ -20,7 +23,7 @@ type conversationNextInput struct {
 	Pull, Closed, Merged, Author, Writer, Requested, Draft, Conflict, Checking bool
 	Changes, WaitingReviews, Blocked, CanMerge                                 bool
 	Failing, Pending                                                           int
-	Assignee, AuthorName, FailingURL                                           string
+	Assignee, AuthorName, FailingURL, QueueURL                                 string
 	Labels                                                                     int
 }
 
@@ -32,13 +35,15 @@ type conversationNextStep struct {
 
 func issueNextStep(in conversationNextInput) conversationNextStep {
 	step := func(key, actor, tone, action, url string) conversationNextStep {
-		return conversationNextStep{Key: "repo.conversation." + key, Actor: actor, Tone: tone, Action: action, URL: url, Count: in.Failing}
+		return conversationNextStep{Key: "repo.conversation." + key, Actor: actor, Tone: tone, Action: action, URL: url}
 	}
 	switch {
 	case in.Merged:
 		return step("merged", "", "quiet", "", "")
 	case in.Closed:
 		return step("closed", "", "quiet", "", "")
+	case in.QueueURL != "":
+		return conversationNextStep{Key: "repo.pulls.merge_queue.queued_title", Tone: "waiting", Action: "repo.pulls.merge_queue.title", URL: in.QueueURL}
 	case !in.Pull && in.LinkedIndex > 0:
 		return step("linked_open", "", "waiting", "repo.conversation.view_linked", "")
 	case !in.Pull && in.Assignee != "":
@@ -48,7 +53,9 @@ func issueNextStep(in conversationNextInput) conversationNextStep {
 	case !in.Pull:
 		return step("discussion", "", "waiting", "repo.issues.create_comment", "#comment-form")
 	case in.Author && in.Failing > 0:
-		return step("your_checks", "", "yours", "repo.conversation.failing_log", in.FailingURL)
+		next := step("your_checks", "", "yours", "repo.conversation.failing_log", in.FailingURL)
+		next.Count = in.Failing
+		return next
 	case in.Requested:
 		return step("your_review", in.AuthorName, "yours", "repo.conversation.review", "files")
 	case in.Changes && in.Author:
@@ -63,6 +70,8 @@ func issueNextStep(in conversationNextInput) conversationNextStep {
 		return step("checks", in.AuthorName, "waiting", "repo.conversation.failing_log", in.FailingURL)
 	case in.Checking || in.Pending > 0:
 		return step("pending", "", "waiting", "", "")
+	case in.WaitingReviews && in.Writer && !in.Author:
+		return step("reviews", "", "waiting", "repo.conversation.review", "files")
 	case in.WaitingReviews:
 		return step("reviews", "", "waiting", "", "")
 	case in.Blocked:
@@ -81,6 +90,9 @@ type conversationSummary struct {
 	ReviewCount               int
 	Reviews                   issues_model.ReviewList
 	Linked                    []*issues_model.Issue
+	Branches                  []string
+	CompareLinks              map[string]string
+	CompareTargets            issues_model.IssueList
 }
 
 func prepareIssueConversation(ctx *context.Context, issue *issues_model.Issue, meta *IssuePageMetaData, pr *pullRequestViewInfo) {
@@ -91,6 +103,31 @@ func prepareIssueConversation(ctx *context.Context, issue *issues_model.Issue, m
 		in.Assignee = issue.Assignees[0].GetDisplayName()
 	}
 	seen := map[int64]bool{}
+	links, err := issue_service.GetBranchLinks(ctx, issue, &ctx.Repo.Permission)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	summary.Branches = links.Branches
+	if pulls := ctx.Repo.PullRequestCtx; len(links.Branches) > 0 && !issue.IsClosed && pulls != nil && pulls.SameRepo() && pulls.CanCreateNewPull() {
+		summary.CompareLinks = make(map[string]string)
+		for _, branch := range links.Branches {
+			if branch != pulls.DefaultTargetBranch() {
+				summary.CompareLinks[branch] = pulls.MakeDefaultCompareLink(branch) + "?expand=1"
+			}
+		}
+	}
+	for _, linked := range links.Linked {
+		if linked.PullRequest != nil {
+			head := linked.PullRequest.HeadBranch
+			delete(summary.CompareLinks, head)
+			if len(summary.CompareLinks) > 0 && !linked.IsClosed && slices.Contains(links.Branches, head) && head != ctx.Repo.PullRequestCtx.DefaultTargetBranch() {
+				summary.CompareTargets = append(summary.CompareTargets, linked)
+			}
+		}
+		seen[linked.ID] = true
+		summary.Linked = append(summary.Linked, linked)
+	}
 	for _, c := range issue.Comments {
 		if issues_model.CommentTypeIsRef(c.Type) {
 			if err := c.LoadRefIssue(ctx); err != nil {
@@ -195,7 +232,11 @@ func prepareIssueConversation(ctx *context.Context, issue *issues_model.Issue, m
 		unresolved = conversationUnresolvedCount(comments, reviews)
 
 		if box := pr.MergeBoxData; box != nil {
-			in.Blocked = len(box.mergeBlockers) > 0 || box.hasOpenDependencies || pr.IsPullRequestBroken
+			if box.IsQueued {
+				in.QueueURL = box.MergeQueueLink
+			}
+			in.WaitingReviews = in.WaitingReviews || box.reviewRequired
+			in.Blocked = box.hasOverridableBlockers || len(box.mergeBlockers) > 0 || box.hasOpenDependencies || pr.IsPullRequestBroken
 			in.CanMerge = box.hasPermToMerge && box.canMergeNow
 			if box.StatusCheckData != nil {
 				summary.Checks = box.StatusCheckData.PullCommitStatuses
@@ -220,21 +261,56 @@ func prepareIssueConversation(ctx *context.Context, issue *issues_model.Issue, m
 	if in.FailingURL == "" {
 		in.FailingURL = "#conversation-checks"
 	}
-	for _, linked := range summary.Linked {
-		if !issue.IsPull && linked.IsPull && !linked.IsClosed {
-			in.LinkedIndex = linked.Index
-			break
+	var nextPull *issues_model.Issue
+	if !issue.IsPull && !issue.IsClosed {
+		for _, linked := range summary.Linked {
+			if !linked.IsPull || linked.IsClosed {
+				continue
+			}
+			if !issues_model.HasWorkInProgressPrefix(linked.Title) {
+				nextPull = linked
+				break
+			}
+			if nextPull == nil {
+				nextPull = linked
+			}
+		}
+		if nextPull != nil {
+			in.LinkedIndex = nextPull.Index
 		}
 	}
 	summary.Next = issueNextStep(in)
-	summary.Next.Unresolved = unresolved
-	if in.LinkedIndex > 0 && !in.Closed {
-		summary.Next.Count = int(in.LinkedIndex)
-		for _, linked := range summary.Linked {
-			if linked.Index == in.LinkedIndex {
-				summary.Next.URL = linked.Link()
-				break
+	if pr != nil && pr.stack.Next != nil {
+		next := pr.stack.Next
+		switch {
+		case in.Merged:
+			summary.Next = conversationNextStep{Key: "repo.pulls.stack.merged_next", Count: int(next.Index), Tone: "waiting", Action: "repo.pulls.stack.continue", URL: issue.Link() + "/stack"}
+		case next.Action != api.StackReview && next.Index == issue.Index:
+			key, branch := "repo.pulls.stack.old_target", issue.PullRequest.BaseBranch
+			switch next.Action {
+			case api.StackWait:
+				key = "repo.pulls.stack.wait"
+			case api.StackRebase:
+				key, branch = "repo.pulls.stack.rebase", next.Base
 			}
+			summary.Next = conversationNextStep{Key: key, Actor: branch, Tone: "waiting", Action: "repo.pulls.stack.continue", URL: issue.Link() + "/stack"}
+		case next.Index != issue.Index && summary.Next.Tone == "ready":
+			summary.Next = conversationNextStep{Key: "repo.pulls.stack.first", Count: int(next.Index), Tone: "waiting", Action: "repo.conversation.view_linked", URL: fmt.Sprintf("%s/pulls/%d", ctx.Repo.RepoLink, next.Index)}
+		}
+	} else if in.Merged && len(links.Linked) == 1 && !links.Linked[0].IsClosed {
+		task := links.Linked[0]
+		summary.Next = conversationNextStep{Key: "repo.conversation.linked_issue_open", Count: int(task.Index), Tone: "waiting", Action: "repo.conversation.view_issue", URL: task.Link()}
+	}
+	summary.Next.Unresolved = unresolved
+	if nextPull != nil {
+		if issues_model.HasWorkInProgressPrefix(nextPull.Title) {
+			summary.Next.Key = "repo.conversation.linked_draft"
+		}
+		summary.Next.Count = int(nextPull.Index)
+		summary.Next.URL = nextPull.Link()
+	} else if len(summary.CompareLinks) == 1 {
+		for branch, link := range summary.CompareLinks {
+			summary.Next = conversationNextStep{Key: "repo.issues.task_branch_compare", Actor: branch, Tone: "yours", Action: "action.compare_branch", URL: link}
 		}
 	}
 	if summary.Next.URL == "files" {

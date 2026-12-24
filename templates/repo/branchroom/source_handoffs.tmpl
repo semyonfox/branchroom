@@ -5,7 +5,8 @@
 		{{template "base/alert" .}}
 		<h1 class="ui top attached header">{{ctx.Locale.Tr "repo.branchroom.source_handoffs"}}</h1>
 		<div class="ui attached segment branchroom-restricted">
-			<p>{{ctx.Locale.Tr "repo.branchroom.source_handoffs_desc"}}</p>
+			{{template "repo/branchroom/share" .Repository}}
+			<p class="tw-mt-3">{{ctx.Locale.Tr "repo.branchroom.source_handoffs_desc"}}</p>
 			<div class="ui warning message">{{ctx.Locale.Tr "repo.branchroom.source_handoffs_auth"}}</div>
 			<p>{{ctx.Locale.Tr "repo.branchroom.recovery"}}</p>
 			<p><a href="{{.RepoLink}}/-/branchroom/reviews">{{ctx.Locale.Tr "repo.branchroom.reviews"}}</a></p>

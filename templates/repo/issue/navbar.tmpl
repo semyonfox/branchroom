@@ -1,4 +1,5 @@
 <h2 class="ui compact small menu small-menu-items issue-list-navbar">
 	<a class="{{if .PageIsLabels}}active {{end}}item" href="{{.RepoLink}}/labels">{{ctx.Locale.Tr "repo.labels"}}</a>
 	<a class="{{if .PageIsMilestones}}active {{end}}item" href="{{.RepoLink}}/milestones">{{ctx.Locale.Tr "repo.milestones"}}</a>
+	<a class="{{if .PageIsIssueFields}}active {{end}}item" href="{{.RepoLink}}/issues/fields">{{ctx.Locale.Tr "repo.issues.fields"}}</a>
 </h2>

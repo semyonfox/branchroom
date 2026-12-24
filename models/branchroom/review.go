@@ -83,7 +83,7 @@ func getReview(ctx context.Context, condition builder.Cond) (*Review, error) {
 		return nil, err
 	}
 	if !has {
-		return nil, util.NewNotExistErrorf("Branchroom review does not exist")
+		return nil, util.NewNotExistErrorf("Cearta review does not exist")
 	}
 	return review, nil
 }

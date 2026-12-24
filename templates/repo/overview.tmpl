@@ -1,4 +1,55 @@
 <div class="repo-overview-layout">
+{{if .OverviewDownloads}}
+	<details class="repo-overview-downloads">
+		<summary>
+			<span class="ui primary button">
+				{{svg "octicon-download"}} {{ctx.Locale.Tr "repo.overview.download"}}
+				<span class="gt-ellipsis">{{.LatestRelease.TagName}}</span>
+				{{svg "octicon-chevron-down"}}
+			</span>
+			<span class="repo-overview-platforms">
+				{{if .LatestRelease.IsPrerelease}}{{template "repo/release/label" (dict "Release" .LatestRelease)}}{{end}}
+				<span>{{range $i, $group := .OverviewDownloads}}{{if $i}} · {{end}}{{$group.Platform}}{{end}}</span>
+			</span>
+		</summary>
+		{{if .LatestRelease.IsPrerelease}}<p class="tw-text-warning">{{ctx.Locale.Tr "repo.release.preview_notice"}}</p>{{end}}
+		{{if gt (len .OverviewDownloads) 1}}
+			<div class="repo-overview-platform-links flex-text-block tw-flex-wrap">
+				{{range .OverviewDownloads}}<a href="#download-{{.Platform}}">{{.Platform}}</a>{{end}}
+			</div>
+		{{end}}
+		{{range $group := .OverviewDownloads}}
+			<div class="repo-overview-download-group">
+				<h3 id="download-{{.Platform}}" tabindex="-1">{{.Platform}}</h3>
+				{{template "repo/release/platform_help" .}}
+				{{range .Files}}
+					<a class="repo-overview-download" download rel="nofollow" href="{{.DownloadURL ctx}}"
+						data-palette-action="{{if $.LatestRelease.IsPrerelease}}{{ctx.Locale.Tr "repo.release.prerelease"}} · {{end}}{{ctx.Locale.Tr "repo.overview.download"}} {{$group.Platform}}{{if .Arch}} {{.Arch}}{{end}} · {{.Name}}">
+						<span class="flex-text-block">
+							<strong>{{if or .Arch .Format}}{{.Arch}}{{if and .Arch .Format}} · {{end}}{{.Format}}{{else}}{{.Name}}{{end}}</strong>
+							<span class="muted tw-ml-auto">{{.Size | FormatByteSizeDecimal}}</span>{{svg "octicon-download"}}
+						</span>
+						{{if or .Arch .Format}}<span class="tw-break-anywhere">{{.Name}}</span>{{end}}
+					</a>
+				{{end}}
+			</div>
+		{{end}}
+		<a class="flex-text-block" href="{{.LatestRelease.Link}}#downloads-{{.LatestRelease.ID}}">{{ctx.Locale.Tr "repo.overview.all_files"}} {{svg "octicon-arrow-right"}}</a>
+	</details>
+{{else if and .LatestRelease .LatestRelease.Attachments}}
+	<div class="repo-overview-release-files">
+		<a class="ui basic button" href="{{.LatestRelease.Link}}#downloads-{{.LatestRelease.ID}}">
+			{{svg "octicon-package"}} {{ctx.Locale.Tr "repo.release.files"}} <span class="gt-ellipsis">{{.LatestRelease.TagName}}</span>
+			{{if .LatestRelease.IsPrerelease}}{{template "repo/release/label" (dict "Release" .LatestRelease)}}{{end}}
+			{{svg "octicon-arrow-right"}}
+		</a>
+		{{if eq (len .LatestRelease.Attachments) 1}}
+			{{with index .LatestRelease.Attachments 0}}
+				<span class="repo-overview-platforms tw-break-anywhere">{{.Name}} · {{.Size | FormatByteSizeDecimal}}</span>
+			{{end}}
+		{{end}}
+	</div>
+{{end}}
 <div class="repo-overview-main">
 {{template "repo/view_content_toolbar" .}}
 {{if and .ReadmeExist (or .RenderAsMarkup .IsPlainText)}}
@@ -6,12 +57,11 @@
 	<div class="repo-overview-card-heading"><h2>{{ctx.Locale.Tr "readme"}}</h2>
 		{{if and .IsSigned .CanEditReadmeFile (.Permission.CanWrite ctx.Consts.RepoUnitTypeCode)}}<a href="{{.RepoLink}}/_edit/{{PathEscapeSegments .BranchName}}/{{PathEscapeSegments .FileTreePath}}">{{ctx.Locale.Tr "edit"}}</a>{{end}}
 	</div>
-	<input id="repo-overview-readme-expand" class="repo-overview-readme-toggle" disabled type="checkbox" aria-controls="repo-overview-readme-body">
 	<div id="repo-overview-readme-body" class="repo-overview-readme-body non-diff-file-content" data-global-init="initRepoFileView" data-raw-file-link="{{.RawFileLink}}"><div class="markup {{.MarkupType}}">{{if .RenderAsMarkup}}{{.FileContent}}{{else}}<pre>{{.FileContent}}</pre>{{end}}</div></div>
-	<label for="repo-overview-readme-expand" class="repo-overview-readme-more"><span class="repo-overview-readme-show">{{ctx.Locale.Tr "repo.overview.full_readme"}}</span><span class="repo-overview-readme-hide">{{ctx.Locale.Tr "repo.overview.less_readme"}}</span></label>
+	<button type="button" class="btn repo-overview-readme-more tw-hidden" aria-controls="repo-overview-readme-body" aria-expanded="false" data-show-more="{{ctx.Locale.Tr "repo.overview.full_readme"}}" data-show-less="{{ctx.Locale.Tr "repo.overview.less_readme"}}">{{ctx.Locale.Tr "repo.overview.full_readme"}}</button>
 </section>
 {{end}}
-<section class="repo-overview-files repo-overview-card" aria-label="{{ctx.Locale.Tr "repo.overview.files"}}">
+<section id="repo-files" class="repo-overview-files repo-overview-card" tabindex="-1" aria-label="{{ctx.Locale.Tr "repo.overview.files"}}">
 	{{template "repo/view_content" .}}
 </section>
 </div>
@@ -21,6 +71,7 @@
 		<h2>{{ctx.Locale.Tr "repo.overview.about"}}</h2>
 		{{if .Repository.Description}}<div class="repo-overview-description">{{.Repository.DescriptionHTML ctx}}</div>{{end}}
 		<ul class="repo-overview-facts">
+			<li>{{svg "octicon-markdown"}} <a href="{{.RepoLink}}/llms.txt">{{ctx.Locale.Tr "repo.overview.agent_index"}}</a></li>
 			{{if .LatestCommitStatus}}
 				<li><a class="repo-overview-status status-{{.LatestCommitStatus.State}}" href="{{.RepoLink}}/commit/{{.CommitID}}"><span class="repo-overview-dot" aria-hidden="true"></span>{{.Repository.DefaultBranch}} {{ctx.Locale.Tr (printf "repo.overview.ci.%s" .LatestCommitStatus.State)}}</a></li>
 			{{end}}
@@ -46,7 +97,7 @@
 					<input type="hidden" name="topics" value="{{range $i, $v := .Topics}}{{.Name}}{{if Eval $i "+" 1 "<" (len $.Topics)}},{{end}}{{end}}">
 					{{range .Topics}}
 						{{/* keep the same layout as Fomantic UI generated labels */}}
-						<a class="ui label transition visible tw-cursor-default tw-inline-block repo-topic" data-value="{{.Name}}">{{.Name}}{{svg "octicon-x" 16 "delete icon"}}</a>
+						<a class="ui label tw-cursor-default tw-inline-block repo-topic" data-value="{{.Name}}">{{.Name}}{{svg "octicon-x" 16 "delete icon"}}</a>
 					{{end}}
 					<div class="text"></div>
 				</div>
@@ -63,20 +114,8 @@
 		<h2><a href="{{.RepoLink}}/releases">{{ctx.Locale.Tr "repo.releases"}}</a> {{if .NumReleases}}<span class="repo-overview-count">{{CountFmt .NumReleases}}</span>{{end}}</h2>
 		<a class="repo-overview-release" href="{{.LatestRelease.Link}}">
 			{{svg "octicon-tag"}}
-			<span><strong>{{.LatestRelease.Title}}</strong> {{template "repo/release/label" (dict "Release" .LatestRelease "IsLatest" (not .LatestRelease.IsPrerelease))}}<br><span class="muted">{{.LatestRelease.TagName}} · {{DateUtils.TimeSince .LatestRelease.PublishedUnix}}</span></span>
+			<span class="tw-break-anywhere"><strong>{{or .LatestRelease.Title .LatestRelease.TagName}}</strong> {{template "repo/release/label" (dict "Release" .LatestRelease "IsLatest" (not .LatestRelease.IsPrerelease))}}<br><span class="muted">{{if .LatestRelease.Title}}{{.LatestRelease.TagName}} · {{end}}{{DateUtils.TimeSince .LatestRelease.PublishedUnix}}</span></span>
 		</a>
-	</section>
-	{{end}}
-
-	{{if .OverviewDownloads}}
-	<section class="repo-overview-section">
-		<h2>{{ctx.Locale.Tr "repo.overview.download"}} <span class="repo-overview-count">{{.LatestRelease.TagName}}</span></h2>
-		<div class="repo-overview-downloads">
-			{{range $download := .OverviewDownloads}}
-				<a class="repo-overview-download" href="{{$download.Attachment.DownloadURL}}" data-palette-action="Download for {{$download.Platform}}"><span>{{$download.Label}}</span><span class="muted">{{$download.Arch}} {{$download.Attachment.Size | FormatByteSizeDecimal}}</span></a>
-			{{end}}
-			<a href="{{.LatestRelease.Link}}">{{ctx.Locale.Tr "repo.overview.all_files"}}</a>
-		</div>
 	</section>
 	{{end}}
 
@@ -107,7 +146,7 @@
 	{{if and (not .IsEmptyRepo) .LanguageStats}}
 	<section class="repo-overview-section">
 		<h2>{{ctx.Locale.Tr "repo.repo_lang"}}</h2>
-		<div class="language-stats">
+		<div class="language-stats" aria-hidden="true">
 			{{range .LanguageStats}}<div class="bar" style="width: {{.Percentage}}%; background-color: {{.Color}}" data-tooltip-content="{{.Language}}" data-tooltip-follow-cursor="horizontal"></div>{{end}}
 		</div>
 		<div class="language-stats-details">

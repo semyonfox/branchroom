@@ -63,23 +63,23 @@ func (Workspace) TableName() string { return "branchroom_workspace" }
 // Validate checks the storage mapping without resolving its physical repository.
 func (workspace *Workspace) Validate() error {
 	if !IsCanonicalUUID(workspace.WorkspaceKey) || !isWorkspaceRouteKey(workspace.RouteKey) || workspaceRouteKeyCorrelates(workspace.RouteKey, workspace.WorkspaceKey, workspace.StoreID) || !IsCanonicalUUID(workspace.StoreID) || workspace.ScopeID <= 0 || workspace.RepoID <= 0 || workspace.CreatedByID <= 0 {
-		return util.NewInvalidArgumentErrorf("invalid Branchroom workspace identity")
+		return util.NewInvalidArgumentErrorf("invalid Cearta workspace identity")
 	}
 	if !workspaceBaseMatchesObjectFormat(workspace.PublicBaseSHA, workspace.ObjectFormatName) || !IsWorkspaceStateValid(workspace.State) || workspace.RetiredUnix < 0 {
-		return util.NewInvalidArgumentErrorf("invalid Branchroom workspace state")
+		return util.NewInvalidArgumentErrorf("invalid Cearta workspace state")
 	}
 	switch workspace.State {
 	case WorkspaceStateFailed:
 		if !isReasonCode(workspace.FailureCode) || workspace.RetiredUnix != 0 {
-			return util.NewInvalidArgumentErrorf("invalid Branchroom workspace failure")
+			return util.NewInvalidArgumentErrorf("invalid Cearta workspace failure")
 		}
 	case WorkspaceStateRetired, WorkspaceStatePurged:
 		if workspace.FailureCode != "" || workspace.RetiredUnix <= 0 {
-			return util.NewInvalidArgumentErrorf("invalid Branchroom workspace retirement")
+			return util.NewInvalidArgumentErrorf("invalid Cearta workspace retirement")
 		}
 	default:
 		if workspace.FailureCode != "" || workspace.RetiredUnix != 0 {
-			return util.NewInvalidArgumentErrorf("invalid Branchroom workspace lifecycle")
+			return util.NewInvalidArgumentErrorf("invalid Cearta workspace lifecycle")
 		}
 	}
 	return nil
@@ -133,7 +133,7 @@ func workspaceBaseMatchesObjectFormat(sha, objectFormatName string) bool {
 
 func InsertWorkspace(ctx context.Context, workspace *Workspace) error {
 	if workspace == nil {
-		return util.NewInvalidArgumentErrorf("Branchroom workspace is required")
+		return util.NewInvalidArgumentErrorf("Cearta workspace is required")
 	}
 	if workspace.RouteKey == "" {
 		routeKey, err := NewWorkspaceRouteKey()
@@ -150,7 +150,7 @@ func InsertWorkspace(ctx context.Context, workspace *Workspace) error {
 
 func GetWorkspaceByRouteKey(ctx context.Context, routeKey string) (*Workspace, error) {
 	if !isWorkspaceRouteKey(routeKey) {
-		return nil, util.NewInvalidArgumentErrorf("invalid Branchroom workspace route key")
+		return nil, util.NewInvalidArgumentErrorf("invalid Cearta workspace route key")
 	}
 	workspace := new(Workspace)
 	has, err := db.GetEngine(ctx).Where("route_key = ?", routeKey).Get(workspace)
@@ -158,7 +158,7 @@ func GetWorkspaceByRouteKey(ctx context.Context, routeKey string) (*Workspace, e
 		return nil, err
 	}
 	if !has {
-		return nil, util.NewNotExistErrorf("Branchroom workspace does not exist")
+		return nil, util.NewNotExistErrorf("Cearta workspace does not exist")
 	}
 	return workspace, nil
 }
@@ -167,7 +167,7 @@ func GetWorkspaceByRouteKey(ctx context.Context, routeKey string) (*Workspace, e
 // locator belongs to repoID.
 func GetWorkspaceByRouteKeyAndRepoID(ctx context.Context, routeKey string, repoID int64) (*Workspace, error) {
 	if !isWorkspaceRouteKey(routeKey) || repoID <= 0 {
-		return nil, util.NewInvalidArgumentErrorf("invalid Branchroom workspace route lookup")
+		return nil, util.NewInvalidArgumentErrorf("invalid Cearta workspace route lookup")
 	}
 	workspace := new(Workspace)
 	has, err := db.GetEngine(ctx).Where("route_key = ? AND repo_id = ?", routeKey, repoID).Get(workspace)
@@ -175,7 +175,7 @@ func GetWorkspaceByRouteKeyAndRepoID(ctx context.Context, routeKey string, repoI
 		return nil, err
 	}
 	if !has {
-		return nil, util.NewNotExistErrorf("Branchroom workspace does not exist")
+		return nil, util.NewNotExistErrorf("Cearta workspace does not exist")
 	}
 	return workspace, nil
 }
@@ -191,7 +191,7 @@ func GetWorkspaceByIDForUpdate(ctx context.Context, id int64) (*Workspace, error
 
 func getWorkspaceByID(ctx context.Context, id int64, forUpdate bool) (*Workspace, error) {
 	if id <= 0 {
-		return nil, util.NewInvalidArgumentErrorf("invalid Branchroom workspace ID")
+		return nil, util.NewInvalidArgumentErrorf("invalid Cearta workspace ID")
 	}
 	workspace := new(Workspace)
 	engine := db.GetEngine(ctx).ID(id)
@@ -203,14 +203,14 @@ func getWorkspaceByID(ctx context.Context, id int64, forUpdate bool) (*Workspace
 		return nil, err
 	}
 	if !has {
-		return nil, util.NewNotExistErrorf("Branchroom workspace %d does not exist", id)
+		return nil, util.NewNotExistErrorf("Cearta workspace %d does not exist", id)
 	}
 	return workspace, nil
 }
 
 func GetWorkspaceByKey(ctx context.Context, workspaceKey string) (*Workspace, error) {
 	if !IsCanonicalUUID(workspaceKey) {
-		return nil, util.NewInvalidArgumentErrorf("invalid Branchroom workspace key")
+		return nil, util.NewInvalidArgumentErrorf("invalid Cearta workspace key")
 	}
 	workspace := new(Workspace)
 	engine := db.GetEngine(ctx).Where("workspace_key = ?", workspaceKey)
@@ -219,7 +219,7 @@ func GetWorkspaceByKey(ctx context.Context, workspaceKey string) (*Workspace, er
 		return nil, err
 	}
 	if !has {
-		return nil, util.NewNotExistErrorf("Branchroom workspace does not exist")
+		return nil, util.NewNotExistErrorf("Cearta workspace does not exist")
 	}
 	return workspace, nil
 }
@@ -235,7 +235,7 @@ func GetWorkspaceByScopeIDForUpdate(ctx context.Context, scopeID int64) (*Worksp
 
 func getWorkspaceByScopeID(ctx context.Context, scopeID int64, forUpdate bool) (*Workspace, error) {
 	if scopeID <= 0 {
-		return nil, util.NewInvalidArgumentErrorf("invalid Branchroom scope ID")
+		return nil, util.NewInvalidArgumentErrorf("invalid Cearta scope ID")
 	}
 	workspace := new(Workspace)
 	engine := db.GetEngine(ctx).Where("scope_id = ?", scopeID)
@@ -247,7 +247,7 @@ func getWorkspaceByScopeID(ctx context.Context, scopeID int64, forUpdate bool) (
 		return nil, err
 	}
 	if !has {
-		return nil, util.NewNotExistErrorf("Branchroom workspace for scope %d does not exist", scopeID)
+		return nil, util.NewNotExistErrorf("Cearta workspace for scope %d does not exist", scopeID)
 	}
 	return workspace, nil
 }
@@ -263,7 +263,7 @@ func FindWorkspacesByRepoIDForUpdate(ctx context.Context, repoID int64) ([]*Work
 
 func findWorkspacesByRepoID(ctx context.Context, repoID int64, forUpdate bool) ([]*Workspace, error) {
 	if repoID <= 0 {
-		return nil, util.NewInvalidArgumentErrorf("invalid Branchroom repository ID")
+		return nil, util.NewInvalidArgumentErrorf("invalid Cearta repository ID")
 	}
 	workspaces := make([]*Workspace, 0)
 	engine := db.GetEngine(ctx).Where("repo_id = ?", repoID).Asc("id")
@@ -276,18 +276,18 @@ func findWorkspacesByRepoID(ctx context.Context, repoID int64, forUpdate bool) (
 
 func TransitionWorkspace(ctx context.Context, workspaceID int64, from, to WorkspaceState, failureCode string, retiredUnix timeutil.TimeStamp) (bool, error) {
 	if workspaceID <= 0 || !IsWorkspaceStateValid(from) || !IsWorkspaceStateValid(to) || !isWorkspaceTransitionValid(from, to) || retiredUnix < 0 {
-		return false, util.NewInvalidArgumentErrorf("invalid Branchroom workspace transition")
+		return false, util.NewInvalidArgumentErrorf("invalid Cearta workspace transition")
 	}
 	if to == WorkspaceStateFailed {
 		if !isReasonCode(failureCode) || retiredUnix != 0 {
-			return false, util.NewInvalidArgumentErrorf("invalid Branchroom workspace failure transition")
+			return false, util.NewInvalidArgumentErrorf("invalid Cearta workspace failure transition")
 		}
 	} else if to == WorkspaceStateRetired || to == WorkspaceStatePurged {
 		if failureCode != "" || retiredUnix <= 0 {
-			return false, util.NewInvalidArgumentErrorf("invalid Branchroom workspace retirement transition")
+			return false, util.NewInvalidArgumentErrorf("invalid Cearta workspace retirement transition")
 		}
 	} else if failureCode != "" || retiredUnix != 0 {
-		return false, util.NewInvalidArgumentErrorf("invalid Branchroom workspace transition state")
+		return false, util.NewInvalidArgumentErrorf("invalid Cearta workspace transition state")
 	}
 
 	affected, err := db.GetEngine(ctx).ID(workspaceID).Where("state = ?", from).Cols("state", "failure_code", "retired_unix").Update(&Workspace{
@@ -303,13 +303,13 @@ func TransitionWorkspace(ctx context.Context, workspaceID int64, from, to Worksp
 // result can be handled as a stale compare-and-swap attempt.
 func RotateWorkspaceRouteKey(ctx context.Context, current *Workspace, newKey string) (bool, error) {
 	if current == nil || current.ID <= 0 || current.State != WorkspaceStateReady {
-		return false, util.NewInvalidArgumentErrorf("invalid Branchroom workspace route-key rotation")
+		return false, util.NewInvalidArgumentErrorf("invalid Cearta workspace route-key rotation")
 	}
 	if err := current.Validate(); err != nil {
 		return false, err
 	}
 	if newKey == current.RouteKey {
-		return false, util.NewInvalidArgumentErrorf("Branchroom workspace route key must change")
+		return false, util.NewInvalidArgumentErrorf("Cearta workspace route key must change")
 	}
 
 	candidate := *current
@@ -345,7 +345,7 @@ func isWorkspaceTransitionValid(from, to WorkspaceState) bool {
 // state across all scopes owned by ownerID.
 func CountOwnerActiveWorkspaces(ctx context.Context, ownerID int64) (int64, error) {
 	if ownerID <= 0 {
-		return 0, util.NewInvalidArgumentErrorf("invalid Branchroom scope owner ID")
+		return 0, util.NewInvalidArgumentErrorf("invalid Cearta scope owner ID")
 	}
 	ids := make([]int64, 0)
 	sess := db.GetEngine(ctx).

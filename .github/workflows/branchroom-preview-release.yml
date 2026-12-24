@@ -1,4 +1,4 @@
-name: Branchroom preview release
+name: Cearta preview release
 
 on:
   push:
@@ -61,5 +61,5 @@ jobs:
         run: |
           sha256sum -c branchroom-linux-amd64.sha256
           gh release create "$PREVIEW_TAG" branchroom-linux-amd64 branchroom-linux-amd64.sha256 \
-            --verify-tag --prerelease --generate-notes --title "Branchroom preview ${PREVIEW_TAG#branchroom-v}" \
+            --verify-tag --prerelease --generate-notes --title "Cearta preview ${PREVIEW_TAG#branchroom-v}" \
             --notes "Self-hosted preview for Linux x86-64. See the [installation guide](https://github.com/$GH_REPO/blob/$PREVIEW_TAG/docs/branchroom/self-hosted-demo.md#install-the-preview)."

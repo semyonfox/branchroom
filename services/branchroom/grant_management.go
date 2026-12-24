@@ -24,23 +24,23 @@ import (
 const grantTimeWindowClockSkew = time.Minute
 
 var (
-	ErrDiscoveryGrantAlreadyExists = errors.New("Branchroom discovery grant already exists")
-	// ErrInvalidDiscoveryGrantTarget means a subject cannot authenticate as a direct Branchroom user.
-	ErrInvalidDiscoveryGrantTarget  = errors.New("invalid Branchroom discovery grant target")
-	ErrSourceReadGrantAlreadyExists = errors.New("Branchroom source-read grant already exists")
-	// ErrInvalidSourceReadGrantTarget means a subject cannot authenticate as a direct Branchroom user.
-	ErrInvalidSourceReadGrantTarget  = errors.New("invalid Branchroom source-read grant target")
-	ErrSourceWriteGrantAlreadyExists = errors.New("Branchroom source-write grant already exists")
-	// ErrInvalidSourceWriteGrantTarget means a subject cannot authenticate as a direct Branchroom user.
-	ErrInvalidSourceWriteGrantTarget = errors.New("invalid Branchroom source-write grant target")
-	ErrReviewGrantAlreadyExists      = errors.New("Branchroom review grant already exists")
-	ErrInvalidReviewGrantTarget      = errors.New("invalid Branchroom review grant target")
-	ErrPublishGrantAlreadyExists     = errors.New("Branchroom publish grant already exists")
-	ErrInvalidPublishGrantTarget     = errors.New("invalid Branchroom publish grant target")
-	ErrGrantDurationExceeded         = errors.New("Branchroom grant exceeds the maximum duration")
-	ErrTeamGrantAlreadyExists        = errors.New("Branchroom team grant already exists")
-	// ErrInvalidTeamGrantTarget means the team cannot receive a Branchroom team grant for this repository.
-	ErrInvalidTeamGrantTarget = errors.New("invalid Branchroom team grant target")
+	ErrDiscoveryGrantAlreadyExists = errors.New("Cearta discovery grant already exists")
+	// ErrInvalidDiscoveryGrantTarget means a subject cannot authenticate as a direct Cearta user.
+	ErrInvalidDiscoveryGrantTarget  = errors.New("invalid Cearta discovery grant target")
+	ErrSourceReadGrantAlreadyExists = errors.New("Cearta source-read grant already exists")
+	// ErrInvalidSourceReadGrantTarget means a subject cannot authenticate as a direct Cearta user.
+	ErrInvalidSourceReadGrantTarget  = errors.New("invalid Cearta source-read grant target")
+	ErrSourceWriteGrantAlreadyExists = errors.New("Cearta source-write grant already exists")
+	// ErrInvalidSourceWriteGrantTarget means a subject cannot authenticate as a direct Cearta user.
+	ErrInvalidSourceWriteGrantTarget = errors.New("invalid Cearta source-write grant target")
+	ErrReviewGrantAlreadyExists      = errors.New("Cearta review grant already exists")
+	ErrInvalidReviewGrantTarget      = errors.New("invalid Cearta review grant target")
+	ErrPublishGrantAlreadyExists     = errors.New("Cearta publish grant already exists")
+	ErrInvalidPublishGrantTarget     = errors.New("invalid Cearta publish grant target")
+	ErrGrantDurationExceeded         = errors.New("Cearta grant exceeds the maximum duration")
+	ErrTeamGrantAlreadyExists        = errors.New("Cearta team grant already exists")
+	// ErrInvalidTeamGrantTarget means the team cannot receive a Cearta team grant for this repository.
+	ErrInvalidTeamGrantTarget = errors.New("invalid Cearta team grant target")
 )
 
 type CreateRepositoryDiscoveryGrantRequest struct {
@@ -56,11 +56,11 @@ type CreateRepositoryDiscoveryGrantRequest struct {
 
 func CreateRepositoryDiscoveryGrant(ctx context.Context, request CreateRepositoryDiscoveryGrantRequest) (*branchroom_model.Grant, error) {
 	if !setting.Branchroom.Enabled {
-		return nil, util.NewNotExistErrorf("Branchroom scope does not exist")
+		return nil, util.NewNotExistErrorf("Cearta scope does not exist")
 	}
 	request.SubjectUsername = strings.TrimSpace(request.SubjectUsername)
 	if request.RepoID <= 0 || request.ScopeID <= 0 || request.SubjectUsername == "" || len(request.SubjectUsername) > 255 || request.Actor.Type != branchroom_model.ActorTypeUser || request.Actor.ID <= 0 || !branchroom_model.IsSurfaceValid(request.Surface) {
-		return nil, util.NewInvalidArgumentErrorf("invalid Branchroom discovery grant request")
+		return nil, util.NewInvalidArgumentErrorf("invalid Cearta discovery grant request")
 	}
 	if request.ExpiresUnix == 0 {
 		request.ExpiresUnix = timeutil.TimeStampNow().AddDuration(setting.Branchroom.GrantDuration())
@@ -109,7 +109,7 @@ func CreateRepositorySourceReadGrant(ctx context.Context, request CreateReposito
 		Surface:               request.Surface,
 		RequestID:             request.RequestID,
 		Action:                branchroom_model.ActionReadSource,
-		RequestInvalidMessage: "invalid Branchroom source-read grant request",
+		RequestInvalidMessage: "invalid Cearta source-read grant request",
 		ErrInvalidTarget:      ErrInvalidSourceReadGrantTarget,
 		ErrGrantAlreadyExists: ErrSourceReadGrantAlreadyExists,
 		AuditReasonCode:       "source_read_grant_created",
@@ -142,7 +142,7 @@ func CreateRepositorySourceWriteGrant(ctx context.Context, request CreateReposit
 		Surface:               request.Surface,
 		RequestID:             request.RequestID,
 		Action:                branchroom_model.ActionWriteSource,
-		RequestInvalidMessage: "invalid Branchroom source-write grant request",
+		RequestInvalidMessage: "invalid Cearta source-write grant request",
 		ErrInvalidTarget:      ErrInvalidSourceWriteGrantTarget,
 		ErrGrantAlreadyExists: ErrSourceWriteGrantAlreadyExists,
 		AuditReasonCode:       "source_write_grant_created",
@@ -171,7 +171,7 @@ func CreateRepositoryReviewGrant(ctx context.Context, request CreateRepositoryRe
 		Surface:               request.Surface,
 		RequestID:             request.RequestID,
 		Action:                branchroom_model.ActionWriteReview,
-		RequestInvalidMessage: "invalid Branchroom review grant request",
+		RequestInvalidMessage: "invalid Cearta review grant request",
 		ErrInvalidTarget:      ErrInvalidReviewGrantTarget,
 		ErrGrantAlreadyExists: ErrReviewGrantAlreadyExists,
 		AuditReasonCode:       "review_grant_created",
@@ -200,7 +200,7 @@ func CreateRepositoryPublishGrant(ctx context.Context, request CreateRepositoryP
 		Surface:               request.Surface,
 		RequestID:             request.RequestID,
 		Action:                branchroom_model.ActionPublish,
-		RequestInvalidMessage: "invalid Branchroom publish grant request",
+		RequestInvalidMessage: "invalid Cearta publish grant request",
 		ErrInvalidTarget:      ErrInvalidPublishGrantTarget,
 		ErrGrantAlreadyExists: ErrPublishGrantAlreadyExists,
 		AuditReasonCode:       "publish_grant_created",
@@ -225,7 +225,7 @@ type createRepositorySourceGrantRequest struct {
 
 func createRepositorySourceGrant(ctx context.Context, request createRepositorySourceGrantRequest) (*branchroom_model.Grant, error) {
 	if !setting.Branchroom.Enabled {
-		return nil, util.NewNotExistErrorf("Branchroom scope does not exist")
+		return nil, util.NewNotExistErrorf("Cearta scope does not exist")
 	}
 	request.SubjectUsername = strings.TrimSpace(request.SubjectUsername)
 	if request.RepoID <= 0 || request.ScopeID <= 0 || request.SubjectUsername == "" || len(request.SubjectUsername) > 255 || request.Actor.Type != branchroom_model.ActorTypeUser || request.Actor.ID <= 0 || !branchroom_model.IsSurfaceValid(request.Surface) {
@@ -272,7 +272,7 @@ type createRepositoryDirectUserGrantRequest struct {
 
 func createRepositoryDirectUserGrant(ctx context.Context, request createRepositoryDirectUserGrantRequest) (*branchroom_model.Grant, error) {
 	return db.WithTx2(ctx, func(txCtx context.Context) (*branchroom_model.Grant, error) {
-		scope, err := requireActiveScopeTx(txCtx, request.RepoID, request.Actor, request.ScopeID, "Branchroom scope does not exist")
+		scope, err := requireActiveScopeTx(txCtx, request.RepoID, request.Actor, request.ScopeID, "Cearta scope does not exist")
 		if err != nil {
 			return nil, err
 		}
@@ -322,14 +322,14 @@ func createRepositoryDirectUserGrant(ctx context.Context, request createReposito
 
 func validateGrantTimeWindow(notBefore, expires timeutil.TimeStamp) error {
 	if notBefore < 0 || expires < 0 || expires != 0 && notBefore != 0 && expires <= notBefore {
-		return util.NewInvalidArgumentErrorf("invalid Branchroom grant time window")
+		return util.NewInvalidArgumentErrorf("invalid Cearta grant time window")
 	}
 	now := timeutil.TimeStampNow()
 	if setting.Branchroom.MaxGrantDuration > 0 && (expires == 0 || expires > now.AddDuration(setting.Branchroom.MaxGrantDuration)) {
 		return ErrGrantDurationExceeded
 	}
 	if notBefore != 0 && notBefore < now.AddDuration(-grantTimeWindowClockSkew) || expires != 0 && expires < now.AddDuration(-grantTimeWindowClockSkew) {
-		return util.NewInvalidArgumentErrorf("Branchroom grant time window already passed")
+		return util.NewInvalidArgumentErrorf("Cearta grant time window already passed")
 	}
 	return nil
 }
@@ -344,7 +344,7 @@ func requireReadyWorkspaceTx(ctx context.Context, scope *branchroom_model.Scope)
 		return err
 	}
 	if workspace.RepoID != scope.RepoID || workspace.State != branchroom_model.WorkspaceStateReady || workspace.Validate() != nil {
-		return util.NewNotExistErrorf("Branchroom scope does not exist")
+		return util.NewNotExistErrorf("Cearta scope does not exist")
 	}
 	return nil
 }
@@ -367,10 +367,10 @@ type CreateRepositoryTeamGrantRequest struct {
 
 func CreateRepositoryTeamGrant(ctx context.Context, request CreateRepositoryTeamGrantRequest) (*branchroom_model.Grant, error) {
 	if !setting.Branchroom.Enabled {
-		return nil, util.NewNotExistErrorf("Branchroom scope does not exist")
+		return nil, util.NewNotExistErrorf("Cearta scope does not exist")
 	}
 	if request.RepoID <= 0 || request.ScopeID <= 0 || request.TeamID <= 0 || request.Actor.Type != branchroom_model.ActorTypeUser || request.Actor.ID <= 0 || !branchroom_model.IsSurfaceValid(request.Surface) || !isTeamGrantAction(request.Action) {
-		return nil, util.NewInvalidArgumentErrorf("invalid Branchroom team grant request")
+		return nil, util.NewInvalidArgumentErrorf("invalid Cearta team grant request")
 	}
 	if request.ExpiresUnix == 0 {
 		request.ExpiresUnix = timeutil.TimeStampNow().AddDuration(setting.Branchroom.GrantDuration())
@@ -380,7 +380,7 @@ func CreateRepositoryTeamGrant(ctx context.Context, request CreateRepositoryTeam
 	}
 
 	return db.WithTx2(ctx, func(txCtx context.Context) (*branchroom_model.Grant, error) {
-		scope, err := requireActiveScopeTx(txCtx, request.RepoID, request.Actor, request.ScopeID, "Branchroom scope does not exist")
+		scope, err := requireActiveScopeTx(txCtx, request.RepoID, request.Actor, request.ScopeID, "Cearta scope does not exist")
 		if err != nil {
 			return nil, err
 		}
@@ -443,10 +443,10 @@ type RevokeRepositoryDiscoveryGrantRequest struct {
 // RevokeRepositoryDiscoveryGrant revokes a direct-user discovery grant while retaining its audit history.
 func RevokeRepositoryDiscoveryGrant(ctx context.Context, request RevokeRepositoryDiscoveryGrantRequest) error {
 	if !setting.Branchroom.Enabled {
-		return util.NewNotExistErrorf("Branchroom scope does not exist")
+		return util.NewNotExistErrorf("Cearta scope does not exist")
 	}
 	if request.RepoID <= 0 || request.ScopeID <= 0 || request.GrantID <= 0 || request.Actor.Type != branchroom_model.ActorTypeUser || request.Actor.ID <= 0 || !branchroom_model.IsSurfaceValid(request.Surface) {
-		return util.NewInvalidArgumentErrorf("invalid Branchroom discovery grant revocation request")
+		return util.NewInvalidArgumentErrorf("invalid Cearta discovery grant revocation request")
 	}
 
 	return revokeRepositoryDirectUserGrant(ctx, revokeRepositoryDirectUserGrantRequest{
@@ -458,7 +458,7 @@ func RevokeRepositoryDiscoveryGrant(ctx context.Context, request RevokeRepositor
 		RequestID:       request.RequestID,
 		Action:          branchroom_model.ActionDiscover,
 		SubjectType:     branchroom_model.SubjectTypeUser,
-		NotExistMessage: "active Branchroom discovery grant does not exist",
+		NotExistMessage: "active Cearta discovery grant does not exist",
 		AuditReasonCode: "discovery_grant_revoked",
 	})
 }
@@ -475,10 +475,10 @@ type RevokeRepositorySourceReadGrantRequest struct {
 // RevokeRepositorySourceReadGrant revokes a direct-user source-read grant while retaining its audit history.
 func RevokeRepositorySourceReadGrant(ctx context.Context, request RevokeRepositorySourceReadGrantRequest) error {
 	if !setting.Branchroom.Enabled {
-		return util.NewNotExistErrorf("Branchroom scope does not exist")
+		return util.NewNotExistErrorf("Cearta scope does not exist")
 	}
 	if request.RepoID <= 0 || request.ScopeID <= 0 || request.GrantID <= 0 || request.Actor.Type != branchroom_model.ActorTypeUser || request.Actor.ID <= 0 || !branchroom_model.IsSurfaceValid(request.Surface) {
-		return util.NewInvalidArgumentErrorf("invalid Branchroom source-read grant revocation request")
+		return util.NewInvalidArgumentErrorf("invalid Cearta source-read grant revocation request")
 	}
 
 	return revokeRepositoryDirectUserGrant(ctx, revokeRepositoryDirectUserGrantRequest{
@@ -490,7 +490,7 @@ func RevokeRepositorySourceReadGrant(ctx context.Context, request RevokeReposito
 		RequestID:       request.RequestID,
 		Action:          branchroom_model.ActionReadSource,
 		SubjectType:     branchroom_model.SubjectTypeUser,
-		NotExistMessage: "active Branchroom source-read grant does not exist",
+		NotExistMessage: "active Cearta source-read grant does not exist",
 		AuditReasonCode: "source_read_grant_revoked",
 	})
 }
@@ -507,10 +507,10 @@ type RevokeRepositorySourceWriteGrantRequest struct {
 // RevokeRepositorySourceWriteGrant revokes a direct-user source-write grant while retaining its audit history.
 func RevokeRepositorySourceWriteGrant(ctx context.Context, request RevokeRepositorySourceWriteGrantRequest) error {
 	if !setting.Branchroom.Enabled {
-		return util.NewNotExistErrorf("Branchroom scope does not exist")
+		return util.NewNotExistErrorf("Cearta scope does not exist")
 	}
 	if request.RepoID <= 0 || request.ScopeID <= 0 || request.GrantID <= 0 || request.Actor.Type != branchroom_model.ActorTypeUser || request.Actor.ID <= 0 || !branchroom_model.IsSurfaceValid(request.Surface) {
-		return util.NewInvalidArgumentErrorf("invalid Branchroom source-write grant revocation request")
+		return util.NewInvalidArgumentErrorf("invalid Cearta source-write grant revocation request")
 	}
 
 	return revokeRepositoryDirectUserGrant(ctx, revokeRepositoryDirectUserGrantRequest{
@@ -522,7 +522,7 @@ func RevokeRepositorySourceWriteGrant(ctx context.Context, request RevokeReposit
 		RequestID:       request.RequestID,
 		Action:          branchroom_model.ActionWriteSource,
 		SubjectType:     branchroom_model.SubjectTypeUser,
-		NotExistMessage: "active Branchroom source-write grant does not exist",
+		NotExistMessage: "active Cearta source-write grant does not exist",
 		AuditReasonCode: "source_write_grant_revoked",
 	})
 }
@@ -538,10 +538,10 @@ type RevokeRepositoryReviewGrantRequest struct {
 
 func RevokeRepositoryReviewGrant(ctx context.Context, request RevokeRepositoryReviewGrantRequest) error {
 	if !setting.Branchroom.Enabled {
-		return util.NewNotExistErrorf("Branchroom scope does not exist")
+		return util.NewNotExistErrorf("Cearta scope does not exist")
 	}
 	if request.RepoID <= 0 || request.ScopeID <= 0 || request.GrantID <= 0 || request.Actor.Type != branchroom_model.ActorTypeUser || request.Actor.ID <= 0 || !branchroom_model.IsSurfaceValid(request.Surface) {
-		return util.NewInvalidArgumentErrorf("invalid Branchroom review grant revocation request")
+		return util.NewInvalidArgumentErrorf("invalid Cearta review grant revocation request")
 	}
 
 	return revokeRepositoryDirectUserGrant(ctx, revokeRepositoryDirectUserGrantRequest{
@@ -553,7 +553,7 @@ func RevokeRepositoryReviewGrant(ctx context.Context, request RevokeRepositoryRe
 		RequestID:       request.RequestID,
 		Action:          branchroom_model.ActionWriteReview,
 		SubjectType:     branchroom_model.SubjectTypeUser,
-		NotExistMessage: "active Branchroom review grant does not exist",
+		NotExistMessage: "active Cearta review grant does not exist",
 		AuditReasonCode: "review_grant_revoked",
 	})
 }
@@ -570,10 +570,10 @@ type RevokeRepositoryPublishGrantRequest struct {
 
 func RevokeRepositoryPublishGrant(ctx context.Context, request RevokeRepositoryPublishGrantRequest) error {
 	if !setting.Branchroom.Enabled {
-		return util.NewNotExistErrorf("Branchroom scope does not exist")
+		return util.NewNotExistErrorf("Cearta scope does not exist")
 	}
 	if request.RepoID <= 0 || request.ScopeID <= 0 || request.GrantID <= 0 || request.Actor.Type != branchroom_model.ActorTypeUser || request.Actor.ID <= 0 || !branchroom_model.IsSurfaceValid(request.Surface) {
-		return util.NewInvalidArgumentErrorf("invalid Branchroom publish grant revocation request")
+		return util.NewInvalidArgumentErrorf("invalid Cearta publish grant revocation request")
 	}
 
 	return revokeRepositoryDirectUserGrant(ctx, revokeRepositoryDirectUserGrantRequest{
@@ -585,7 +585,7 @@ func RevokeRepositoryPublishGrant(ctx context.Context, request RevokeRepositoryP
 		RequestID:       request.RequestID,
 		Action:          branchroom_model.ActionPublish,
 		SubjectType:     branchroom_model.SubjectTypeUser,
-		NotExistMessage: "active Branchroom publish grant does not exist",
+		NotExistMessage: "active Cearta publish grant does not exist",
 		AuditReasonCode: "publish_grant_revoked",
 	})
 }
@@ -621,7 +621,7 @@ func revokeRepositoryDirectUserGrant(ctx context.Context, request revokeReposito
 			return err
 		}
 		if !owner {
-			return util.NewNotExistErrorf("Branchroom scope does not exist")
+			return util.NewNotExistErrorf("Cearta scope does not exist")
 		}
 
 		scope, err := branchroom_model.GetScopeByIDForUpdate(txCtx, request.ScopeID)
@@ -657,10 +657,10 @@ type RevokeRepositoryTeamGrantRequest struct {
 // RevokeRepositoryTeamGrant revokes an organization-team grant while retaining its audit history.
 func RevokeRepositoryTeamGrant(ctx context.Context, request RevokeRepositoryTeamGrantRequest) error {
 	if !setting.Branchroom.Enabled {
-		return util.NewNotExistErrorf("Branchroom scope does not exist")
+		return util.NewNotExistErrorf("Cearta scope does not exist")
 	}
 	if request.RepoID <= 0 || request.ScopeID <= 0 || request.GrantID <= 0 || request.Actor.Type != branchroom_model.ActorTypeUser || request.Actor.ID <= 0 || !branchroom_model.IsSurfaceValid(request.Surface) || !isTeamGrantAction(request.Action) {
-		return util.NewInvalidArgumentErrorf("invalid Branchroom team grant revocation request")
+		return util.NewInvalidArgumentErrorf("invalid Cearta team grant revocation request")
 	}
 
 	return revokeRepositoryDirectUserGrant(ctx, revokeRepositoryDirectUserGrantRequest{
@@ -672,7 +672,7 @@ func RevokeRepositoryTeamGrant(ctx context.Context, request RevokeRepositoryTeam
 		RequestID:       request.RequestID,
 		Action:          request.Action,
 		SubjectType:     branchroom_model.SubjectTypeTeam,
-		NotExistMessage: "active Branchroom team grant does not exist",
+		NotExistMessage: "active Cearta team grant does not exist",
 		AuditReasonCode: reasonTeamGrantRevoked,
 	})
 }
@@ -742,10 +742,10 @@ type RenewRepositoryGrantRequest struct {
 // RenewRepositoryGrant renews an active grant under the same owner authority as creation.
 func RenewRepositoryGrant(ctx context.Context, request RenewRepositoryGrantRequest) error {
 	if !setting.Branchroom.Enabled || request.Actor.Type != branchroom_model.ActorTypeUser || !branchroom_model.IsSurfaceValid(request.Surface) {
-		return util.NewNotExistErrorf("Branchroom grant does not exist")
+		return util.NewNotExistErrorf("Cearta grant does not exist")
 	}
 	return db.WithTx(ctx, func(txCtx context.Context) error {
-		scope, err := requireActiveScopeTx(txCtx, request.RepoID, request.Actor, request.ScopeID, "Branchroom scope does not exist")
+		scope, err := requireActiveScopeTx(txCtx, request.RepoID, request.Actor, request.ScopeID, "Cearta scope does not exist")
 		if err != nil {
 			return err
 		}
@@ -755,7 +755,7 @@ func RenewRepositoryGrant(ctx context.Context, request RenewRepositoryGrantReque
 		}
 		now := timeutil.TimeStampNow()
 		if grant.ScopeID != scope.ID || !grant.IsActiveAt(now) || (grant.SubjectType != branchroom_model.SubjectTypeUser && grant.SubjectType != branchroom_model.SubjectTypeTeam) {
-			return util.NewNotExistErrorf("active Branchroom grant does not exist")
+			return util.NewNotExistErrorf("active Cearta grant does not exist")
 		}
 		if request.ExpiresUnix <= now {
 			return util.NewInvalidArgumentErrorf("renewal expiry must be in the future")
@@ -774,14 +774,14 @@ func RenewRepositoryGrant(ctx context.Context, request RenewRepositoryGrantReque
 // RevokeAllDirectUserGrants lets a site administrator offboard one user.
 func RevokeAllDirectUserGrants(ctx context.Context, userID int64, actor Actor) error {
 	if !setting.Branchroom.Enabled || actor.Type != branchroom_model.ActorTypeUser {
-		return util.NewNotExistErrorf("Branchroom access does not exist")
+		return util.NewNotExistErrorf("Cearta access does not exist")
 	}
 	admin, err := user_model.GetUserByID(ctx, actor.ID)
 	if err != nil {
 		return err
 	}
 	if !admin.IsAdmin || !admin.IsActive || admin.ProhibitLogin {
-		return util.NewNotExistErrorf("Branchroom access does not exist")
+		return util.NewNotExistErrorf("Cearta access does not exist")
 	}
 	return db.WithTx(ctx, func(txCtx context.Context) error {
 		grants, err := branchroom_model.FindUserAccess(txCtx, userID)
@@ -812,7 +812,7 @@ func RevokeAllDirectUserGrants(ctx context.Context, userID int64, actor Actor) e
 				Action:          access.Action,
 				SubjectType:     branchroom_model.SubjectTypeUser,
 				SiteAdmin:       true,
-				NotExistMessage: "active Branchroom grant does not exist",
+				NotExistMessage: "active Cearta grant does not exist",
 				AuditReasonCode: reason,
 			}); err != nil {
 				return err
@@ -825,10 +825,10 @@ func RevokeAllDirectUserGrants(ctx context.Context, userID int64, actor Actor) e
 // RemoveRepositoryPerson revokes direct grants, including future grants, across this repository.
 func RemoveRepositoryPerson(ctx context.Context, repoID, userID int64, actor Actor) error {
 	if !setting.Branchroom.Enabled || userID <= 0 {
-		return util.NewNotExistErrorf("Branchroom access does not exist")
+		return util.NewNotExistErrorf("Cearta access does not exist")
 	}
 	return db.WithTx(ctx, func(txCtx context.Context) error {
-		if err := requireScopeOwnerTx(txCtx, repoID, actor, "Branchroom access does not exist"); err != nil {
+		if err := requireScopeOwnerTx(txCtx, repoID, actor, "Cearta access does not exist"); err != nil {
 			return err
 		}
 		scopes, err := branchroom_model.FindScopesByRepoID(txCtx, repoID)
@@ -858,7 +858,7 @@ func RemoveRepositoryPerson(ctx context.Context, repoID, userID int64, actor Act
 
 func RecordRepositoryCollaboratorRemoval(ctx context.Context, repoID, userID int64, actor Actor) error {
 	return db.WithTx(ctx, func(txCtx context.Context) error {
-		if err := requireScopeOwnerTx(txCtx, repoID, actor, "Branchroom access does not exist"); err != nil {
+		if err := requireScopeOwnerTx(txCtx, repoID, actor, "Cearta access does not exist"); err != nil {
 			return err
 		}
 		subject, err := user_model.GetUserByID(txCtx, userID)

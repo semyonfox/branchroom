@@ -471,7 +471,8 @@ func (review *publicationReview) candidateLanded(ctx context.Context, publicatio
 
 func (review *publicationReview) push(ctx context.Context, decision Decision, restricted gitrepo.RepositoryFacade, publication *branchroom_model.Publication, publisher *user_model.User, path string) error {
 	pushErr := git.PushFromLocal(graceful.GetManager().ShutdownContext(), path, review.repository, git.PushOptions{
-		Branch:         publication.CandidateSHA + ":" + publication.TargetRef,
+		FromCommit:     publication.CandidateSHA,
+		ToRefName:      publication.TargetRef,
 		ForceWithLease: publication.TargetRef + ":" + publication.TargetSHA,
 		Env:            repo_module.PushingEnvironment(publisher, review.repository),
 	})

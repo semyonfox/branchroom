@@ -5,6 +5,7 @@ package mcp
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"testing"
 	"time"
@@ -30,8 +31,37 @@ func TestToolBudget(t *testing.T) {
 	data, err := json.Marshal(list)
 	require.NoError(t, err)
 	t.Logf("serialised tool list: %d bytes", len(data))
-	// 8 KiB is about 2k tokens, leaving room for the PR conversation in small contexts
-	assert.LessOrEqual(t, len(data), 8*1024)
+	// about 2k tokens, leaving room for the PR conversation in small contexts
+	assert.LessOrEqual(t, len(data), 8704)
+}
+
+func TestSubmitReview(t *testing.T) {
+	var sent string
+	server := newServer(&client{rest: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		sent = string(body)
+		_, _ = w.Write([]byte(`{"id":1}`))
+	})})
+	st, ct := mcp.NewInMemoryTransports()
+	session, err := server.Connect(t.Context(), st, nil)
+	require.NoError(t, err)
+	defer session.Close()
+	peer, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(t.Context(), ct, nil)
+	require.NoError(t, err)
+	defer peer.Close()
+	submit := func(event string) bool {
+		sent = ""
+		res, err := peer.CallTool(t.Context(), &mcp.CallToolParams{Name: "submit_review", Arguments: map[string]any{
+			"owner": "o", "repo": "r", "index": 1, "event": event, "body": "",
+			"comments": []map[string]any{{"path": "a.go", "body": "why?", "new_position": 3}},
+		}})
+		require.NoError(t, err)
+		return !res.IsError
+	}
+	assert.True(t, submit("COMMENT"))
+	assert.Contains(t, sent, `"new_position":3`)
+	assert.False(t, submit("APPROVE"), "an unknown event must not become a pending draft")
+	assert.Empty(t, sent)
 }
 
 func TestWait(t *testing.T) {

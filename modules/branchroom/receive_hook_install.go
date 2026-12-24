@@ -26,17 +26,17 @@ const (
 
 var (
 	// ErrInvalidRestrictedRoot rejects a supplied restricted root without echoing it.
-	ErrInvalidRestrictedRoot = errors.New("invalid Branchroom restricted repository root")
+	ErrInvalidRestrictedRoot = errors.New("invalid Cearta restricted repository root")
 	// ErrUnsafeRestrictedRoot rejects a symlinked, non-directory or non-private root without echoing it.
-	ErrUnsafeRestrictedRoot = errors.New("unsafe Branchroom restricted repository root")
+	ErrUnsafeRestrictedRoot = errors.New("unsafe Cearta restricted repository root")
 	// ErrRestrictedRootUnavailable collapses root lookup and open failures so no supplied path is echoed.
-	ErrRestrictedRootUnavailable = errors.New("Branchroom restricted repository root unavailable")
+	ErrRestrictedRootUnavailable = errors.New("Cearta restricted repository root unavailable")
 	// ErrInvalidRestrictedStoreID rejects a store ID without echoing it.
-	ErrInvalidRestrictedStoreID = errors.New("invalid Branchroom restricted store ID")
+	ErrInvalidRestrictedStoreID = errors.New("invalid Cearta restricted store ID")
 	// ErrUnsafeReceiveHook rejects an unsafe hook-tree component or target; untrusted paths are never chmod-repaired.
-	ErrUnsafeReceiveHook = errors.New("unsafe Branchroom receive hook path")
+	ErrUnsafeReceiveHook = errors.New("unsafe Cearta receive hook path")
 	// ErrReceiveHookUnavailable collapses unexpected child directory/hook operational failures so no path or raw system error text is echoed.
-	ErrReceiveHookUnavailable = errors.New("Branchroom receive hook unavailable")
+	ErrReceiveHookUnavailable = errors.New("Cearta receive hook unavailable")
 )
 
 // InstallRestrictedStoreHook installs the fixed static pre-receive delegate script for one

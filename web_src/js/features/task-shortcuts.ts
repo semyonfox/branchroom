@@ -45,8 +45,15 @@ export function formatIssueBranchName(index: number, title: string, issueType = 
   return `${prefix}/${index}${slug ? `-${slug}` : ''}`;
 }
 
-async function copyBranchName(index: number, title: string, issueType: string) {
-  const name = formatIssueBranchName(index, title, issueType);
+function branchNameForIssue(button: Element) {
+  return formatIssueBranchName(
+    Number(button.getAttribute('data-issue-index')),
+    button.getAttribute('data-issue-title')!,
+    button.getAttribute('data-issue-type')!,
+  );
+}
+
+async function copyBranchName(name: string) {
   try {
     await navigator.clipboard.writeText(name);
     showInfoToast(`Copied branch: ${name}`);
@@ -95,16 +102,29 @@ function rowPreview(row: HTMLElement): PeekPreview {
   };
 }
 
+function initTaskBranch() {
+  const form = document.querySelector<HTMLFormElement>('#task-branch form');
+  if (!form) return;
+  const issue = document.querySelector<HTMLElement>('.js-task-copy-branch')!;
+  const source = form.querySelector<HTMLSelectElement>('#task-branch-source')!;
+  const input = form.querySelector<HTMLInputElement>('#task-branch-name')!;
+  const name = branchNameForIssue(issue);
+  const existing = new Set(Array.from(source.options, (option) => option.text));
+  input.value = name;
+  for (let i = 2; existing.has(input.value); i++) input.value = `${name}-${i}`;
+  input.setSelectionRange(0, 0);
+  form.addEventListener('submit', () => {
+    form.action = form.getAttribute('data-base-action')! + source.value;
+  });
+}
+
 export function initTaskManagement() {
-  document.addEventListener('click', async (e) => {
+  initTaskBranch();
+  document.addEventListener('click', (e) => {
     const copyBtn = (e.target as Element).closest<HTMLElement>('.js-task-copy-branch');
     if (copyBtn) {
       e.preventDefault();
-      await copyBranchName(
-        Number(copyBtn.getAttribute('data-issue-index') || '0'),
-        copyBtn.getAttribute('data-issue-title') || '',
-        copyBtn.getAttribute('data-issue-type') || '',
-      );
+      copyBranchName(branchNameForIssue(copyBtn));
       return;
     }
 
@@ -219,7 +239,7 @@ export function initTaskManagement() {
     const focusRow = (next: number) => {
       for (const r of rows) r.classList.remove('task-row-focused');
       focusedIdx = Math.max(0, Math.min(rows.length - 1, next));
-      const row = rows[focusedIdx]!;
+      const row = rows[focusedIdx];
       row.classList.add('task-row-focused');
       if (!peekDialogOpen()) row.focus({preventScroll: false});
       row.scrollIntoView({block: 'nearest'});
@@ -231,23 +251,23 @@ export function initTaskManagement() {
       const row = focusRow(e.key === 'j' ? focusedIdx + 1 : (focusedIdx <= 0 ? 0 : focusedIdx - 1));
       if (!peekDialogOpen()) return;
       const peekURL = row.getAttribute('data-issue-peek-url');
-      if (peekURL) await openIssuePeek(peekURL, rowPreview(row));
+      if (peekURL) return openIssuePeek(peekURL, rowPreview(row));
       return;
     }
 
     if (focusedIdx < 0 || !rows[focusedIdx]) return;
     if ((e.key === 'Enter' || e.key === ' ') && isControl(e.target)) return;
-    const row = rows[focusedIdx]!;
+    const row = rows[focusedIdx];
 
     if (e.key === ' ') {
       e.preventDefault();
       const peekURL = row.getAttribute('data-issue-peek-url');
-      if (peekURL) await openIssuePeek(peekURL, rowPreview(row));
+      if (peekURL) return openIssuePeek(peekURL, rowPreview(row));
     } else if (e.key === 'Enter') {
       const link = row.querySelector<HTMLAnchorElement>('.list-item-large-title');
       if (link) {
         e.preventDefault();
-        window.location.href = link.href;
+        window.location.assign(link.href);
       }
     } else if (e.key === 'x') {
       const box = row.querySelector<HTMLInputElement>('.issue-checkbox');
@@ -257,11 +277,11 @@ export function initTaskManagement() {
       box.dispatchEvent(new Event('change', {bubbles: true}));
     } else if (e.key === 'y') {
       e.preventDefault();
-      await copyBranchName(
+      return copyBranchName(formatIssueBranchName(
         Number(row.getAttribute('data-issue-index') || '0'),
         row.querySelector('.list-item-large-title')?.textContent?.trim() || '',
         row.querySelector('.task-type-pill')?.textContent?.trim() || '',
-      );
+      ));
     } else if (e.key === 'p') {
       const url = row.getAttribute('data-issue-priority-url');
       if (!url) return;

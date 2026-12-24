@@ -35,7 +35,7 @@ func ParseCommitsWithSignature(ctx context.Context, repo *repo_model.Repository,
 
 func parseCommitsWithSignature(ctx context.Context, repo *repo_model.Repository, oldCommits []*gituser.UserCommit, repoTrustModel repo_model.TrustModelType, emailUsers *user_model.EmailUserMap) []*asymkey_model.SignCommit {
 	newCommits := make([]*asymkey_model.SignCommit, 0, len(oldCommits))
-	keyMap := map[string]bool{}
+	memberCache := map[int64]bool{}
 
 	for _, c := range oldCommits {
 		committerUser := emailUsers.GetByEmail(c.GitCommit.Committer.Email) // FIXME: why GetUserCommitsByGitCommits uses "Author", but ParseCommitsWithSignature uses "Committer"?
@@ -48,7 +48,7 @@ func parseCommitsWithSignature(ctx context.Context, repo *repo_model.Repository,
 			return repo_model.HasAccessToRepoCodeUnit(ctx, repo, user.ID)
 		}
 
-		_ = asymkey_model.CalculateTrustStatus(signCommit.Verification, repoTrustModel, isOwnerMemberCollaborator, &keyMap)
+		_ = asymkey_model.CalculateTrustStatus(signCommit.Verification, repoTrustModel, isOwnerMemberCollaborator, memberCache)
 
 		newCommits = append(newCommits, signCommit)
 	}

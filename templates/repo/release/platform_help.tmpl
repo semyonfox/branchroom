@@ -1,0 +1,7 @@
+{{if gt (len .Files) 1}}
+	{{if eq .Platform "macOS"}}
+		<div class="tw-text-text-light tw-text-sm">{{ctx.Locale.Tr "repo.release.mac_help"}}</div>
+	{{else if eq .Platform "Windows"}}
+		<div class="tw-text-text-light tw-text-sm">{{ctx.Locale.Tr "repo.release.windows_help"}}</div>
+	{{end}}
+{{end}}

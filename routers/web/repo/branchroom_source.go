@@ -33,7 +33,7 @@ type branchroomSourceHandoffData struct {
 }
 
 // BranchroomSourceHandoffs renders the stable page that an authorized direct user
-// can use to retrieve a read-only Branchroom HTTP clone URL.
+// can use to retrieve a read-only Cearta HTTP clone URL.
 func BranchroomSourceHandoffs(ctx *context.Context) {
 	setBranchroomSourceHandoffHeaders(ctx)
 	if !setting.Branchroom.Enabled || !ctx.IsSigned || !isEligibleBranchroomDoer(ctx) {

@@ -268,6 +268,27 @@ func TestAPITokens(t *testing.T) {
 		resp = MakeRequest(t, req, http.StatusCreated)
 		DecodeJSON(t, resp, &createdToken)
 		assert.Contains(t, createdToken.Scopes, string(auth_model.AccessTokenScopePublicOnly))
+
+		// a child must not outlive its parent or shed the agent identity the environment and review rules depend on
+		expiring := &auth_model.AccessToken{UID: user.ID, Name: "expiring", Scope: auth_model.AccessTokenScopeAll, ExpiresUnix: timeutil.TimeStampNow().Add(3600)}
+		agent := &auth_model.AccessToken{UID: user.ID, Name: "agent", Scope: auth_model.AccessTokenScopeAll, AgentIdentity: &api.AgentIdentity{Agent: "helper"}}
+		adminAgent := &auth_model.AccessToken{UID: 1, Name: "admin-agent", Scope: auth_model.AccessTokenScopeAll, AgentIdentity: &api.AgentIdentity{Agent: "helper"}}
+		for _, parent := range []*auth_model.AccessToken{expiring, agent, adminAgent} {
+			require.NoError(t, auth_model.NewAccessToken(t.Context(), parent))
+		}
+		req = NewRequestWithJSON(t, "POST", "/api/v1/users/"+user.LoginName+"/tokens", map[string]any{"name": "child-of-agent", "scopes": []string{"read:user"}})
+		req.Request.SetBasicAuth(user.Name, agent.Token)
+		MakeRequest(t, req, http.StatusForbidden)
+		MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/user/keys", map[string]any{"title": "agent", "key": "x"}).AddTokenAuth(agent.Token), http.StatusForbidden)
+		req = NewRequestWithJSON(t, "POST", "/api/v1/users/"+user.LoginName+"/tokens", map[string]any{"name": "outlives-parent", "scopes": []string{"read:user"}, "expires_at": expiring.ExpiresUnix.AsTime().Add(time.Hour)})
+		req.Request.SetBasicAuth(user.Name, expiring.Token)
+		MakeRequest(t, req, http.StatusForbidden)
+		req = NewRequestWithJSON(t, "POST", "/api/v1/users/"+user.LoginName+"/tokens", map[string]any{"name": "inherits-expiry", "scopes": []string{"read:user"}})
+		req.Request.SetBasicAuth(user.Name, expiring.Token)
+		DecodeJSON(t, MakeRequest(t, req, http.StatusCreated), &createdToken)
+		require.NotNil(t, createdToken.ExpiresAt)
+		assert.Equal(t, int64(expiring.ExpiresUnix), createdToken.ExpiresAt.Unix())
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/user?sudo="+user.Name).AddTokenAuth(adminAgent.Token), http.StatusForbidden)
 	})
 }
 

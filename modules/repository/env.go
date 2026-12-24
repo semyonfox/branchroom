@@ -32,7 +32,7 @@ const (
 	EnvPRIndex = "GITEA_PR_INDEX" // not used by Gitea at the moment, it is for custom git hooks
 	EnvAppURL  = "GITEA_ROOT_URL"
 
-	// Branchroom receive-hook session keys, delivered to the hook process only
+	// Cearta receive-hook session keys, delivered to the hook process only
 	EnvBranchroomReceiveSessionKey   = "GITEA_BRANCHROOM_RECEIVE_SESSION_KEY"
 	EnvBranchroomReceiveBearerSecret = "GITEA_BRANCHROOM_RECEIVE_BEARER_SECRET"
 )

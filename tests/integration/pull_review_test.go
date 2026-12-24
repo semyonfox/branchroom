@@ -19,13 +19,22 @@ import (
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/organization"
+	"gitea.dev/models/perm"
+	access_model "gitea.dev/models/perm/access"
+	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/git/gitcmd"
+	"gitea.dev/modules/queue"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
+	"gitea.dev/services/automerge"
+	"gitea.dev/services/automergequeue"
+	"gitea.dev/services/forms"
 	issue_service "gitea.dev/services/issue"
+	"gitea.dev/services/mergequeue"
 	pull_service "gitea.dev/services/pull"
 	repo_service "gitea.dev/services/repository"
 	files_service "gitea.dev/services/repository/files"
@@ -160,7 +169,7 @@ func TestPullView_CodeOwner(t *testing.T) {
 			resp = session.MakeRequest(t, NewRequest(t, "GET", "/user2/test_codeowner/src/branch/file-owners/README.md"), http.StatusOK)
 			doc = NewHTMLParser(t, resp.Body)
 			assert.Equal(t, "@user8", doc.Find(".file-codeowners a.user-mention[href='/user8']").Text())
-			assert.Equal(t, "@org3/team1", doc.Find(".file-codeowners a[href='/org3/teams/team1']").Text())
+			assert.Equal(t, "@org3/team1", doc.Find(".file-codeowners a[href='/org/org3/teams/team1']").Text())
 			resp = session.MakeRequest(t, NewRequest(t, "GET", "/user2/test_codeowner/src/branch/file-owners/CODEOWNERS"), http.StatusOK)
 			doc = NewHTMLParser(t, resp.Body)
 			assert.Zero(t, doc.Find(".file-codeowners").Length())
@@ -219,33 +228,44 @@ func TestPullView_CodeOwner(t *testing.T) {
 			}
 
 			// ensure it cannot be merged
-			hasCodeownerReviews := issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr)
+			hasCodeownerReviews := issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr, "")
 			assert.False(t, hasCodeownerReviews)
 
 			_, _, err = issues_model.SubmitReview(t.Context(), user5, pr.Issue, issues_model.ReviewTypeApprove, "Very good", resp.Commit.SHA, false, make([]string, 0))
 			assert.NoError(t, err)
 
 			// should still fail (we also need user8)
-			hasCodeownerReviews = issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr)
+			hasCodeownerReviews = issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr, "")
 			assert.False(t, hasCodeownerReviews)
 
 			_, _, err = issues_model.SubmitReview(t.Context(), user8, pr.Issue, issues_model.ReviewTypeApprove, "Very good", resp.Commit.SHA, false, make([]string, 0))
 			assert.NoError(t, err)
 
 			// now we should be able to merge
-			hasCodeownerReviews = issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr)
+			hasCodeownerReviews = issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr, "")
 			assert.True(t, hasCodeownerReviews)
+
+			_, err = files_service.ChangeRepoFiles(t.Context(), repo, user2, &files_service.ChangeRepoFilesOptions{
+				OldBranch: repo.DefaultBranch,
+				Files: []*files_service.ChangeRepoFile{{
+					Operation:     "update",
+					TreePath:      "CODEOWNERS",
+					ContentReader: strings.NewReader("README.md @user5\nuser8-file.md @user8\n*.md @org3/team1\n"),
+				}},
+			})
+			require.NoError(t, err)
+			assert.True(t, issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr, ""), "a team that cannot be requested is not waited for")
 
 			_, err = issue_service.ReviewRequest(t.Context(), pr.Issue, user5, nil, user5, true)
 			assert.NoError(t, err)
-			hasCodeownerReviews = issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr)
+			hasCodeownerReviews = issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr, "")
 			assert.False(t, hasCodeownerReviews)
 
 			// a later requested-changes review from a required code owner must override
 			// that user's earlier approval and no longer satisfy the requirement
 			_, _, err = issues_model.SubmitReview(t.Context(), user5, pr.Issue, issues_model.ReviewTypeReject, "Needs changes", resp.Commit.SHA, false, make([]string, 0))
 			assert.NoError(t, err)
-			hasCodeownerReviews = issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr)
+			hasCodeownerReviews = issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr, "")
 			assert.False(t, hasCodeownerReviews)
 		})
 
@@ -259,13 +279,13 @@ func TestPullView_CodeOwner(t *testing.T) {
 			pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{BaseRepoID: repo.ID, HeadBranch: "codeowner-dismiss-branch"})
 			unittest.AssertExistsAndLoadBean(t, &issues_model.Review{IssueID: pr.IssueID, Type: issues_model.ReviewTypeRequest, ReviewerID: 5})
 
-			hasCodeownerReviews := issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr)
+			hasCodeownerReviews := issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr, "")
 			assert.False(t, hasCodeownerReviews)
 
 			_, _, err = issues_model.SubmitReview(t.Context(), user5, pr.Issue, issues_model.ReviewTypeApprove, " LGTM", "", false, make([]string, 0))
 			assert.NoError(t, err)
 
-			hasCodeownerReviews = issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr)
+			hasCodeownerReviews = issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr, "")
 			assert.True(t, hasCodeownerReviews)
 
 			review := unittest.AssertExistsAndLoadBean(t, &issues_model.Review{IssueID: pr.IssueID, ReviewerID: 5, Type: issues_model.ReviewTypeApprove})
@@ -278,7 +298,7 @@ func TestPullView_CodeOwner(t *testing.T) {
 			assert.NoError(t, err)
 			assert.True(t, review.Dismissed)
 
-			hasCodeownerReviews = issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr)
+			hasCodeownerReviews = issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr, "")
 			assert.False(t, hasCodeownerReviews)
 		})
 
@@ -307,7 +327,7 @@ func TestPullView_CodeOwner(t *testing.T) {
 			unittest.AssertExistsAndLoadBean(t, &issues_model.Review{IssueID: pr.IssueID, Type: issues_model.ReviewTypeRequest, ReviewerID: 8})
 
 			// should need user8 approval only now
-			hasCodeownerReviews := issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr)
+			hasCodeownerReviews := issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr, "")
 			assert.False(t, hasCodeownerReviews)
 
 			// exercise the real merge-time gate, not just the helper: the persisted
@@ -318,7 +338,7 @@ func TestPullView_CodeOwner(t *testing.T) {
 			_, _, err = issues_model.SubmitReview(t.Context(), user8, pr.Issue, issues_model.ReviewTypeApprove, "Very good", resp.Commit.SHA, false, make([]string, 0))
 			assert.NoError(t, err)
 
-			hasCodeownerReviews = issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr)
+			hasCodeownerReviews = issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr, "")
 			assert.True(t, hasCodeownerReviews)
 
 			// and once the code owner has approved, the merge gate no longer blocks
@@ -368,20 +388,20 @@ func TestPullView_CodeOwner(t *testing.T) {
 			unittest.AssertExistsAndLoadBean(t, &issues_model.Review{IssueID: pr.IssueID, Type: issues_model.ReviewTypeRequest, ReviewerID: 8})
 
 			// will also need user8 for this
-			hasCodeownerReviews := issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr)
+			hasCodeownerReviews := issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr, "")
 			assert.False(t, hasCodeownerReviews)
 
 			_, _, err = issues_model.SubmitReview(t.Context(), user5, pr.Issue, issues_model.ReviewTypeApprove, "Very good", resp.Commit.SHA, false, make([]string, 0))
 			assert.NoError(t, err)
 
 			// should still fail (user5 is not a code owner for this PR)
-			hasCodeownerReviews = issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr)
+			hasCodeownerReviews = issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr, "")
 			assert.False(t, hasCodeownerReviews)
 
 			_, _, err = issues_model.SubmitReview(t.Context(), user8, pr.Issue, issues_model.ReviewTypeApprove, "Very good", resp.Commit.SHA, false, make([]string, 0))
 			assert.NoError(t, err)
 
-			hasCodeownerReviews = issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr)
+			hasCodeownerReviews = issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr, "")
 			assert.True(t, hasCodeownerReviews)
 		})
 	})
@@ -659,9 +679,11 @@ func TestPathReviewers(t *testing.T) {
 					require.NoError(t, err)
 					if blocked {
 						assert.Contains(t, readiness.Blockers, blocker)
+						assert.Equal(t, issues_model.PullReviewRequired, readiness.ReviewDecision)
 						require.ErrorIs(t, pull_service.CheckPullBranchProtections(t.Context(), pr, false), pull_service.ErrNotReadyToMerge)
 					} else {
 						assert.NotContains(t, readiness.Blockers, blocker)
+						assert.Equal(t, issues_model.PullReviewApproved, readiness.ReviewDecision)
 						require.NoError(t, pull_service.CheckPullBranchProtections(t.Context(), pr, false))
 					}
 				}
@@ -673,6 +695,9 @@ func TestPathReviewers(t *testing.T) {
 					return review.ID
 				}
 				check(true)
+				page := NewHTMLParser(t, MakeRequest(t, NewRequest(t, "GET", pr.Issue.Link()), http.StatusOK).Body)
+				assert.Contains(t, page.Find(".forge-next-step").Text(), "Waiting for review")
+				assert.Contains(t, page.Find("#pull-merge-box").Text(), "Review required")
 				approve(8)
 				check(true)
 				agentToken := DecodeJSON(t, MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/users/user4/tokens", &api.CreateAccessTokenOption{
@@ -697,5 +722,245 @@ func TestPathReviewers(t *testing.T) {
 				unittest.AssertNotExistsBean(t, &git_model.BranchroomPathReviewer{ProtectedBranchID: pb.ID})
 			})
 		}
+	})
+}
+
+// a push moves the head branch at once, its pull ref and reviews follow in a queue.
+// The refs are moved directly here, so the reviews stay as they were before that queue ran
+func TestApprovalsCoverMergedContent(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
+		ctx := t.Context()
+		owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+		reviewer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
+		repo, err := repo_service.CreateRepository(ctx, owner, owner, repo_service.CreateRepoOptions{Name: "approved-content", AutoInit: true, Readme: "Default", DefaultBranch: "main"})
+		require.NoError(t, err)
+		require.NoError(t, repo_service.AddOrUpdateCollaborator(ctx, repo, reviewer, perm.AccessModeWrite))
+		session := loginUser(t, owner.Name)
+		token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteRepository, auth_model.AccessTokenScopeWriteIssue)
+		reviewerToken := getUserToken(t, reviewer.Name, auth_model.AccessTokenScopeWriteRepository)
+		apiURL := "/api/v1/repos/" + repo.FullName()
+
+		commit := func(from, to, path, content string) string {
+			t.Helper()
+			resp, err := files_service.ChangeRepoFiles(ctx, repo, owner, &files_service.ChangeRepoFilesOptions{
+				OldBranch: from, NewBranch: to,
+				Files: []*files_service.ChangeRepoFile{{Operation: "create", TreePath: path, ContentReader: strings.NewReader(content)}},
+			})
+			require.NoError(t, err)
+			return resp.Commit.SHA
+		}
+		protect := func(branch string, option api.CreateBranchProtectionOption) {
+			t.Helper()
+			commit("main", branch, "CODEOWNERS", "owned/.* @user4\n")
+			option.RuleName = branch
+			MakeRequest(t, NewRequestWithJSON(t, "POST", apiURL+"/branch_protections", &option).AddTokenAuth(token), http.StatusCreated)
+		}
+		// returns the approved head and a later one with an unreviewed file
+		approvedPull := func(t *testing.T, base, name string) (pr *issues_model.PullRequest, approved, next string) {
+			t.Helper()
+			approved = commit(base, name, name+".txt", "reviewed\n")
+			next = commit(name, name+"-next", "owned/"+name+".txt", "not reviewed\n")
+			MakeRequest(t, NewRequestWithJSON(t, "POST", apiURL+"/pulls", &api.CreatePullRequestOption{Head: name, Base: base, Title: name}).AddTokenAuth(token), http.StatusCreated)
+			return unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{BaseRepoID: repo.ID, HeadBranch: name}), approved, next
+		}
+		approve := func(t *testing.T, pr *issues_model.PullRequest, sha string) {
+			t.Helper()
+			MakeRequest(t, NewRequestWithJSON(t, "POST", fmt.Sprintf("%s/pulls/%d/reviews", apiURL, pr.Index), &api.CreatePullReviewOptions{Event: api.ReviewStateApproved, CommitID: sha}).AddTokenAuth(reviewerToken), http.StatusOK)
+		}
+		moveHead := func(t *testing.T, pr *issues_model.PullRequest, sha string, pullRef bool) {
+			t.Helper()
+			require.NoError(t, git.UpdateRef(ctx, repo, git.BranchPrefix+pr.HeadBranch, sha))
+			if pullRef {
+				require.NoError(t, git.UpdateRef(ctx, repo, pr.GetGitHeadRefName(), sha))
+			}
+		}
+		blockers := func(t *testing.T, pr *issues_model.PullRequest) []pull_service.ReadinessBlocker {
+			t.Helper()
+			r, err := pull_service.GetReadiness(ctx, unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID}))
+			require.NoError(t, err)
+			return r.Blockers
+		}
+		merge := func(t *testing.T, pr *issues_model.PullRequest, form forms.MergePullRequestForm, status int) {
+			t.Helper()
+			form.Do = "merge"
+			MakeRequest(t, NewRequestWithJSON(t, "POST", fmt.Sprintf("%s/pulls/%d/merge", apiURL, pr.Index), &form).AddTokenAuth(token), status)
+		}
+		merged := func(t *testing.T, pr *issues_model.PullRequest) bool {
+			t.Helper()
+			return unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID}).HasMerged
+		}
+
+		protect("dismiss", api.CreateBranchProtectionOption{RequiredApprovals: 1, DismissStaleApprovals: true, BlockAdminMergeOverride: true})
+		protect("ignore", api.CreateBranchProtectionOption{RequiredApprovals: 1, IgnoreStaleApprovals: true})
+		protect("keep", api.CreateBranchProtectionOption{RequiredApprovals: 1})
+		protect("owners", api.CreateBranchProtectionOption{BlockOnCodeownerReviews: true, IgnoreStaleApprovals: true})
+		protect("queued", api.CreateBranchProtectionOption{RequiredApprovals: 1, DismissStaleApprovals: true, RequireMergeQueue: true})
+
+		for _, base := range []string{"dismiss", "ignore"} {
+			t.Run(base, func(t *testing.T) {
+				pr, approved, next := approvedPull(t, base, "change-"+base)
+				approve(t, pr, approved)
+				require.Empty(t, blockers(t, pr))
+				for _, pullRef := range []bool{false, true} {
+					moveHead(t, pr, next, pullRef)
+					assert.NotEmpty(t, blockers(t, pr), "pull ref moved: %t", pullRef)
+					merge(t, pr, forms.MergePullRequestForm{}, http.StatusMethodNotAllowed)
+					merge(t, pr, forms.MergePullRequestForm{HeadCommitID: next}, http.StatusMethodNotAllowed)
+					session.MakeRequest(t, NewRequestWithValues(t, "POST", fmt.Sprintf("%s/pulls/%d/merge", repo.Link(), pr.Index), map[string]string{"do": "merge"}), http.StatusBadRequest)
+					_, isError := callMCPTool(t, token, "merge", map[string]any{"owner": owner.Name, "repo": repo.Name, "index": pr.Index, "head_sha": next})
+					assert.True(t, isError)
+					require.False(t, merged(t, pr))
+				}
+				assert.Equal(t, []pull_service.ReadinessBlocker{pull_service.BlockerApprovals}, blockers(t, pr))
+				if base == "ignore" { // administrators can still override
+					merge(t, pr, forms.MergePullRequestForm{ForceMerge: true}, http.StatusOK)
+				} else {
+					merge(t, pr, forms.MergePullRequestForm{ForceMerge: true}, http.StatusMethodNotAllowed)
+					approve(t, pr, next)
+					assert.Empty(t, blockers(t, pr))
+					merge(t, pr, forms.MergePullRequestForm{}, http.StatusOK)
+				}
+				assert.True(t, merged(t, pr))
+			})
+		}
+
+		reword := func(t *testing.T, sha string) string {
+			t.Helper()
+			reworded, _, err := gitcmd.NewCommand("commit-tree", "-m", "reworded").AddOptionValues("-p", sha+"^").AddDynamicArguments(sha + "^{tree}").
+				WithEnv([]string{"GIT_AUTHOR_NAME=a", "GIT_AUTHOR_EMAIL=a@example.com", "GIT_COMMITTER_NAME=a", "GIT_COMMITTER_EMAIL=a@example.com"}).WithRepo(repo).RunStdString(ctx)
+			require.NoError(t, err)
+			return strings.TrimSpace(reworded)
+		}
+
+		t.Run("SameContent", func(t *testing.T) {
+			pr, approved, _ := approvedPull(t, "dismiss", "same-content")
+			approve(t, pr, approved)
+			moveHead(t, pr, reword(t, approved), true)
+			assert.Empty(t, blockers(t, pr))
+			merge(t, pr, forms.MergePullRequestForm{}, http.StatusOK)
+		})
+
+		for _, base := range []string{"dismiss", "ignore"} {
+			t.Run("ApprovedBeforeProcessing-"+base, func(t *testing.T) {
+				pr, approved, next := approvedPull(t, base, "approved-early-"+base)
+				reworded := reword(t, next)
+				changed := commit(pr.HeadBranch+"-next", pr.HeadBranch+"-changed", "changed-"+base+".txt", "not reviewed either\n")
+				process := func(oldCommitID, newCommitID string) {
+					t.Helper()
+					require.NoError(t, pull_service.SyncPullRequestPush(pull_service.TestPullRequestOptions{
+						RepoID: repo.ID, Doer: owner, Branch: pr.HeadBranch, IsSync: true, OldCommitID: oldCommitID, NewCommitID: newCommitID,
+					}))
+					require.NoError(t, queue.GetManager().FlushAll(ctx, 5*time.Second))
+				}
+				approve(t, pr, approved)
+				moveHead(t, pr, next, false)
+				approve(t, pr, next)
+				moveHead(t, pr, reworded, false)
+				process(approved, next)
+				assert.Empty(t, blockers(t, pr))
+				process(next, reworded)
+				assert.Empty(t, blockers(t, pr))
+
+				moveHead(t, pr, changed, false)
+				process(reworded, changed)
+				assert.Equal(t, []pull_service.ReadinessBlocker{pull_service.BlockerApprovals}, blockers(t, pr))
+				merge(t, pr, forms.MergePullRequestForm{}, http.StatusMethodNotAllowed)
+				approve(t, pr, changed)
+				merge(t, pr, forms.MergePullRequestForm{}, http.StatusOK)
+			})
+		}
+
+		t.Run("ChangedAfterCheck", func(t *testing.T) {
+			pr, approved, next := approvedPull(t, "dismiss", "change-late")
+			approve(t, pr, approved)
+			ownerPerm, err := access_model.GetDoerRepoPermission(ctx, repo, owner)
+			require.NoError(t, err)
+			require.NoError(t, pull_service.CheckPullMergeable(ctx, owner, &ownerPerm, pr, pull_service.MergeCheckTypeGeneral, repo_model.MergeStyleMerge, false))
+			moveHead(t, pr, next, true)
+			for _, style := range []repo_model.MergeStyle{repo_model.MergeStyleMerge, repo_model.MergeStyleRebase, repo_model.MergeStyleRebaseMerge, repo_model.MergeStyleSquash, repo_model.MergeStyleFastForwardOnly} {
+				for _, expected := range []string{"", next} {
+					err := pull_service.Merge(ctx, pr, owner, style, expected, "late", false)
+					assert.True(t, pull_service.IsErrSHADoesNotMatch(err), "%s: %v", style, err)
+				}
+			}
+			assert.False(t, merged(t, pr))
+		})
+
+		t.Run("Fork", func(t *testing.T) {
+			author := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5})
+			fork, err := repo_service.ForkRepository(ctx, author, author, repo_service.ForkRepoOptions{BaseRepo: repo, Name: "approved-content"})
+			require.NoError(t, err)
+			commit := func(path string) string {
+				t.Helper()
+				resp, err := files_service.ChangeRepoFiles(ctx, fork, author, &files_service.ChangeRepoFilesOptions{
+					OldBranch: "dismiss", NewBranch: path, Files: []*files_service.ChangeRepoFile{{Operation: "create", TreePath: path, ContentReader: strings.NewReader(path)}},
+				})
+				require.NoError(t, err)
+				return resp.Commit.SHA
+			}
+			approved, next := commit("forked"), commit("forked-next")
+			MakeRequest(t, NewRequestWithJSON(t, "POST", apiURL+"/pulls", &api.CreatePullRequestOption{Head: author.Name + ":forked", Base: "dismiss", Title: "fork"}).
+				AddTokenAuth(getUserToken(t, author.Name, auth_model.AccessTokenScopeWriteRepository)), http.StatusCreated)
+			pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{BaseRepoID: repo.ID, HeadRepoID: fork.ID})
+			approve(t, pr, approved)
+			require.Empty(t, blockers(t, pr))
+			require.NoError(t, git.UpdateRef(ctx, fork, git.BranchPrefix+pr.HeadBranch, next))
+			assert.Equal(t, []pull_service.ReadinessBlocker{pull_service.BlockerChecking}, blockers(t, pr))
+			merge(t, pr, forms.MergePullRequestForm{}, http.StatusMethodNotAllowed)
+			require.NoError(t, pull_service.PushToBaseRepo(ctx, author, pr))
+			assert.Equal(t, []pull_service.ReadinessBlocker{pull_service.BlockerApprovals}, blockers(t, pr))
+			merge(t, pr, forms.MergePullRequestForm{}, http.StatusMethodNotAllowed)
+			approve(t, pr, next)
+			merge(t, pr, forms.MergePullRequestForm{}, http.StatusOK)
+		})
+
+		t.Run("StaleApprovalsAllowed", func(t *testing.T) {
+			pr, approved, next := approvedPull(t, "keep", "stale-allowed")
+			approve(t, pr, approved)
+			moveHead(t, pr, next, false)
+			assert.Empty(t, blockers(t, pr))
+			merge(t, pr, forms.MergePullRequestForm{HeadCommitID: next}, http.StatusOK)
+		})
+
+		t.Run("OwnersAndPaths", func(t *testing.T) {
+			MakeRequest(t, NewRequestWithJSON(t, "PUT", apiURL+"/branch_protections/path_reviewers/owners", &api.SetPathReviewerRulesOptions{Rules: []api.PathReviewerRule{{Pattern: "owned/**", CodeOwners: true, RequiredApprovals: 1}}}).AddTokenAuth(token), http.StatusOK)
+			pr, approved, next := approvedPull(t, "owners", "change-owners")
+			approve(t, pr, approved)
+			require.Empty(t, blockers(t, pr), "the approved head has no owned files")
+			moveHead(t, pr, next, false)
+			merge(t, pr, forms.MergePullRequestForm{}, http.StatusMethodNotAllowed)
+			moveHead(t, pr, next, true)
+			assert.Equal(t, []pull_service.ReadinessBlocker{pull_service.BlockerPathReviews, pull_service.BlockerCodeOwners}, blockers(t, pr))
+			merge(t, pr, forms.MergePullRequestForm{}, http.StatusMethodNotAllowed)
+			approve(t, pr, next)
+			merge(t, pr, forms.MergePullRequestForm{}, http.StatusOK)
+		})
+
+		t.Run("AutoMerge", func(t *testing.T) {
+			pr, approved, next := approvedPull(t, "dismiss", "change-auto")
+			approve(t, pr, approved)
+			moveHead(t, pr, next, true)
+			require.NoError(t, automerge.ScheduleAutoMerge(ctx, owner, pr, repo_model.MergeStyleSquash, "", "auto", false))
+			require.NoError(t, automergequeue.AutoMergeQueue.FlushWithContext(ctx, 5*time.Second))
+			require.False(t, merged(t, pr))
+			approve(t, pr, next)
+			require.NoError(t, automergequeue.AutoMergeQueue.FlushWithContext(ctx, 5*time.Second))
+			assert.True(t, merged(t, pr))
+		})
+
+		t.Run("MergeQueue", func(t *testing.T) {
+			pr, approved, next := approvedPull(t, "queued", "change-queued")
+			approve(t, pr, approved)
+			moveHead(t, pr, next, true)
+			_, _, err := mergequeue.Enqueue(ctx, owner, pr, false, next, false)
+			require.NoError(t, err)
+			flushMergeQueue(t)
+			require.False(t, merged(t, pr))
+			unittest.AssertNotExistsBean(t, &pull_model.MergeQueueEntry{PullID: pr.ID})
+			approve(t, pr, next)
+			merge(t, pr, forms.MergePullRequestForm{}, http.StatusCreated)
+			flushMergeQueue(t)
+			assert.True(t, merged(t, pr))
+		})
 	})
 }

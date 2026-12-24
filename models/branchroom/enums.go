@@ -136,7 +136,7 @@ const (
 	SurfaceGitSSH  Surface = "git_ssh"
 	SurfaceActions Surface = "actions"
 	SurfaceSystem  Surface = "system"
-	// SurfaceBranchroomReceive classifies audit records from the Branchroom pre-receive admission path only.
+	// SurfaceBranchroomReceive classifies audit records from the Cearta pre-receive admission path only.
 	SurfaceBranchroomReceive Surface = "branchroom_receive"
 )
 

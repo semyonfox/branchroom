@@ -4,6 +4,11 @@
 		<a class="{{if .PageIsSettingsOptions}}active {{end}}item" href="{{.RepoLink}}/settings">
 			{{ctx.Locale.Tr "repo.settings.options"}}
 		</a>
+		{{if .GitHubSyncEnabled}}
+			<a class="{{if .PageIsSettingsGitHubSync}}active {{end}}item" href="{{.RepoLink}}/settings/github_sync">
+				{{ctx.Locale.Tr "repo.settings.github_sync"}}
+			</a>
+		{{end}}
 		{{if .HasMigrationReport}}
 			<a class="{{if .PageIsSettingsMigrationReport}}active {{end}}item" href="{{.RepoLink}}/settings/migrate/report">
 				{{ctx.Locale.Tr "repo.migrate.report.title"}}
@@ -13,7 +18,12 @@
 		<a class="{{if .PageIsSettingsCollaboration}}active {{end}}item" href="{{.RepoLink}}/settings/collaboration">
 			{{ctx.Locale.Tr "repo.settings.collaboration"}}
 		</a>
-		{{if or .Repository.IsPrivate .Permission.HasAnyUnitPublicAccess}}
+		{{if and (.Repository.UnitEnabled ctx ctx.Consts.RepoUnitTypeIssues) (.Repository.UnitEnabled ctx ctx.Consts.RepoUnitTypeActions)}}
+			<a class="{{if .PageIsSettingsAgents}}active {{end}}item" href="{{.RepoLink}}/settings/agents">
+				{{ctx.Locale.Tr "repo.settings.agents"}}
+			</a>
+		{{end}}
+		{{if and (not .PrivateOnly) (or .Repository.IsPrivate .Permission.HasAnyUnitPublicAccess)}}
 		<a class="{{if .PageIsSettingsPublicAccess}}active {{end}}item" href="{{.RepoLink}}/settings/public_access">
 			{{ctx.Locale.Tr "repo.settings.public_access"}}
 		</a>

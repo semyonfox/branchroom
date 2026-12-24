@@ -310,7 +310,7 @@ func scheduleAutoMerge(ctx context.Context, gitRepo *git.Repository, perm access
 	if err != nil {
 		return append(messages, optionFailure("merge_request.auto_merge", err))
 	}
-	if err := automerge.ScheduleAutoMerge(ctx, doer, pr, style, message, deleteBranch); pull_model.IsErrAlreadyScheduledToAutoMerge(err) {
+	if err := automerge.ScheduleAutoMerge(ctx, doer, pr, style, "", message, deleteBranch); pull_model.IsErrAlreadyScheduledToAutoMerge(err) {
 		messages = append(messages, "auto-merge already scheduled")
 		if remove != nil && *remove {
 			messages = append(messages, "merge_request.remove_source_branch only applies to a new auto-merge schedule.")

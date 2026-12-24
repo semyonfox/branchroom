@@ -162,7 +162,9 @@ func newWebAuthMiddleware() *AuthMiddleware {
 		ar, err := common.AuthShared(ctx.Base, ctx.Session, group)
 		if err != nil {
 			log.Error("Failed to verify user: %v", err)
-			ctx.HTTPError(http.StatusUnauthorized, "Failed to authenticate user")
+			if !ctx.Written() { // SSPI renders its own sign-in page
+				ctx.HTTPError(http.StatusUnauthorized, "Failed to authenticate user")
+			}
 			return
 		}
 		if len(user_model.GetDoerRepositoryIDs(ar.Doer)) > 0 && ctx.Req.Method != http.MethodGet && ctx.Req.Method != http.MethodHead && ctx.Req.Method != http.MethodOptions && ctx.PathParam("reponame") == "" {
@@ -260,6 +262,8 @@ func ctxDataSet(data reqctx.ContextData) func(ctx *context.Context) {
 func repoSettingsCtxData(ctx *context.Context) {
 	ctx.Data.MergeFrom(reqctx.ContextData{"PageIsRepoSettings": true, "LFSStartServer": setting.LFS.StartServer})
 	ctx.Data["EnableBranchroom"] = setting.Branchroom.Enabled
+	ctx.Data["PrivateOnly"] = setting.Repository.PrivateOnly
+	ctx.Data["GitHubSyncEnabled"] = setting.Mirror.Enabled
 	hasReport, err := repo_model.HasMigrationReport(ctx, ctx.Repo.Repository)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
@@ -271,7 +275,7 @@ func repoSettingsCtxData(ctx *context.Context) {
 const RouterMockPointBeforeWebRoutes = "before-web-routes"
 
 // Routes returns all web routes
-func Routes() *web.Router {
+func Routes(limiter *common.RateLimiter) *web.Router {
 	routes := web.NewRouter()
 
 	// GetHead allows a HEAD request redirect to GET if HEAD method is not defined for that route
@@ -331,7 +335,7 @@ func Routes() *web.Router {
 
 	webRoutes := web.NewRouter()
 	webRoutes.AfterRouting(mid...)
-	registerWebRoutes(webRoutes, webAuth)
+	registerWebRoutes(webRoutes, webAuth, limiter)
 
 	routes.Mount("", webRoutes)
 	return routes
@@ -365,7 +369,7 @@ func addProjectBoardRoutes(m *web.Router) {
 }
 
 // registerWebRoutes register routes
-func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
+func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware, limiter *common.RateLimiter) {
 	// middleware: required to be signed in or signed out
 	reqSignIn := verifyAuthWithOptionsWeb(&common.VerifyOptions{SignInRequired: true})
 	reqSignOut := verifyAuthWithOptionsWeb(&common.VerifyOptions{SignOutRequired: true})
@@ -380,6 +384,12 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 		if !setting.OAuth2.Enabled {
 			ctx.HTTPError(http.StatusForbidden)
 			return
+		}
+	}
+
+	deviceFlowEnabled := func(ctx *context.Context) {
+		if !setting.OAuth2.EnableDeviceFlow {
+			ctx.HTTPError(http.StatusForbidden)
 		}
 	}
 
@@ -407,13 +417,6 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 
 	lfsServerEnabled := func(ctx *context.Context) {
 		if !setting.LFS.StartServer {
-			ctx.HTTPError(http.StatusNotFound)
-			return
-		}
-	}
-
-	federationEnabled := func(ctx *context.Context) {
-		if !setting.Federation.Enabled {
 			ctx.HTTPError(http.StatusNotFound)
 			return
 		}
@@ -512,11 +515,22 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 	addSettingsRunnersRoutes := func() {
 		m.Group("/runners", func() {
 			m.Get("", shared_actions.Runners)
+			m.Combo("/new").Get(shared_actions.RunnerAdd).Post(shared_actions.RunnerAddPost)
+			m.Get("/new/status", shared_actions.RunnerAddStatus)
 			m.Combo("/{runnerid}").Get(shared_actions.RunnersEdit).
 				Post(web.Bind[*forms.EditRunnerForm](), shared_actions.RunnersEditPost)
 			m.Post("/{runnerid}/update-runner", shared_actions.RunnerUpdatePost)
 			m.Post("/{runnerid}/delete", shared_actions.RunnerDeletePost)
 			m.Post("/reset_registration_token", shared_actions.ResetRunnerRegistrationToken)
+		})
+	}
+
+	addSettingsRunnerGroupsRoutes := func() {
+		m.Group("/runner-groups", func() {
+			m.Combo("").Get(shared_actions.RunnerGroups).Post(shared_actions.RunnerGroupCreate)
+			m.Combo("/{groupid}").Get(shared_actions.RunnerGroupEdit).Post(shared_actions.RunnerGroupEditPost)
+			m.Post("/{groupid}/delete", shared_actions.RunnerGroupDelete)
+			m.Post("/{groupid}/reset_registration_token", shared_actions.RunnerGroupResetRegistrationToken)
 		})
 	}
 
@@ -535,6 +549,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 		addSettingsRunnersRoutes()
 		addSettingsSecretsRoutes()
 		addSettingsVariablesRoutes()
+		addSettingsRunnerGroupsRoutes()
 		addSettingsScopedWorkflowsRoutes()
 	}
 
@@ -548,10 +563,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 	m.Get("/sitemap.xml", sitemapEnabled, optExploreSignIn, HomeSitemap)
 	m.Group("/.well-known", func() {
 		m.Get("/openid-configuration", auth.OIDCWellKnown)
-		m.Group("", func() {
-			m.Get("/nodeinfo", NodeInfoLinks)
-			m.Get("/webfinger", WebfingerQuery)
-		}, federationEnabled)
+		m.Get("/webfinger", auth.OIDCWebfinger)
 		m.Get("/change-password", func(ctx *context.Context) {
 			ctx.Redirect(setting.AppSubURL + "/user/settings/account")
 		})
@@ -622,12 +634,17 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 		m.Group("", func() {
 			m.Get("/authorize", web.Bind[*forms.AuthorizationForm](), auth.AuthorizeOAuth)
 			m.Post("/grant", web.Bind[*forms.GrantApplicationForm](), auth.GrantApplicationOAuth)
+			m.Group("/device", func() {
+				m.Combo("").Get(auth.DeviceVerifyShowOAuth).Post(auth.DeviceVerifyOAuth)
+				m.Post("/confirm", auth.DeviceGrantApplicationOAuth)
+			}, deviceFlowEnabled)
 			// TODO manage redirection
 			m.Post("/authorize", web.Bind[*forms.AuthorizationForm](), auth.AuthorizeOAuth)
 		}, reqSignIn)
 
 		m.Group("", func() {
 			m.Methods("GET, POST, OPTIONS", "/userinfo", auth.InfoOAuth)
+			m.Methods("POST, OPTIONS", "/device_authorization", deviceFlowEnabled, web.Bind[*forms.DeviceAuthorizationForm](), auth.DeviceAuthorizationOAuth)
 			m.Methods("POST, OPTIONS", "/access_token", web.Bind[*forms.AccessTokenForm](), auth.AccessTokenOAuth)
 			m.Methods("GET, OPTIONS", "/keys", auth.OIDCKeys)
 			m.Methods("POST, OPTIONS", "/introspect", web.Bind[*forms.IntrospectTokenForm](), auth.IntrospectOAuth)
@@ -638,6 +655,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 		m.Get("", user_setting.Profile)
 		m.Post("", user_setting.ProfilePost)
 		m.Post("/update_preferences", user_setting.UpdatePreferences)
+		m.Post("/dashboard_tab", user_setting.UpdateDashboardTab)
 		m.Get("/change_password", auth.MustChangePassword)
 		m.Post("/change_password", auth.MustChangePasswordPost)
 		m.Post("/avatar", web.Bind[*forms.AvatarForm](), user_setting.AvatarPost)
@@ -652,6 +670,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 			m.Get("", user_setting.Appearance)
 			m.Post("/language", web.Bind[*forms.UpdateLanguageForm](), user_setting.UpdateUserLang)
 			m.Post("/hidden_comments", user_setting.UpdateUserHiddenComments)
+			m.Post("/dashboard_tab", user_setting.UpdateDashboardDefaultTab)
 			m.Post("/theme", web.Bind[*forms.UpdateThemeForm](), user_setting.UpdateUIThemePost)
 		})
 		m.Group("/notifications", func() {
@@ -702,6 +721,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 		m.Combo("/keys").Get(user_setting.Keys).
 			Post(web.Bind[*forms.AddKeyForm](), user_setting.KeysPost)
 		m.Post("/keys/delete", user_setting.DeleteKey)
+		m.Post("/keys/managed-ssh/regenerate", user_setting.RegenerateSSHKeypair)
 		m.Group("/packages", func() {
 			m.Get("", user_setting.Packages)
 			m.Group("/rules", func() {
@@ -896,6 +916,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 			addSettingsRunnersRoutes()
 			m.Post("/runners/bulk", shared_actions.RunnerBulkActionPost)
 			addSettingsVariablesRoutes()
+			addSettingsRunnerGroupsRoutes()
 			addSettingsScopedWorkflowsRoutes()
 			m.Get("/job_queue", shared_actions.JobQueue)
 		})
@@ -1055,6 +1076,11 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 					m.Post("/initialize", web.Bind[*forms.InitializeLabelsForm](), org.InitializeLabels)
 				})
 
+				m.Group("/managed_ssh_key", func() {
+					m.Get("", org.ManagedSSHKey)
+					m.Post("/regenerate", org.RegenerateManagedSSHKey)
+				})
+
 				m.Group("/actions", addOwnerActionsRoutes, actions.MustEnableActions)
 
 				m.Get("/audit_logs", org_setting.ViewAuditLogs)
@@ -1202,7 +1228,14 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 		m.Post("/avatar", web.Bind[*forms.AvatarForm](), repo_setting.SettingsAvatar)
 		m.Post("/avatar/delete", repo_setting.SettingsDeleteAvatar)
 
-		m.Combo("/public_access").Get(repo_setting.PublicAccess).Post(repo_setting.PublicAccessPost)
+		m.Combo("/public_access", func(ctx *context.Context) {
+			if setting.Repository.PrivateOnly {
+				ctx.HTTPError(http.StatusNotFound)
+			}
+		}).Get(repo_setting.PublicAccess).Post(repo_setting.PublicAccessPost)
+
+		m.Combo("/agents").Get(repo_setting.TaskAgents).Post(repo_setting.TaskAgentsPost)
+		m.Post("/agents/{id}/delete", repo_setting.DeleteTaskAgent)
 
 		m.Group("/collaboration", func() {
 			m.Combo("").Get(repo_setting.Collaboration).Post(repo_setting.CollaborationPost)
@@ -1331,6 +1364,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 			})
 		}, actions.MustEnableActions)
 		m.Get("/audit_logs", repo_setting.ViewAuditLogs)
+		m.Combo("/github_sync").Get(repo_setting.GitHubSync).Post(repo_setting.GitHubSyncPost)
 		// the follow handler must be under "settings", otherwise this incomplete repo can't be accessed
 		m.Group("/migrate", func() {
 			m.Post("/retry", repo.MigrateRetryPost)
@@ -1366,6 +1400,23 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 		m.Get("/pulls/new/*", repo.PullsNewRedirect)
 	}, optSignIn, context.RepoAssignment, reqUnitCodeReader)
 	// end "/{username}/{reponame}": repo code: find, compare, list
+
+	markdownRateLimit := func(ctx *context.Context) {
+		if !limiter.Check(ctx.Resp, ctx.Req, ctx.Doer, ctx.RemoteAddr()) {
+			ctx.HTTPError(http.StatusTooManyRequests)
+		}
+	}
+	m.Group("/{username}/{reponame}", func() {
+		m.Get("/llms.txt", reqUnitCodeReader, repo.RequireSourceMarkdown, repo.RepositoryMarkdown)
+		m.Group("/src.md", func() {
+			m.Get("/branch/*", context.RepoRefByType(git.RefTypeBranch), repo.SourceMarkdown)
+			m.Get("/tag/*", context.RepoRefByType(git.RefTypeTag), repo.SourceMarkdown)
+			m.Get("/commit/*", context.RepoRefByType(git.RefTypeCommit), repo.SourceMarkdown)
+		}, reqUnitCodeReader, repo.MustBeNotEmpty, repo.RequireSourceMarkdown)
+		m.Get("/{type:issues}.md", reqUnitIssuesReader, repo.OpenWorkMarkdown)
+		m.Get("/{type:issues}/{index}.md", reqUnitIssuesReader, repo.WorkMarkdown)
+		m.Get("/{type:pulls}.md", repo.MustAllowPulls, repo.OpenWorkMarkdown)
+	}, webAuth.AllowOAuth2, optSignIn, markdownRateLimit, context.RepoAssignment)
 
 	addIssuesPullsViewRoutes := func() {
 		// for /{username}/{reponame}/issues" or "/{username}/{reponame}/pulls"
@@ -1413,6 +1464,9 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 			m.Post("/quick", repo.QuickCreateIssue)
 			m.Post("/views", repo.CreateSavedViewWeb)
 			m.Post("/views/{id}/delete", repo.DeleteSavedViewWeb)
+			m.Combo("/fields").Get(repo.IssueFields).Post(repo.IssueFieldsPost)
+			m.Post("/fields/{id}/delete", repo.DeleteIssueFieldWeb)
+			m.Post("/table", context.RepoMustNotBeArchived(), repo.EditIssueTable)
 		}, reqUnitIssuesReader)
 
 		addIssuesPullsUpdateRoutes := func() {
@@ -1423,6 +1477,8 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 				m.Post("/deadline", repo.UpdateIssueDeadline)
 				m.Post("/priority", repo.UpdateIssuePriority)
 				m.Post("/task_meta", repo.UpdateIssueTaskMeta)
+				m.Post("/fields", repo.UpdateIssueFieldWeb)
+				m.Post("/agent_runs/{id}/{action:cancel|retry}", repo.AgentRunActionWeb)
 				m.Post("/sub_issues", repo.AddSubIssueWeb)
 				m.Post("/sub_issues/{sub_index}/remove", repo.RemoveSubIssueWeb)
 				m.Post("/watch", repo.IssueWatch)
@@ -1499,6 +1555,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 			m.Post("/resolve_conversation", repo.SetShowOutdatedComments, repo.UpdateResolveConversation)
 		}, reqUnitPullsReader)
 		m.Post("/pull/{index}/target_branch", reqUnitPullsReader, repo.UpdatePullRequestTarget)
+		m.Post("/pull/{index}/stack/rebase", reqUnitPullsReader, repo.RebasePullStack)
 	}, reqSignIn, context.RepoAssignment, context.RepoMustNotBeArchived())
 	// end "/{username}/{reponame}": create or edit issues, pulls, labels, milestones
 
@@ -1629,6 +1686,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 	m.Group("/{username}/{reponame}/actions", func() {
 		m.Get("", actions.List)
 		m.Get("/job_queue", actions.JobQueue)
+		m.Get("/compatibility", reqRepoAdmin, actions.Compatibility)
 		m.Post("/disable", reqRepoAdmin, actions.DisableWorkflowFile)
 		m.Post("/enable", reqRepoAdmin, actions.EnableWorkflowFile)
 		m.Post("/run", reqRepoActionsWriter, actions.Run)
@@ -1674,11 +1732,11 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 
 	m.Group("/{username}/{reponame}/wiki", func() {
 		m.Combo("").
-			Get(repo.Wiki).
-			Post(context.RepoMustNotBeArchived(), reqSignIn, reqUnitWikiWriter, repo.WikiPost)
+			Get(repo.WikiGeneral).
+			Post(context.RepoMustNotBeArchived(), reqSignIn, reqUnitWikiWriter, repo.WikiGeneralPost)
 		m.Combo("/*").
-			Get(repo.Wiki).
-			Post(context.RepoMustNotBeArchived(), reqSignIn, reqUnitWikiWriter, repo.WikiPost)
+			Get(repo.WikiGeneral).
+			Post(context.RepoMustNotBeArchived(), reqSignIn, reqUnitWikiWriter, repo.WikiGeneralPost)
 		m.Get("/blob_excerpt/{sha}", repo.SetEditorconfigIfExists, repo.SetDiffViewStyle, repo.ExcerptBlob)
 		m.Get("/commit/{sha:[a-f0-9]{7,64}}", repo.SetEditorconfigIfExists, repo.SetDiffViewStyle, repo.SetWhitespaceBehavior, repo.Diff)
 		m.Get("/commit/{sha:[a-f0-9]{7,64}}.{ext:patch|diff}", repo.RawDiff)
@@ -1722,6 +1780,9 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 			m.Get("", repo.SetEditorconfigIfExists, repo.SetWhitespaceBehavior, repo.GetPullDiffStats, repo.ViewIssue)
 			m.Get(".diff", repo.DownloadPullDiff)
 			m.Get(".patch", repo.DownloadPullPatch)
+			m.Get(".md", webAuth.AllowOAuth2, markdownRateLimit, repo.WorkMarkdown)
+			m.Get("/{document:diff|readiness|stack}.md", webAuth.AllowOAuth2, markdownRateLimit, repo.WorkMarkdown)
+			m.Get("/stack", repo.ViewPullStack)
 			m.Get("/merge_box", repo.ViewPullMergeBox)
 			m.Group("/commits", func() {
 				m.Get("", repo.SetWhitespaceBehavior, repo.GetPullDiffStats, repo.ViewPullCommits)
@@ -1756,7 +1817,6 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 
 		m.Group("/archive", func() {
 			m.Get("/*", repo.Download)
-			m.Post("/*", repo.InitiateDownload)
 		}, webAuth.AllowBasic, webAuth.AllowOAuth2, repo.MustBeNotEmpty, dlSourceEnabled)
 
 		m.Group("/branches", func() {

@@ -1,0 +1,130 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository">
+	{{template "repo/header" .}}
+	<div class="ui container">
+		{{template "base/alert" .}}
+		<div class="forge-stack">
+			<a class="flex-text-inline muted tw-break-anywhere" href="{{.Issue.Link}}">{{svg "octicon-arrow-left"}} #{{.Issue.Index}} {{.Issue.Title}}</a>
+			<div class="flex-left-right tw-flex-wrap tw-my-4">
+				<h1 class="flex-text-block tw-m-0">{{svg "octicon-stack" 24}} {{.Title}}</h1>
+				<a class="flex-text-inline muted" href="{{.Issue.Link}}/stack.md">{{svg "octicon-markdown"}} {{ctx.Locale.Tr "repo.issues.view_markdown"}}</a>
+			</div>
+			{{if .StackPartial}}<p class="ui warning message">{{ctx.Locale.Tr "repo.pulls.stack.partial"}}</p>{{end}}
+			{{if .StackLayers}}
+				{{with .StackNext}}
+					{{$link := printf "%s/pulls/%d" $.RepoLink .Index}}
+					{{$first := index $.StackLayers 0}}
+					<div class="forge-stack-next flex-left-right tw-flex-wrap">
+						<div class="tw-min-w-0 tw-break-anywhere">
+							{{if .MergedIndex}}
+								<strong class="flex-text-inline tw-flex-wrap">{{svg "octicon-git-merge"}} <a href="{{$.RepoLink}}/pulls/{{.MergedIndex}}">{{ctx.Locale.Tr "repo.pulls.stack.merged" .MergedIndex}}</a> <code>{{.Base}}</code></strong>
+								<div class="tw-mt-2">
+									{{if eq .Action "rebase"}}
+										{{ctx.Locale.Tr "repo.pulls.stack.rebase" .Base}}
+									{{else if eq .Action "wait"}}
+										{{ctx.Locale.Tr "repo.pulls.stack.wait" $first.Base}}
+									{{else}}
+										{{ctx.Locale.Tr "repo.pulls.stack.retarget_hint" .Index}} <code>{{$first.Base}}</code>
+									{{end}}
+								</div>
+								{{if $.StackPendingMerge}}<div class="tw-mt-2">{{ctx.Locale.Tr "repo.pulls.stack.pending"}}</div>{{end}}
+							{{else}}
+								<strong class="flex-text-inline tw-flex-wrap">{{svg "octicon-git-pull-request"}} {{ctx.Locale.Tr "repo.pulls.stack.first" .Index}} <span class="tw-font-normal">{{ctx.Locale.Tr "inbox.queue_into" .Base}}</span></strong>
+								<div class="tw-mt-2 tw-text-text-light">{{ctx.Locale.Tr "repo.pulls.stack.order"}}</div>
+							{{end}}
+						</div>
+						{{if $.CanRetargetStack}}
+							<button type="button" class="ui primary small button show-modal" data-modal="#stack-retarget">{{ctx.Locale.Tr "repo.pulls.stack.new_target" .Index}}</button>
+							<dialog class="modal-dialog" id="stack-retarget">
+								<div class="header">{{ctx.Locale.Tr "repo.pulls.stack.new_target" .Index}}</div>
+								<form class="ui form form-fetch-action" method="post" action="{{$.RepoLink}}/pull/{{.Index}}/target_branch">
+									<input type="hidden" name="stack_parent" value="{{.MergedIndex}}">
+									<input type="hidden" name="target_branch" value="{{.Base}}">
+									<input type="hidden" name="head_commit_id" value="{{$first.HeadSHA}}">
+									<div class="content">
+										<p class="flex-text-block tw-flex-wrap tw-break-anywhere"><code>{{$first.Base}}</code> {{svg "octicon-arrow-right"}} <code>{{.Base}}</code></p>
+										<p>{{ctx.Locale.Tr "repo.pulls.stack.explain"}}</p>
+									</div>
+									{{template "base/modal_actions_confirm" (dict "ModalButtonTypes" "confirm" "ModalButtonOkText" (ctx.Locale.Tr "repo.pulls.stack.retarget"))}}
+								</form>
+							</dialog>
+						{{else if $.StackRebaseHeads}}
+							<div class="flex-text-block tw-flex-wrap">
+								{{if $.CanCompareStack}}<a class="ui small basic button" href="{{$.RepoLink}}/compare/{{PathEscapeSegments .Base}}...{{PathEscapeSegments $first.Head}}">{{ctx.Locale.Tr "repo.pulls.stack.check_diff"}} #{{.Index}}</a>{{end}}
+								<button type="button" class="ui primary small button show-modal" data-modal="#stack-rebase">{{ctx.Locale.Tr "repo.pulls.stack.rebase_rest"}}</button>
+							</div>
+							<dialog class="modal-dialog" id="stack-rebase">
+								<div class="header">{{ctx.Locale.Tr "repo.pulls.stack.rebase_rest"}}</div>
+								<form class="ui form form-fetch-action" method="post" action="{{$.RepoLink}}/pull/{{.Index}}/stack/rebase">
+									{{range $.StackRebaseHeads}}<input type="hidden" name="head_commit_id" value="{{.}}">{{end}}
+									<div class="content">
+										<ol class="tw-break-anywhere">
+											{{range $.StackLayers}}<li><code>{{.Head}}</code> <span class="tw-text-text-light">#{{.Index}}</span></li>{{end}}
+										</ol>
+										<p>{{ctx.Locale.Tr "repo.pulls.stack.rebase_explain" .Base}}</p>
+									</div>
+									{{template "base/modal_actions_confirm" (dict "ModalButtonTypes" "confirm" "ModalButtonOkText" (ctx.Locale.Tr "repo.pulls.stack.rebase_rest"))}}
+								</form>
+							</dialog>
+						{{else if eq .Action "wait"}}
+							<a class="ui primary small button" href="{{$.Issue.Link}}/stack">{{ctx.Locale.Tr "repo.pulls.stack.refresh"}}</a>
+						{{else if and (eq .Action "rebase") $.CanCompareStack}}
+							<a class="ui primary small button" href="{{$.RepoLink}}/compare/{{PathEscapeSegments .Base}}...{{PathEscapeSegments $first.Head}}">{{ctx.Locale.Tr "repo.pulls.stack.check_diff"}} #{{.Index}}</a>
+						{{else}}
+							<a class="ui primary small button" href="{{$link}}">{{ctx.Locale.Tr "repo.conversation.view_linked"}} #{{.Index}}</a>
+						{{end}}
+					</div>
+				{{end}}
+				<ol class="forge-stack-list">
+					{{range $i, $layer := .StackLayers}}
+						{{$link := printf "%s/pulls/%d" $.RepoLink $layer.Index}}
+						<li {{if eq $layer.Index $.Issue.Index}}aria-current="step"{{end}}>
+							<span class="forge-stack-index" aria-hidden="true">{{Eval $i "+" 1}}</span>
+							<div class="forge-stack-main">
+								<div class="flex-text-block tw-flex-wrap tw-break-anywhere">
+									<a class="list-item-large-title" href="{{$link}}">{{$layer.Title}}&nbsp;<span class="tw-text-text-light tw-font-normal">#{{$layer.Index}}</span></a>
+									{{if eq $layer.Index $.Issue.Index}}<span class="ui basic small label">{{ctx.Locale.Tr "repo.pulls.stack.current"}}</span>{{end}}
+								</div>
+								<div class="flex-text-block tw-flex-wrap tw-text-text-light tw-break-anywhere">
+									<code>{{$layer.Head}}</code><span class="flex-text-inline">{{svg "octicon-arrow-right" 14}}<code>{{$layer.Base}}</code></span>
+									{{if $layer.HeadSHA}}<a class="muted tw-font-mono" href="{{$.RepoLink}}/commit/{{$layer.HeadSHA}}">{{ShortSha $layer.HeadSHA}}</a>{{end}}
+								</div>
+								<div class="flex-text-block tw-flex-wrap tw-gap-4 tw-text-text-light">
+									<span class="flex-text-inline">{{svg "octicon-checklist"}}
+										{{if $layer.ChecksState}}{{ctx.Locale.Tr (printf "repo.pulls.filter_checks_%s" $layer.ChecksState)}}{{else}}{{ctx.Locale.Tr "repo.pulls.stack.no_checks"}}{{end}}
+									</span>
+									<span class="flex-text-inline">{{svg "octicon-code-review"}}
+										{{if eq $layer.ReviewDecision "review_required"}}{{ctx.Locale.Tr "repo.pulls.stack.review_required"}}{{else if $layer.ReviewDecision}}{{ctx.Locale.Tr (printf "repo.pulls.filter_review_%s" $layer.ReviewDecision)}}{{else}}{{ctx.Locale.Tr "repo.pulls.stack.no_review"}}{{end}}
+									</span>
+								</div>
+								{{if $layer.Blockers}}
+									<ul class="forge-stack-blockers">
+										{{range $blocker := $layer.Blockers}}<li>{{ctx.Locale.Tr (printf "repo.pulls.stack.blocker.%s" $blocker)}}</li>{{end}}
+									</ul>
+								{{end}}
+							</div>
+							<div class="forge-stack-actions">
+								{{if $layer.DependsOn}}
+									<a class="flex-text-inline muted" href="{{$.RepoLink}}/pulls/{{$layer.DependsOn}}">{{svg "octicon-git-pull-request"}} {{ctx.Locale.Tr "repo.pulls.stack.after" $layer.DependsOn}}</a>
+								{{else if and $.StackNext (eq $.StackNext.Action "rebase")}}
+									<span class="flex-text-inline tw-text-yellow">{{svg "octicon-git-branch"}} {{ctx.Locale.Tr "repo.pulls.stack.check_diff"}}</span>
+								{{else if or $.StackPartial (and $.StackNext (ne $.StackNext.Action "review"))}}
+									<span class="flex-text-inline tw-text-yellow">{{svg "octicon-git-branch"}} {{ctx.Locale.Tr "repo.pulls.stack.check_target"}}</span>
+								{{else if $layer.Ready}}
+									<span class="flex-text-inline tw-text-green">{{svg "octicon-check-circle"}} {{ctx.Locale.Tr "repo.pulls.stack.ready"}}</span>
+								{{end}}
+								{{if not $layer.Ready}}
+									<span class="flex-text-inline tw-text-yellow">{{svg "octicon-stop"}} {{ctx.Locale.Tr "repo.pulls.stack.blocked"}}</span>
+								{{end}}
+								<a class="ui small basic button" href="{{$link}}/files">{{ctx.Locale.Tr "repo.pulls.tab_files"}}<span class="tw-sr-only"> #{{$layer.Index}}</span></a>
+							</div>
+						</li>
+					{{end}}
+				</ol>
+			{{else if not .StackPartial}}
+				<p>{{ctx.Locale.Tr "repo.pulls.stack.empty"}}</p>
+			{{end}}
+		</div>
+	</div>
+</div>
+{{template "base/footer" .}}

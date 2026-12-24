@@ -21,6 +21,7 @@ func GetInbox(ctx *context.APIContext) {
 	// parameters:
 	// - name: view
 	//   in: query
+	//   description: inbox group to return, or omit for the default inbox
 	//   type: string
 	//   enum: [needs, triage, yours, agents, mentions, snoozed, done]
 	// produces:

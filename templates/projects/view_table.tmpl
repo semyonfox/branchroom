@@ -19,7 +19,7 @@
 					<td class="collapsing tw-text-text-light">#{{$issue.Index}}</td>
 					<td>
 						<div class="flex-text-inline">
-							{{template "shared/issueicon" $issue}}
+							{{template "shared/issueicon" (dict "Issue" $issue)}}
 							<a class="muted tw-font-medium" href="{{$issue.Link}}">{{$issue.Title}}</a>
 							{{if $page.SubIssueSummaries}}
 								{{$sum := index $page.SubIssueSummaries $issue.ID}}

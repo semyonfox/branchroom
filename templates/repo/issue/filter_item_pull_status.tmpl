@@ -1,6 +1,6 @@
 {{$queryLink := .QueryLink}}
-<div class="item ui dropdown jump">
-	<span class="text">{{ctx.Locale.Tr "repo.pulls.filter_checks"}}</span>
+<div class="item ui dropdown">
+	<button type="button" class="btn text">{{ctx.Locale.Tr "repo.pulls.filter_checks"}}</button>
 	{{svg "octicon-triangle-down" 14 "dropdown icon"}}
 	<div class="menu">
 		<a class="{{if not .ChecksFilter}}active {{end}}item" href="{{QueryBuild $queryLink "checks" NIL}}">{{ctx.Locale.Tr "repo.pulls.filter_checks_all"}}</a>
@@ -9,8 +9,8 @@
 		<a class="{{if eq .ChecksFilter "pending"}}active {{end}}item" href="{{QueryBuild $queryLink "checks" "pending"}}">{{svg "octicon-dot-fill" 16 "tw-text-yellow"}} {{ctx.Locale.Tr "repo.pulls.filter_checks_pending"}}</a>
 	</div>
 </div>
-<div class="item ui dropdown jump">
-	<span class="text">{{ctx.Locale.Tr "repo.pulls.filter_review"}}</span>
+<div class="item ui dropdown">
+	<button type="button" class="btn text">{{ctx.Locale.Tr "repo.pulls.filter_review"}}</button>
 	{{svg "octicon-triangle-down" 14 "dropdown icon"}}
 	<div class="menu">
 		<a class="{{if not .ReviewFilter}}active {{end}}item" href="{{QueryBuild $queryLink "review" NIL}}">{{ctx.Locale.Tr "repo.pulls.filter_review_all"}}</a>

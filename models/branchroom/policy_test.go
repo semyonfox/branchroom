@@ -218,7 +218,7 @@ func TestRecordDecisionAndAudit(t *testing.T) {
 	assert.ErrorContains(t, VerifyScopeAuditChain(ctx, storedScope), "scope head does not match")
 }
 
-// The Branchroom receive surface is an audit classification only, persisted through decisions and events.
+// The Cearta receive surface is an audit classification only, persisted through decisions and events.
 func TestBranchroomReceiveSurface(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	ctx := t.Context()

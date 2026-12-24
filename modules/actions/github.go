@@ -127,3 +127,39 @@ func canGithubEventMatch(eventName string, triggedEvent webhook_module.HookEvent
 		return eventName == string(triggedEvent)
 	}
 }
+
+// detectedHookEvents are the events detectWorkflowMatch matches workflows against
+var detectedHookEvents = []webhook_module.HookEventType{
+	webhook_module.HookEventCreate, webhook_module.HookEventDelete, webhook_module.HookEventFork, webhook_module.HookEventWiki,
+	webhook_module.HookEventSchedule, webhook_module.HookEventPush, webhook_module.HookEventIssues, webhook_module.HookEventIssueAssign,
+	webhook_module.HookEventIssueLabel, webhook_module.HookEventIssueMilestone, webhook_module.HookEventIssueComment,
+	webhook_module.HookEventPullRequestComment, webhook_module.HookEventPullRequest, webhook_module.HookEventPullRequestSync,
+	webhook_module.HookEventPullRequestAssign, webhook_module.HookEventPullRequestLabel, webhook_module.HookEventPullRequestReviewRequest,
+	webhook_module.HookEventPullRequestMilestone, webhook_module.HookEventPullRequestReviewApproved,
+	webhook_module.HookEventPullRequestReviewRejected, webhook_module.HookEventPullRequestReviewComment, webhook_module.HookEventRelease,
+	webhook_module.HookEventPackage, webhook_module.HookEventWorkflowRun, webhook_module.HookEventMergeGroup,
+}
+
+// CanTrigger reports whether a workflow's `on:` event can start a run
+func CanTrigger(event string) bool {
+	if event == string(webhook_module.HookEventWorkflowDispatch) || event == "workflow_call" {
+		return true
+	}
+	for _, hookEvent := range detectedHookEvents {
+		if canGithubEventMatch(event, hookEvent) {
+			return true
+		}
+	}
+	return false
+}
+
+// UnsupportedActivityTypes are the `types:` of an event that never fire, as listed by the event's matcher in workflows.go
+var UnsupportedActivityTypes = map[string][]string{
+	GithubEventIssues:                   {"deleted", "transferred", "pinned", "unpinned", "locked", "unlocked"},
+	GithubEventPullRequest:              {"converted_to_draft", "ready_for_review", "locked", "unlocked", "auto_merge_enabled", "auto_merge_disabled"},
+	GithubEventPullRequestTarget:        {"converted_to_draft", "ready_for_review", "locked", "unlocked", "auto_merge_enabled", "auto_merge_disabled"},
+	GithubEventPullRequestReview:        {"dismissed"},
+	GithubEventPullRequestReviewComment: {"deleted"},
+	GithubEventRelease:                  {"created", "prereleased", "unpublished"},
+	GithubEventRegistryPackage:          {"updated"},
+}

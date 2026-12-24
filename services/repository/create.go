@@ -205,7 +205,7 @@ func CreateRepositoryDirectly(ctx context.Context, doer, owner *user_model.User,
 	if opts.ObjectFormatName == "" {
 		opts.ObjectFormatName = git.Sha1ObjectFormat.Name()
 	}
-	if opts.ObjectFormatName != git.Sha1ObjectFormat.Name() && opts.ObjectFormatName != git.Sha256ObjectFormat.Name() {
+	if !git.IsValidObjectFormat(opts.ObjectFormatName) {
 		return nil, fmt.Errorf("unsupported object format: %s", opts.ObjectFormatName)
 	}
 
@@ -283,9 +283,9 @@ func CreateRepositoryDirectly(ctx context.Context, doer, owner *user_model.User,
 		}
 	}
 
-	// 5 - Update the git repository
-	if err = updateGitRepoAfterCreate(ctx, repo); err != nil {
-		return nil, fmt.Errorf("updateGitRepoAfterCreate: %w", err)
+	// 5 - Update git daemon access
+	if err = CheckDaemonExportOK(ctx, repo); err != nil {
+		return nil, fmt.Errorf("CheckDaemonExportOK: %w", err)
 	}
 
 	// 6 - update licenses
@@ -316,6 +316,9 @@ func CreateRepositoryDirectly(ctx context.Context, doer, owner *user_model.User,
 
 // createRepositoryInDB creates a repository for the user/organization.
 func createRepositoryInDB(ctx context.Context, doer, u *user_model.User, repo *repo_model.Repository, isFork bool) (err error) {
+	if setting.Repository.PrivateOnly {
+		repo.IsPrivate = true
+	}
 	if err = repo_model.IsUsableRepoName(repo.Name); err != nil {
 		return err
 	}
@@ -433,17 +436,4 @@ func cleanupRepository(repo *repo_model.Repository) {
 			log.Error("CreateRepositoryNotice: %v", err)
 		}
 	}
-}
-
-func updateGitRepoAfterCreate(ctx context.Context, repo *repo_model.Repository) error {
-	if err := CheckDaemonExportOK(ctx, repo); err != nil {
-		return fmt.Errorf("checkDaemonExportOK: %w", err)
-	}
-
-	stdout, _, err := gitcmd.NewCommand("update-server-info").WithRepo(repo).RunStdString(ctx)
-	if err != nil {
-		log.Error("CreateRepository(git update-server-info) in %v: Stdout: %s\nError: %v", repo, stdout, err)
-		return fmt.Errorf("CreateRepository(git update-server-info): %w", err)
-	}
-	return nil
 }

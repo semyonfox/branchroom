@@ -39,16 +39,16 @@ func (scope *Scope) NormalizeName() {
 func (scope *Scope) Validate() error {
 	normalizedName := strings.ToLower(scope.Name)
 	if !IsScopeKindValid(scope.Kind) || scope.RepoID <= 0 {
-		return util.NewInvalidArgumentErrorf("invalid Branchroom scope kind or repository")
+		return util.NewInvalidArgumentErrorf("invalid Cearta scope kind or repository")
 	}
 	if !isScopeName(scope.Name) || scope.LowerName != normalizedName {
-		return util.NewInvalidArgumentErrorf("invalid Branchroom scope name")
+		return util.NewInvalidArgumentErrorf("invalid Cearta scope name")
 	}
 	if !IsScopeStateValid(scope.State) || !IsScopeOwnerTypeValid(scope.OwnerType) || scope.OwnerID <= 0 || scope.CreatedByID <= 0 {
-		return util.NewInvalidArgumentErrorf("invalid Branchroom scope state or owner")
+		return util.NewInvalidArgumentErrorf("invalid Cearta scope state or owner")
 	}
 	if scope.AuditSequence < 0 || scope.AuditSequence == 0 && scope.AuditHeadHash != "" || scope.AuditSequence > 0 && !isSHA256Hex(scope.AuditHeadHash) {
-		return util.NewInvalidArgumentErrorf("invalid Branchroom scope audit head")
+		return util.NewInvalidArgumentErrorf("invalid Cearta scope audit head")
 	}
 	return nil
 }
@@ -56,7 +56,7 @@ func (scope *Scope) Validate() error {
 // InsertScope normalizes and inserts a scope through the caller's transaction context.
 func InsertScope(ctx context.Context, scope *Scope) error {
 	if scope == nil {
-		return util.NewInvalidArgumentErrorf("Branchroom scope is required")
+		return util.NewInvalidArgumentErrorf("Cearta scope is required")
 	}
 	scope.NormalizeName()
 	if err := scope.Validate(); err != nil {
@@ -76,7 +76,7 @@ func GetScopeByIDForUpdate(ctx context.Context, id int64) (*Scope, error) {
 
 func getScopeByID(ctx context.Context, id int64, forUpdate bool) (*Scope, error) {
 	if id <= 0 {
-		return nil, util.NewInvalidArgumentErrorf("invalid Branchroom scope ID")
+		return nil, util.NewInvalidArgumentErrorf("invalid Cearta scope ID")
 	}
 	scope := new(Scope)
 	engine := db.GetEngine(ctx).ID(id)
@@ -88,7 +88,7 @@ func getScopeByID(ctx context.Context, id int64, forUpdate bool) (*Scope, error)
 		return nil, err
 	}
 	if !has {
-		return nil, util.NewNotExistErrorf("Branchroom scope %d does not exist", id)
+		return nil, util.NewNotExistErrorf("Cearta scope %d does not exist", id)
 	}
 	return scope, nil
 }
@@ -104,7 +104,7 @@ func GetScopeByRepoIDAndLowerNameForUpdate(ctx context.Context, repoID int64, lo
 
 func getScopeByRepoIDAndLowerName(ctx context.Context, repoID int64, lowerName string, forUpdate bool) (*Scope, error) {
 	if repoID <= 0 || !isScopeName(lowerName) || lowerName != strings.ToLower(lowerName) {
-		return nil, util.NewInvalidArgumentErrorf("invalid Branchroom scope repository or canonical name")
+		return nil, util.NewInvalidArgumentErrorf("invalid Cearta scope repository or canonical name")
 	}
 	scope := new(Scope)
 	engine := db.GetEngine(ctx).Where("repo_id = ? AND lower_name = ?", repoID, lowerName)
@@ -116,7 +116,7 @@ func getScopeByRepoIDAndLowerName(ctx context.Context, repoID int64, lowerName s
 		return nil, err
 	}
 	if !has {
-		return nil, util.NewNotExistErrorf("Branchroom scope does not exist")
+		return nil, util.NewNotExistErrorf("Cearta scope does not exist")
 	}
 	return scope, nil
 }
@@ -132,7 +132,7 @@ func FindScopesByRepoIDForUpdate(ctx context.Context, repoID int64) ([]*Scope, e
 
 func findScopesByRepoID(ctx context.Context, repoID int64, forUpdate bool) ([]*Scope, error) {
 	if repoID <= 0 {
-		return nil, util.NewInvalidArgumentErrorf("invalid Branchroom repository ID")
+		return nil, util.NewInvalidArgumentErrorf("invalid Cearta repository ID")
 	}
 	scopes := make([]*Scope, 0)
 	engine := db.GetEngine(ctx).Where("repo_id = ?", repoID).Asc("lower_name", "id")

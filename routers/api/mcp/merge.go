@@ -21,8 +21,9 @@ import (
 
 type mergeInput struct {
 	pullInput
-	HeadSHA           string                `json:"head_sha" jsonschema:"Full head SHA from read_pr"`
-	Style             repo_model.MergeStyle `json:"style,omitempty" jsonschema:"merge (default), rebase, squash, rebase-merge, fast-forward-only"`
+	HeadSHA           string                `json:"head_sha"`
+	ExpectedBase      string                `json:"expected_base,omitempty"`
+	Style             repo_model.MergeStyle `json:"style,omitempty" jsonschema:"merge,rebase,squash,rebase-merge,fast-forward-only"`
 	Title             string                `json:"title,omitempty"`
 	Message           *string               `json:"message,omitempty"`
 	WhenChecksSucceed bool                  `json:"when_checks_succeed,omitempty"`
@@ -50,11 +51,12 @@ func (c *client) merge(ctx context.Context, _ *mcp.CallToolRequest, a mergeInput
 	body, err := json.Marshal(struct {
 		Do                     repo_model.MergeStyle `json:"do"`
 		HeadCommitID           string                `json:"head_commit_id"`
+		ExpectedBase           string                `json:"expected_base,omitempty"`
 		MergeTitleField        string                `json:"merge_title_field,omitempty"`
 		MergeMessageField      *string               `json:"merge_message_field,omitempty"`
 		MergeWhenChecksSucceed bool                  `json:"merge_when_checks_succeed,omitempty"`
 		DeleteBranchAfterMerge *bool                 `json:"delete_branch_after_merge,omitempty"`
-	}{a.Style, headSHA, a.Title, a.Message, a.WhenChecksSucceed, a.DeleteBranch})
+	}{a.Style, headSHA, a.ExpectedBase, a.Title, a.Message, a.WhenChecksSucceed, a.DeleteBranch})
 	if err != nil {
 		return result("", err)
 	}

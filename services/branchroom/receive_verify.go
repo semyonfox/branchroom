@@ -25,7 +25,7 @@ import (
 	secret_service "gitea.dev/services/secrets"
 )
 
-var errReceiveDenied = errors.New("Branchroom receive denied")
+var errReceiveDenied = errors.New("Cearta receive denied")
 
 type VerifyReceiveSessionPushRequest struct {
 	SessionKey   string
@@ -314,7 +314,7 @@ func FinalizeReceiveAdmission(ctx context.Context, credential *ReceiveAdmissionC
 		return recordReceiveOutcome(txCtx, session, reason, explanation)
 	})
 	if err != nil {
-		log.Error("Branchroom receive outcome audit failed: %v", err)
+		log.Error("Cearta receive outcome audit failed: %v", err)
 	}
 }
 

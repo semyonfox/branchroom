@@ -50,8 +50,9 @@ function createPalette() {
   const repoSearchURL = `${window.config.appSubUrl}/${signedIn ? 'repo/search' : 'api/v1/repos/search'}`;
   const issueSearchURL = signedIn ? `${repoLink}/issues/search` : `${window.config.appSubUrl}/api/v1/repos${repoLink.slice(window.config.appSubUrl.length)}/issues`;
   const finder = document.querySelector('[data-tree-list-url]');
-  const ref = finder?.getAttribute('data-current-ref-name-sub-url') || `branch/${dialog.getAttribute('data-default-branch') || ''}`;
-  const treeURL = finder?.getAttribute('data-tree-list-url') || (repoLink && dialog.getAttribute('data-default-branch') ? `${repoLink}/tree-list/${pathEscapeSegments(ref)}` : '');
+  const defaultBranch = dialog.getAttribute('data-default-branch');
+  const ref = finder?.getAttribute('data-current-ref-name-sub-url') || (defaultBranch && `branch/${pathEscapeSegments(defaultBranch)}`);
+  const treeURL = finder?.getAttribute('data-tree-list-url') || (repoLink && ref ? `${repoLink}/tree-list/${ref}` : '');
   const input = document.createElement('input');
   input.id = 'forge-palette-input';
   input.type = 'search';
@@ -213,7 +214,7 @@ function createPalette() {
         if (!Array.isArray(data) || data.some((item) => typeof item !== 'string')) throw new Error('Invalid files');
         files = data;
       }
-      return rankPaletteResults(files.map((file) => ({section: 'files', label: file, url: `${repoLink}/src/${pathEscapeSegments(ref)}/${pathEscapeSegments(file)}`})), query).slice(0, 6);
+      return rankPaletteResults(files.map((file) => ({section: 'files', label: file, url: `${repoLink}/src/${ref}/${pathEscapeSegments(file)}`})), query).slice(0, 6);
     })());
     if (repoLink) tasks.push((async () => {
       const data = await readJSON(`${issueSearchURL}?q=${encoded}&state=all&type=all&limit=6`, signal);

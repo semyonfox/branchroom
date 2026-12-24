@@ -24,6 +24,7 @@ import (
 	"gitea.dev/modules/graceful"
 	issue_indexer "gitea.dev/modules/indexer/issues"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/optional"
 	"gitea.dev/modules/queue"
 	repo_module "gitea.dev/modules/repository"
 	"gitea.dev/modules/setting"
@@ -119,6 +120,15 @@ func PushCreateRepo(ctx context.Context, authUser, owner *user_model.User, repoN
 
 // Init start repository service
 func Init(ctx context.Context) error {
+	if setting.Repository.PrivateOnly {
+		public, err := repo_model.CountRepositories(ctx, repo_model.CountRepositoryOptions{Private: optional.Some(false)})
+		if err != nil {
+			return fmt.Errorf("count public repositories: %w", err)
+		}
+		if public > 0 {
+			return fmt.Errorf("[repository] PRIVATE_ONLY requires all repositories to be private, found %d public", public)
+		}
+	}
 	licenseUpdaterQueue = queue.CreateUniqueQueue(graceful.GetManager().ShutdownContext(), "repo_license_updater", repoLicenseUpdater)
 	if licenseUpdaterQueue == nil {
 		return errors.New("unable to create repo_license_updater queue")
@@ -155,6 +165,9 @@ func MakeRepoPrivate(ctx context.Context, repo *repo_model.Repository, private b
 }
 
 func setRepoVisibility(ctx context.Context, repo *repo_model.Repository, private bool) (err error) {
+	if !private && setting.Repository.PrivateOnly {
+		return errors.New("this site only allows private repositories")
+	}
 	return db.WithTx(ctx, func(ctx context.Context) error {
 		repo.IsPrivate = private
 		if err := repo_model.UpdateRepositoryColsNoAutoTime(ctx, repo, "is_private"); err != nil {
@@ -270,11 +283,14 @@ func CheckDaemonExportOK(ctx context.Context, repo *repo_model.Repository) error
 
 // updateRepository updates a repository with db context
 func updateRepository(ctx context.Context, repo *repo_model.Repository, visibilityChanged bool) (err error) {
+	if !repo.IsPrivate && setting.Repository.PrivateOnly {
+		return errors.New("this site only allows private repositories")
+	}
 	repo.LowerName = strings.ToLower(repo.Name)
 
 	e := db.GetEngine(ctx)
 
-	if _, err = e.ID(repo.ID).NoAutoTime().AllCols().Omit("latest_release_id").Update(repo); err != nil { // the pin has its own writers, a stale snapshot must not revert it
+	if _, err = e.ID(repo.ID).NoAutoTime().AllCols().Update(repo); err != nil {
 		return fmt.Errorf("update: %w", err)
 	}
 

@@ -1,3 +1,14 @@
+.issue-list-links {
+  gap: 16px;
+  margin-inline: 8px;
+}
+
+.issue-list-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+}
+
 .issue-list-toolbar {
   display: flex;
   flex-wrap: wrap-reverse;
@@ -12,12 +23,42 @@
   align-items: center;
 }
 
+.issue-list-toolbar-right {
+  display: flex;
+  align-self: stretch;
+}
+
 .issue-list-toolbar-right .filter.menu {
   flex-direction: row;
   flex-wrap: wrap;
+  flex-shrink: 1;
+}
+
+#issue-filter-menu .filter.menu > .dropdown.disabled {
+  display: none;
+}
+
+#issue-filters .issue-filter-toggle {
+  display: none;
 }
 
 @media (max-width: 767.98px) {
+  .repository.issue-list #issue-filters {
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  #issue-filters .issue-filter-toggle[aria-expanded] {
+    display: inline-flex;
+  }
+  #issue-filters .issue-filter-toggle[aria-expanded="false"] + .issue-list-toolbar-right,
+  .repository.issue-list .task-list-shortcuts,
+  .repository.issue-list .js-task-quick-add-trigger kbd {
+    display: none;
+  }
+  #issue-filters .issue-filter-toggle + .issue-list-toolbar-right {
+    flex-basis: 100%;
+  }
   .issue-list-toolbar-right .dropdown .menu {
     left: auto !important;
     right: auto !important;
@@ -25,12 +66,19 @@
   .issue-list-navbar {
     order: 0;
   }
-  .issue-list-new {
+  .issue-list-create,
+  .list-header > .issue-list-new {
     order: 1;
     margin-left: auto !important;
   }
   .issue-list-search {
     order: 2 !important;
+  }
+  .repository.issue-list .issue-list-search {
+    flex-basis: 100%;
+  }
+  .issue-list-links {
+    margin-inline: 0;
   }
 }
 

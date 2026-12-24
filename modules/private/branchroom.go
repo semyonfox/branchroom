@@ -18,7 +18,7 @@ import (
 	"gitea.dev/modules/setting"
 )
 
-var errBranchroomPreReceiveDenied = errors.New("Branchroom receive denied")
+var errBranchroomPreReceiveDenied = errors.New("Cearta receive denied")
 
 var branchroomInterfaceAddrs = net.InterfaceAddrs
 

@@ -71,8 +71,11 @@ func (entry *MergeQueueEntry) IsBlocked(ctx context.Context, gitRepo *git.Reposi
 	if noDeps, err := issues_model.IssueNoDependenciesLeft(ctx, pr.Issue); err != nil || !noDeps {
 		return !noDeps, err
 	}
-	if pr.IsWorkInProgress(ctx) || checkPullReviews(ctx, rule, pr) != nil || !issue_service.HasAllRequiredCodeownerReviews(ctx, rule, pr) {
+	if pr.IsWorkInProgress(ctx) || checkPullReviews(ctx, rule, pr, entry.HeadSHA) != nil || !issue_service.HasAllRequiredCodeownerReviews(ctx, rule, pr, entry.HeadSHA) {
 		return true, nil
+	}
+	if pathReviews, err := HasRequiredPathReviews(ctx, rule, pr, entry.HeadSHA); err != nil || !pathReviews {
+		return !pathReviews, err
 	}
 	if !entry.IsBuilt() {
 		return false, nil
@@ -197,8 +200,9 @@ func MergeQueuePullRequests(ctx context.Context, entries []*MergeQueueEntry) (er
 	}
 	baseRef := git.BranchPrefix + baseBranch
 	if err := git.PushManaged(ctx, repo, repo, git.PushOptions{
-		Branch:         last.GroupRef + ":" + baseRef, // git resolves a bare SHA to a same-named branch first, the lease rejects a base rewound since the build
-		ForceWithLease: baseRef + ":" + entries[0].BaseSHA,
+		FromCommit:     last.GroupRef,
+		ToRefName:      baseRef,
+		ForceWithLease: baseRef + ":" + entries[0].BaseSHA, // rejects a base rewound since the build
 		Env:            repo_module.FullPushingEnvironment(last.Enqueuer, last.Enqueuer, repo, repo.Name, last.PullID, last.PullRequest.Index),
 	}); err != nil {
 		if rejected, ok := errors.AsType[*git.ErrPushRejected](err); ok && (strings.Contains(rejected.StdErr, "(stale info)") || strings.Contains(rejected.StdErr, "incorrect old value provided")) {

@@ -1,6 +1,6 @@
 <section class="forge-next-step forge-turn-{{.Tone}} flex-left-right" aria-label="{{ctx.Locale.Tr "repo.conversation.details"}}">
-	<strong>
-		{{if or (eq .Key "repo.conversation.your_checks") (eq .Key "repo.conversation.linked_open")}}
+	<strong class="tw-min-w-0 tw-break-anywhere">
+		{{if .Count}}
 			{{ctx.Locale.Tr .Key .Count}}
 		{{else if .Actor}}
 			{{ctx.Locale.Tr .Key .Actor}}

@@ -46,7 +46,7 @@ func DevtestPullMergeBox(ctx *context.Context) {
 	}
 	add := func(title string, setup func(prInfo *pullRequestViewInfo)) {
 		pull := &issues_model.PullRequest{Status: issues_model.PullRequestStatusMergeable, HeadRepo: repo, BaseRepo: repo, HeadBranch: "feature", BaseBranch: "main"}
-		issue := &issues_model.Issue{IsPull: true, Title: "Add feature", Repo: repo, PullRequest: pull}
+		issue := &issues_model.Issue{IsPull: true, Title: "Add feature", Repo: repo, PullRequest: pull, Poster: &user_model.User{Name: "user2"}}
 		pull.Issue = issue
 		data := &pullMergeBoxData{hasPermToMerge: true, canBypassProtection: true}
 		prInfo := &pullRequestViewInfo{issue: issue, MergeBoxData: data, headTarget: "user2:feature"}

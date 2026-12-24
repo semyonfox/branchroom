@@ -31,7 +31,7 @@ func branchroomReviewNotFound(ctx *context.Context) {
 
 func branchroomReviewError(ctx *context.Context, err error, returnURL string) {
 	if !errors.Is(err, util.ErrNotExist) {
-		log.Error("Branchroom review request failed: %v", err)
+		log.Error("Cearta review request failed: %v", err)
 	}
 	if returnURL != "" && errors.Is(err, util.ErrInvalidArgument) {
 		if message, ok := util.ErrorTranslateHTML(err, ctx.Locale); ok {

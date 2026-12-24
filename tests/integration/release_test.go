@@ -20,7 +20,9 @@ import (
 	"gitea.dev/tests"
 
 	"github.com/PuerkitoBio/goquery"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func createNewRelease(t *testing.T, session *TestSession, repoURL, tag, title string, preRelease, draft bool) {
@@ -77,9 +79,9 @@ func TestViewReleases(t *testing.T) {
 		return s.Find(".detail h4 a").Text() == "testing-release"
 	})
 	assert.Equal(t, 1, withFile.Length())
-	assert.Equal(t, "attach1", strings.TrimSpace(withFile.Find(".download > .attachment-list span.gt-ellipsis").Text()))
+	assert.Equal(t, "attach1", strings.TrimSpace(withFile.Find(".release-asset-filename").Text()))
 	assert.Equal(t, 0, withFile.Find("details.source-archive[open]").Length())
-	assert.Contains(t, withFile.Find("details.source-archive a.archive-link").AttrOr("href", ""), "/archive/v1.1.zip")
+	assert.Contains(t, withFile.Find("details.source-archive a").AttrOr("href", ""), "/archive/v1.1.zip")
 
 	sourceOnly := doc.Find("#release-list > li").FilterFunction(func(_ int, s *goquery.Selection) bool {
 		return s.Find(".detail h4 a").Text() == "pre-release"
@@ -102,12 +104,52 @@ func TestViewReleasesNoLogin(t *testing.T) {
 	assert.Equal(t, "Latest", latest.Find(".release-list-title .label").Text())
 	assert.Equal(t, repo.HTMLURL()+"/releases/latest/download/attach1", latest.Find("button[data-clipboard-text]").AttrOr("data-clipboard-text", ""))
 	assert.Contains(t, latest.Find(".attachment-right-info").Text(), "0 downloads")
+	assert.Equal(t, "/user2/repo1/releases/tag/v1.1", doc.Find(".release-latest-link").AttrOr("href", ""))
 
 	_, err := db.GetEngine(t.Context()).ID(1).Cols("is_prerelease").Update(&repo_model.Release{IsPrerelease: true})
 	assert.NoError(t, err)
 	resp = MakeRequest(t, req, http.StatusOK)
 	doc = NewHTMLParser(t, resp.Body)
+	assert.Empty(t, doc.Find(".release-latest-link").Nodes)
 	assert.Equal(t, repo.HTMLURL()+"/releases/download/v1.1/attach1", doc.Find("button[data-clipboard-text]").AttrOr("data-clipboard-text", ""))
+}
+
+func TestReleaseDownloadsOnOverview(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+
+	const path = "/user2/repo1"
+	overview := func() *goquery.Selection {
+		t.Helper()
+		return NewHTMLParser(t, MakeRequest(t, NewRequest(t, "GET", path), http.StatusOK).Body).Find(".repo-overview-downloads")
+	}
+	addFile := func(id int64, name string) {
+		t.Helper()
+		require.NoError(t, db.Insert(t.Context(), &repo_model.Attachment{
+			RepoID: 1, ReleaseID: id, UUID: uuid.NewString(), Name: name,
+		}))
+	}
+	addFile(1, "SHA256SUMS")
+	addFile(1, "tide-linux-x64.tar.gz.asc")
+	addFile(4, "draft.exe")
+	assert.Empty(t, overview().Nodes)
+
+	addFile(1, "tide-macos-arm64.dmg")
+	addFile(1, "tide-macos-x86_64.dmg")
+	addFile(1, "tide-setup.exe")
+	choices := overview()
+	assert.Contains(t, choices.Text(), "Apple silicon")
+	assert.Contains(t, choices.Text(), "Intel")
+	assert.Contains(t, choices.Text(), "Windows")
+	assert.ElementsMatch(t, []string{"tide-macos-arm64.dmg", "tide-macos-x86_64.dmg", "tide-setup.exe"},
+		choices.Find("a[download]").Map(func(_ int, a *goquery.Selection) string {
+			_, file, _ := strings.Cut(a.AttrOr("href", ""), path+"/releases/download/v1.1/")
+			return file
+		}))
+
+	release := NewHTMLParser(t, MakeRequest(t, NewRequest(t, "GET", path+"/releases/tag/v1.1"), http.StatusOK).Body)
+	assert.Equal(t, 6, release.Find(".release-asset-name").Length())
+	assert.Contains(t, release.Find(".download").Text(), "SHA256SUMS")
+	assert.Contains(t, release.Find(".download").Text(), "tide-linux-x64.tar.gz.asc")
 }
 
 func TestCreateRelease(t *testing.T) {
@@ -204,9 +246,13 @@ func TestViewSingleRelease(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 
 	t.Run("NoLogin", func(t *testing.T) {
+		release := unittest.AssertExistsAndLoadBean(t, &repo_model.Release{RepoID: 57, TagName: "v1.0"})
+		release.Note = "[Upgrade guide](#upgrade-guide)\n\n## Upgrade guide\n\nKeep the current settings."
+		require.NoError(t, repo_model.UpdateRelease(t.Context(), release))
 		req := NewRequest(t, "GET", "/user2/repo-release/releases/tag/v1.0")
 		resp := MakeRequest(t, req, http.StatusOK)
 		htmlDoc := NewHTMLParser(t, resp.Body)
+		assert.Equal(t, "Upgrade guide", htmlDoc.Find(".release-notes #user-content-upgrade-guide").Text())
 		// check the "number of commits to main since this release"
 		releaseList := htmlDoc.doc.Find("#release-list .ahead > a")
 		assert.Equal(t, 1, releaseList.Length())

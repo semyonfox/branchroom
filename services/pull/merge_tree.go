@@ -9,9 +9,11 @@ import (
 	"fmt"
 
 	issues_model "gitea.dev/models/issues"
+	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/process"
 	"gitea.dev/modules/util"
 	branchroom_service "gitea.dev/services/branchroom"
 )
@@ -20,7 +22,7 @@ import (
 // return true if there are conflicts otherwise return false
 // pr.Status and pr.ConflictedFiles will be updated as necessary
 func checkConflictsMergeTree(ctx context.Context, pr *issues_model.PullRequest, baseCommitID string) (bool, error) {
-	treeHash, conflict, conflictFiles, err := git.MergeTree(ctx, pr.BaseRepo, baseCommitID, pr.HeadCommitID, pr.MergeBase)
+	treeHash, conflict, conflictFiles, err := git.MergeTree(ctx, pr.BaseRepo, baseCommitID, pr.HeadCommitID, "") // let git handle multiple merge bases
 	if err != nil {
 		return false, fmt.Errorf("MergeTree: %w", err)
 	}
@@ -56,10 +58,15 @@ func checkConflictsMergeTree(ctx context.Context, pr *issues_model.PullRequest, 
 	return false, nil
 }
 
-func checkPullRequestMergeableByMergeTree(ctx context.Context, pr *issues_model.PullRequest) error {
+func checkPullRequestBranchMergeable(ctx context.Context, pr *issues_model.PullRequest) error {
+	ctx, _, finished := process.GetManager().AddContext(ctx, fmt.Sprintf("checkPullRequestBranchMergeable: %s", pr))
+	defer finished()
+
 	// 1. Get head commit
 	if err := pr.LoadHeadRepo(ctx); err != nil {
 		return err
+	} else if pr.HeadRepo == nil {
+		return repo_model.ErrRepoNotExist{ID: pr.HeadRepoID}
 	}
 	headGitRepo, err := git.OpenRepository(ctx, pr.HeadRepo)
 	if err != nil {
@@ -82,7 +89,7 @@ func checkPullRequestMergeableByMergeTree(ctx context.Context, pr *issues_model.
 	// 3. Get head commit id
 	switch {
 	case pr.Flow == issues_model.PullRequestFlowGithub && pr.ID > 0:
-		pr.HeadCommitID, err = headGitRepo.GetRefCommitID(ctx, git.BranchPrefix+pr.HeadBranch)
+		pr.HeadCommitID, err = headGitRepo.GetBranchCommitID(ctx, pr.HeadBranch)
 		if err != nil {
 			return fmt.Errorf("GetBranchCommitID: can't find commit ID for head: %w", err)
 		}
@@ -111,7 +118,7 @@ func checkPullRequestMergeableByMergeTree(ctx context.Context, pr *issues_model.
 	}
 
 	// 5. update merge base
-	baseCommitID, err := baseGitRepo.GetRefCommitID(ctx, git.BranchPrefix+pr.BaseBranch)
+	baseCommitID, err := baseGitRepo.GetBranchCommitID(ctx, pr.BaseBranch)
 	if err != nil {
 		return fmt.Errorf("GetBranchCommitID: can't find commit ID for base: %w", err)
 	}
@@ -151,7 +158,7 @@ func checkPullRequestMergeableByMergeTree(ctx context.Context, pr *issues_model.
 	}
 
 	// 8. Check for protected files changes
-	if err = checkPullFilesProtection(ctx, pr, baseGitRepo, pr.HeadCommitID); err != nil {
+	if err = checkPullFilesProtection(ctx, pr, baseGitRepo); err != nil {
 		return fmt.Errorf("checkPullFilesProtection: %w", err)
 	}
 	return nil

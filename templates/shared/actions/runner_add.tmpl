@@ -1,0 +1,38 @@
+<div class="runner-container runner-add">
+	<h4 class="ui top attached header">{{ctx.Locale.Tr "actions.runners.add.title"}}</h4>
+	<div class="ui attached segment">
+		<p>{{ctx.Locale.Tr "actions.runners.add.intro" .RunnerVersion}}</p>
+		<div class="ui warning message">
+			<div class="header">{{ctx.Locale.Tr "actions.runners.add.untrusted_title"}}</div>
+			<p>{{ctx.Locale.Tr "actions.runners.add.untrusted_desc"}}</p>
+			<p>{{ctx.Locale.Tr "actions.runners.add.isolation_desc" .RunnerJobLimits}}</p>
+		</div>
+		{{if not .RunnerAddToken}}
+			<form method="post" action="{{.Link}}">
+				<button type="submit" class="ui primary button">{{ctx.Locale.Tr "actions.runners.add.create_token"}}</button>
+			</form>
+			<p class="help tw-mt-2">{{ctx.Locale.Tr "actions.runners.add.create_token_desc"}}</p>
+		{{else}}
+			{{template "shared/actions/runner_add_status" .}}
+			{{if eq .RunnerAddState "waiting"}}
+				<h5 class="ui header">{{ctx.Locale.Tr "actions.runners.add.docker"}}</h5>
+				<p>{{ctx.Locale.Tr "actions.runners.add.docker_desc"}}</p>
+				<div class="runner-add-command">
+					<pre><code>{{.RunnerAddCommands.Docker}}</code></pre>
+					<button type="button" class="ui small compact icon button" data-clipboard-text="{{.RunnerAddCommands.Docker}}" aria-label="{{ctx.Locale.Tr "copy"}}" data-tooltip-content="{{ctx.Locale.Tr "copy"}}">{{svg "octicon-copy" 14}}</button>
+				</div>
+				<details class="tw-mt-4">
+					<summary>{{ctx.Locale.Tr "actions.runners.add.systemd"}}</summary>
+					<p>{{ctx.Locale.Tr "actions.runners.add.systemd_desc"}}</p>
+					<div class="runner-add-command">
+						<pre><code>{{.RunnerAddCommands.Systemd}}</code></pre>
+						<button type="button" class="ui small compact icon button" data-clipboard-text="{{.RunnerAddCommands.Systemd}}" aria-label="{{ctx.Locale.Tr "copy"}}" data-tooltip-content="{{ctx.Locale.Tr "copy"}}">{{svg "octicon-copy" 14}}</button>
+					</div>
+				</details>
+			{{end}}
+		{{end}}
+	</div>
+	<div class="ui bottom attached segment">
+		<a href="{{.RunnersLink}}">{{ctx.Locale.Tr "actions.runners.add.back"}}</a>
+	</div>
+</div>

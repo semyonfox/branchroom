@@ -54,8 +54,8 @@ func TestBranchroomRestrictedReview(t *testing.T) {
 		store, err := branchroom.RestrictedRepository(workspace.StoreID)
 		require.NoError(t, err)
 		const ref = "refs/heads/branchroom/review"
-		require.NoError(t, git.ForceFastImport(t.Context(), store, []git.FastImportCommit{{
-			Ref: ref, Parent: base, Files: []git.FastImportFile{{Path: "private-review.txt", Content: "<private-diff-sentinel>\n"}},
+		require.NoError(t, git.ForceFastImport(t.Context(), store, []git.FastImportCommand{{
+			Ref: ref, From: base, Files: []git.FastImportFile{{Path: "private-review.txt", Content: "<private-diff-sentinel>\n"}},
 		}}))
 		initialSHA := branchroomObjectID(t, store, ref)
 
@@ -164,8 +164,8 @@ func TestBranchroomRestrictedReview(t *testing.T) {
 		assert.Contains(t, detail.Body.String(), "Changes requested")
 		assert.Contains(t, detail.Body.String(), "&lt;private comment sentinel&gt;")
 
-		require.NoError(t, git.ForceFastImport(t.Context(), store, []git.FastImportCommit{{
-			Ref: ref, Parent: initialSHA, Files: []git.FastImportFile{{Path: "second.txt", Content: "second revision\n"}},
+		require.NoError(t, git.ForceFastImport(t.Context(), store, []git.FastImportCommand{{
+			Ref: ref, From: initialSHA, Files: []git.FastImportFile{{Path: "second.txt", Content: "second revision\n"}},
 		}}))
 		latest := reviewer.MakeRequest(t, NewRequest(t, http.MethodPost, page+"/revisions"), http.StatusSeeOther).Header().Get("Location")
 		require.NotEqual(t, firstRevision, latest)
@@ -277,15 +277,15 @@ func TestBranchroomPublication(t *testing.T) {
 		const pointerText = "version https://git-lfs.github.com/spec/v1\noid sha256:"
 		publicPointer := pointerText + strings.Repeat("a", 64) + "\nsize 100\n"
 		defaultRef := git.BranchPrefix + repository.DefaultBranch
-		require.NoError(t, git.ForceFastImport(t.Context(), public, []git.FastImportCommit{{
-			Ref: defaultRef, Parent: base, Files: []git.FastImportFile{
+		require.NoError(t, git.ForceFastImport(t.Context(), public, []git.FastImportCommand{{
+			Ref: defaultRef, From: base, Files: []git.FastImportFile{
 				{Path: ".gitattributes", Content: "release.txt -diff\n"},
 				{Path: "existing-lfs.txt", Content: publicPointer},
 			},
 		}}))
 		addGitlink := func(repository gitrepo.RepositoryFacade, ref, parent, target, file string) string {
 			t.Helper()
-			commands := fmt.Sprintf("commit %s\ncommitter Branchroom fixture <fixture@example.org> 0 +0000\ndata 0\nfrom %s\nM 160000 %s %s\n\ndone\n", ref, parent, target, file)
+			commands := fmt.Sprintf("commit %s\ncommitter Cearta fixture <fixture@example.org> 0 +0000\ndata 0\nfrom %s\nM 160000 %s %s\n\ndone\n", ref, parent, target, file)
 			_, _, err := gitcmd.NewCommand("fast-import", "--force", "--done").WithRepo(repository).WithStdinBytes(commands).RunStdString(t.Context())
 			require.Nil(t, err)
 			return branchroomObjectID(t, repository, ref)
@@ -308,8 +308,8 @@ func TestBranchroomPublication(t *testing.T) {
 		const sourceRef = "refs/heads/branchroom/release"
 		advanceSource := func(parent, content string) string {
 			t.Helper()
-			require.NoError(t, git.ForceFastImport(t.Context(), restricted, []git.FastImportCommit{{
-				Ref: sourceRef, Parent: parent, Files: []git.FastImportFile{{Path: "release.txt", Content: content + "\n"}},
+			require.NoError(t, git.ForceFastImport(t.Context(), restricted, []git.FastImportCommand{{
+				Ref: sourceRef, From: parent, Files: []git.FastImportFile{{Path: "release.txt", Content: content + "\n"}},
 			}}))
 			return branchroomObjectID(t, restricted, sourceRef)
 		}
@@ -477,8 +477,8 @@ func TestBranchroomPublication(t *testing.T) {
 		staleTarget := prepare(revision, "old-target")
 		post(staleTarget + "/approve")
 		const movedTarget = "refs/heads/old-target"
-		require.NoError(t, git.ForceFastImport(t.Context(), public, []git.FastImportCommit{{
-			Ref: movedTarget, Parent: base, Files: []git.FastImportFile{{Path: "public-update.txt", Content: "target update\n"}},
+		require.NoError(t, git.ForceFastImport(t.Context(), public, []git.FastImportCommand{{
+			Ref: movedTarget, From: base, Files: []git.FastImportFile{{Path: "public-update.txt", Content: "target update\n"}},
 		}}))
 		assertStale(staleTarget, movedTarget, branchroomObjectID(t, public, movedTarget))
 		refusePreview(revision, "old-target", "Merge the public target into the restricted branch")
@@ -512,8 +512,8 @@ func TestBranchroomPublication(t *testing.T) {
 		require.NoError(t, err)
 		defer test.MockVariableValue(&setting.SecretScanning.PushProtection, true)()
 		defer test.MockVariableValue(&setting.SecretScanningScanner, scanner)()
-		require.NoError(t, git.ForceFastImport(t.Context(), restricted, []git.FastImportCommit{{
-			Ref: sourceRef, Parent: source, Files: []git.FastImportFile{{Path: "scanner-fixture.txt", Content: "brfixture_" + strings.Repeat("a", 32) + "\n"}},
+		require.NoError(t, git.ForceFastImport(t.Context(), restricted, []git.FastImportCommand{{
+			Ref: sourceRef, From: source, Files: []git.FastImportFile{{Path: "scanner-fixture.txt", Content: "brfixture_" + strings.Repeat("a", 32) + "\n"}},
 		}}))
 		blocked := prepare(newRevision(), "blocked-release")
 		post(blocked + "/approve")

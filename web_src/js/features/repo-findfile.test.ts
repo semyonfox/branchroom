@@ -22,6 +22,9 @@ describe('Repo Find Files', () => {
   });
 
   test('filterRepoFilesWeighted', () => {
+    const readmes = filterRepoFilesWeighted(['docs/README.md.in', 'api/README.md', 'README.md'], 'readme.md');
+    expect(readmes.map((file) => file.matchResult.join(''))).toEqual(['README.md', 'api/README.md', 'docs/README.md.in']);
+
     // the first matched result should always be the "word.txt"
     let res = filterRepoFilesWeighted(['word.txt', 'we-got-result.dat'], 'word');
     expect(res).toHaveLength(2);

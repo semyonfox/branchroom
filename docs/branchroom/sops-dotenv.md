@@ -1,7 +1,7 @@
 # Sharing encrypted dotenv files with SOPS and age
 
 Use SOPS when your team needs to keep an encrypted dotenv file in Git.
-With [Branchroom environments](environments.md), the server stores the values
+With [Cearta environments](environments.md), the server stores the values
 and controls access. With SOPS, Git stores ciphertext and each age recipient
 controls their own key.
 

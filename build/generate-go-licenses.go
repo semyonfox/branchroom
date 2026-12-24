@@ -26,7 +26,7 @@ var globalVars = sync.OnceValue(func() (ret struct {
 	// regexp is based on go-license, excluding README and NOTICE
 	// https://github.com/google/go-licenses/blob/master/licenses/find.go
 	// also defined in vite.config.ts
-	ret.licenseRe = regexp.MustCompile(`^(?i)((UN)?LICEN(S|C)E|COPYING).*$`)
+	ret.licenseRe = regexp.MustCompile(`^(?i)((UN|MIT-)?LICEN(S|C)E|COPYING).*$`)
 	// primaryLicenseRe matches exact primary license filenames without suffixes.
 	// When a directory has both primary and variant files (e.g. LICENSE and
 	// LICENSE.docs), only the primary files are kept.

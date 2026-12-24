@@ -5,14 +5,21 @@ package repo
 
 import (
 	"html/template"
+	"maps"
 	"slices"
 	"strings"
 
+	actions_model "gitea.dev/models/actions"
+	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	actions_module "gitea.dev/modules/actions"
 	"gitea.dev/modules/base"
 	"gitea.dev/modules/commitstatus"
+	"gitea.dev/modules/log"
 	"gitea.dev/modules/translation"
+	actions_service "gitea.dev/services/actions"
+	"gitea.dev/services/context"
+	pull_service "gitea.dev/services/pull"
 )
 
 type statusCheckKind struct{ KindName, countTrKey, strokeClass string }
@@ -42,6 +49,7 @@ func (k statusCheckKind) listGroup() statusCheckKind {
 }
 
 type pullStatusCheck struct {
+	statusID                                          int64
 	StatusContext, StatusDescription, StatusTargetURL string
 	StatusState                                       commitstatus.CommitStatusState
 	ActionStatus                                      string
@@ -67,6 +75,7 @@ func (d *pullCommitStatusCheckData) groupStatuses(commitStatuses []*git_model.Co
 	checks := make([]*pullStatusCheck, len(commitStatuses))
 	for i, cs := range commitStatuses {
 		checks[i] = &pullStatusCheck{
+			statusID:      cs.ID,
 			StatusContext: cs.Context, StatusDescription: cs.Description, StatusTargetURL: cs.TargetURL,
 			StatusState: cs.State, ActionStatus: actionsStatuses.IconStatus(cs),
 		}
@@ -87,7 +96,7 @@ func (d *pullCommitStatusCheckData) groupStatuses(commitStatuses []*git_model.Co
 		add(kind, checks[i])
 	}
 	for _, requiredContext := range requiredContexts {
-		matchesRequiredContext := createRequiredContextMatcher(requiredContext)
+		matchesRequiredContext := pull_service.RequiredContextMatcher(requiredContext)
 		contextFound := false
 		for _, check := range checks {
 			if matchesRequiredContext(check.StatusContext) {
@@ -179,4 +188,40 @@ func (d *pullCommitStatusCheckData) progressSegments() (segments []statusCheckPr
 		segments[0].DashLength, segments[0].DashOffset = 100, 0
 	}
 	return segments
+}
+
+// explainWaitingChecks replaces the description of Actions jobs no runner will pick up with the reason
+func (d *pullCommitStatusCheckData) explainWaitingChecks(ctx *context.Context, commitStatuses []*git_model.CommitStatus, actionsStatuses actions_module.CommitActionsStatusMap) {
+	jobIDs := map[int64]int64{} // commit status ID to job ID
+	for _, cs := range commitStatuses {
+		if actionsStatuses[cs.ID].IsWaiting() {
+			if _, jobID, ok := cs.ParseGiteaActionsTargetURL(ctx); ok {
+				jobIDs[cs.ID] = jobID
+			}
+		}
+	}
+	if len(jobIDs) == 0 {
+		return
+	}
+	jobs := map[int64]*actions_model.ActionRunJob{}
+	if err := db.GetEngine(ctx).In("id", slices.Collect(maps.Values(jobIDs))).And("repo_id = ?", ctx.Repo.Repository.ID).Find(&jobs); err != nil {
+		log.Error("find waiting jobs: %v", err)
+		return
+	}
+	runners, err := actions_service.FindRunnersForRepo(ctx, ctx.Repo.Repository.ID, ctx.Repo.Repository.OwnerID)
+	if err != nil {
+		log.Error("FindRunnersForRepo: %v", err)
+		return
+	}
+	for _, group := range d.StatusCheckGroups {
+		for _, check := range group.StatusChecks {
+			job := jobs[jobIDs[check.statusID]]
+			if job == nil || job.IsReusableCaller {
+				continue
+			}
+			if detail := runners.Describe(ctx.Locale, job.RunsOnGroup, job.RunsOn, job.RunsOnDisplay()); detail != "" {
+				check.StatusDescription = detail
+			}
+		}
+	}
 }

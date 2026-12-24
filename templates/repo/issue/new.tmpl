@@ -2,6 +2,7 @@
 <div role="main" aria-label="{{.Title}}" class="page-content repository new issue">
 	{{template "repo/header" .}}
 	<div class="ui container">
+		{{template "base/alert" .}}
 		{{template "repo/issue/new_form" .}}
 	</div>
 </div>

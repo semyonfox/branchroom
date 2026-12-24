@@ -110,7 +110,7 @@ func assertSourceHandoffDenied(ctx context.Context, t *testing.T, request ListRe
 	handoffs, err := ListRepositorySourceHandoffs(ctx, request)
 	assert.Nil(t, handoffs)
 	assert.ErrorIs(t, err, util.ErrNotExist)
-	assert.Equal(t, "Branchroom source handoff does not exist", err.Error())
+	assert.Equal(t, "Cearta source handoff does not exist", err.Error())
 }
 
 func branchroomSourceHandoffCounts(t *testing.T) (int64, int64) {

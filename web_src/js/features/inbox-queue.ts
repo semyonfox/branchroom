@@ -17,7 +17,12 @@ function readSent(value: unknown): Sent['json'] {
 async function send(url: string, data: FormData, redirect: string, expectOk = false): Promise<Sent> {
   data.set('redirect_to', redirect);
   const resp = await POST(url, {data});
-  const json = readSent(await resp.json().catch(() => null));
+  let json: Sent['json'];
+  try {
+    json = readSent(await resp.json());
+  } catch {
+    json = null;
+  }
   return {ok: expectOk ? resp.ok && !json?.errorMessage : resp.ok && json?.redirect === redirect, json};
 }
 
@@ -42,6 +47,8 @@ async function submitBarForm(bar: HTMLElement, form: HTMLFormElement, submitter:
   const did = form.getAttribute('data-did') ?? (typeof type === 'string' ? type : 'comment');
   const shown = isMerge ? bar.querySelector<HTMLButtonElement>('.forge-queue-merge') : submitter ?? form.querySelector<HTMLButtonElement>('button[type="submit"]');
   if (isMerge) {
+    // an omitted value uses the repository default, which may delete the branch
+    data.set('delete_branch_after_merge', String(data.has('delete_branch_after_merge')));
     shown?.setAttribute('data-busy', submitter?.getAttribute('data-busy') ?? '');
     hideModal(form.closest('dialog')!);
   }

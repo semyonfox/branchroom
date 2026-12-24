@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en-IE">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+	<title>Weekly plan · Harbour Swim Club</title>
+	<style>
+		:root {
+			color-scheme: light dark;
+			--paper: #fcfbf7;
+			--ink: #122835;
+			--quiet: #485e68;
+			--accent: #006d65;
+			--line: #9daeb0;
+		}
+
+		@media screen and (prefers-color-scheme: dark) {
+			:root {
+				--paper: #0c202a;
+				--ink: #f6f7ee;
+				--quiet: #aec4cd;
+				--accent: #64decc;
+				--line: #6b828a;
+			}
+		}
+
+		* { box-sizing: border-box; }
+		body {
+			margin: 0;
+			background: var(--paper);
+			color: var(--ink);
+			font: 1rem/1.5 system-ui, sans-serif;
+		}
+		main { max-width: 53rem; margin: auto; padding: clamp(1.25rem, 5vw, 3rem); }
+		header {
+			display: flex;
+			align-items: end;
+			flex-wrap: wrap;
+			justify-content: space-between;
+			gap: 1rem;
+			border-bottom: 3px solid var(--ink);
+			padding-bottom: 1.25rem;
+		}
+		h1 { font: 600 clamp(2.4rem, 7vw, 4rem)/1.1 Georgia, serif; margin: .25rem 0 0; letter-spacing: -.04em; }
+		strong, h2 { color: var(--accent); }
+		h2 { margin: 0; font-size: 1.125rem; }
+		section {
+			display: grid;
+			grid-template-columns: minmax(8rem, 1fr) 3fr;
+			align-items: start;
+			gap: .75rem 1.5rem;
+			padding: 1.4rem 0;
+			border-bottom: 1px solid var(--line);
+			break-inside: avoid;
+		}
+		.label, label { color: var(--quiet); font-weight: 600; font-size: .9rem; }
+		input, [role="textbox"] {
+			display: block;
+			border: 1px solid var(--line);
+			background: var(--paper);
+			padding: .5rem;
+			border-radius: .25rem;
+			width: 100%;
+			margin-top: .25rem;
+			font: 1rem/1.5 system-ui, sans-serif;
+			color: var(--ink);
+		}
+		input:focus-visible, [role="textbox"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+		[role="textbox"] {
+			min-height: 7rem;
+			white-space: pre-wrap;
+			overflow-wrap: anywhere;
+			cursor: text;
+		}
+		p { color: var(--quiet); max-width: 62ch; }
+		@media screen and (max-width: 35rem) { section { grid-template-columns: 1fr; } }
+		@media print {
+			:root { color-scheme: light; }
+			main { padding: 0; }
+			p { display: none; }
+			[role="textbox"] { min-height: 6rem; }
+		}
+	</style>
+</head>
+<body>
+	<main>
+		<header>
+			<div>
+				<strong>Harbour Swim Club</strong>
+				<h1>Weekly plan</h1>
+			</div>
+			<label>Week beginning<input type="date"></label>
+		</header>
+		<p>Fill in the sessions you need, then print or save as PDF from your browser. This sheet works offline. Closing this sheet clears your entries.</p>
+		<section aria-labelledby="first">
+			<h2 id="first">Session 1</h2>
+			<div>
+				<span class="label" id="first-label">Day, time and focus</span>
+				<div contenteditable="plaintext-only" role="textbox" aria-multiline="true" aria-labelledby="first first-label"></div>
+			</div>
+		</section>
+		<section aria-labelledby="second">
+			<h2 id="second">Session 2</h2>
+			<div>
+				<span class="label" id="second-label">Day, time and focus</span>
+				<div contenteditable="plaintext-only" role="textbox" aria-multiline="true" aria-labelledby="second second-label"></div>
+			</div>
+		</section>
+		<section aria-labelledby="third">
+			<h2 id="third">Session 3</h2>
+			<div>
+				<span class="label" id="third-label">Day, time and focus</span>
+				<div contenteditable="plaintext-only" role="textbox" aria-multiline="true" aria-labelledby="third third-label"></div>
+			</div>
+		</section>
+	</main>
+</body>
+</html>

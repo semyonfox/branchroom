@@ -36,6 +36,24 @@ import (
 	issue_service "gitea.dev/services/issue"
 )
 
+func canLoadTemplateFile(ctx *context.Context, filename string) bool {
+	return ctx.Repo.Permission.CanRead(unit.TypeCode) ||
+		slices.Contains(IssueTemplateCandidates, filename) ||
+		issue_service.IsTemplateFile(filename)
+}
+
+func renderTemplateFileContent(ctx *context.Context, content string) string {
+	filename := ctx.Req.Form.Get("template-file")
+	if filename == "" || !canLoadTemplateFile(ctx, filename) {
+		return content
+	}
+	issueTemplate, err := issue_template.UnmarshalFromRepo(ctx, ctx.Repo.GitRepo, ctx.Repo.Repository.DefaultBranch, filename)
+	if err != nil || issueTemplate.Type() != api.IssueTemplateTypeYaml { // only the fields of a YAML template are validated
+		return content
+	}
+	return issue_template.RenderToMarkdown(issueTemplate, ctx.Req.Form)
+}
+
 // Tries to load and set an issue template. The first return value indicates if a template was loaded.
 func setTemplateIfExists(ctx *context.Context, ctxDataKey string, possibleFiles []string, metaData *IssuePageMetaData) (bool, map[string]error) {
 	commit, err := ctx.Repo.GitRepo.GetBranchCommit(ctx, ctx.Repo.Repository.DefaultBranch)
@@ -44,7 +62,7 @@ func setTemplateIfExists(ctx *context.Context, ctxDataKey string, possibleFiles 
 	}
 
 	templateCandidates := make([]string, 0, 1+len(possibleFiles))
-	if t := ctx.FormString("template"); t != "" {
+	if t := ctx.FormString("template"); t != "" && canLoadTemplateFile(ctx, t) {
 		templateCandidates = append(templateCandidates, t)
 	}
 	templateCandidates = append(templateCandidates, possibleFiles...) // Append files to the end because they should be fallback
@@ -95,8 +113,30 @@ func setTemplateIfExists(ctx *context.Context, ctxDataKey string, possibleFiles 
 	return false, templateErrs
 }
 
+// prefillSubmittedIssueForm passes a refused form to its page, which reads the initial values from the prefill query parameters.
+// The dropdowns and checkboxes of a YAML template have no such parameter, they go back to their defaults.
+func prefillSubmittedIssueForm(ctx *context.Context, form *forms.CreateIssueForm) {
+	values := ctx.FormValues()
+	for name := range maps.Clone(values) {
+		if fieldID, ok := strings.CutPrefix(name, "form-field-"); ok {
+			values.Set("field:"+fieldID, values.Get(name))
+		}
+	}
+	values.Set("template", values.Get("template-file"))
+	values.Set("body", form.Content)
+	values.Set("expand", "1")
+	values.Set(newIssuePrefillLabel, values.Get("label_ids"))
+	values.Set(newIssuePrefillMilestone, values.Get("milestone_id"))
+	values.Set(newIssuePrefillProject, values.Get("project_ids"))
+	values.Set(newIssuePrefillAssignee, form.AssigneeIDs)
+}
+
 // NewIssue render creating issue page
 func NewIssue(ctx *context.Context) {
+	showNewIssue(ctx, http.StatusOK)
+}
+
+func showNewIssue(ctx *context.Context, status int) {
 	restriction := ctx.Repo.Repository.MustGetUnit(ctx, unit.TypeIssues).IssuesConfig().CreationRestriction
 	err := issue_service.CheckCreationRestriction(ctx.Repo.Permission, unit.TypeIssues, restriction)
 	if err != nil {
@@ -129,12 +169,14 @@ func NewIssue(ctx *context.Context) {
 		ctx.Data["redirect_after_creation"] = "project"
 	}
 
-	tags, err := repo_model.GetTagNamesByRepoID(ctx, ctx.Repo.Repository.ID)
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
+	if ctx.Repo.Permission.CanRead(unit.TypeCode) {
+		tags, err := repo_model.GetTagNamesByRepoID(ctx, ctx.Repo.Repository.ID)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		ctx.Data["Tags"] = tags
 	}
-	ctx.Data["Tags"] = tags
 
 	ret := issue_service.ParseTemplatesFromDefaultBranch(ctx, ctx.Repo.Repository, ctx.Repo.GitRepo)
 	templateLoaded, errs := setTemplateIfExists(ctx, issueTemplateKey, IssueTemplateCandidates, pageMetaData)
@@ -150,13 +192,13 @@ func NewIssue(ctx *context.Context) {
 	ctx.Data["HasIssuesOrPullsWritePermission"] = ctx.Repo.Permission.CanWrite(unit.TypeIssues)
 	ctx.Data["IsIssuePoster"] = true // the current user will be the poster of the new issue
 
-	if !issueConfig.BlankIssuesEnabled && hasTemplates && !templateLoaded {
+	if !issueConfig.BlankIssuesEnabled && hasTemplates && !templateLoaded && !web.IsFormSet(ctx) {
 		// The "issues/new" and "issues/new/choose" share the same prefill query parameters, if blank issues are disabled, just redirect to the "issues/choose" page with these parameters.
 		ctx.Redirect(fmt.Sprintf("%s/issues/new/choose?%s", ctx.Repo.Repository.Link(), ctx.Req.URL.RawQuery), http.StatusSeeOther)
 		return
 	}
 
-	ctx.HTML(http.StatusOK, tplIssueNew)
+	ctx.HTML(status, tplIssueNew)
 }
 
 func renderErrorOfTemplates(ctx *context.Context, errs map[string]error) template.HTML {
@@ -354,15 +396,11 @@ func NewIssuePost(ctx *context.Context) {
 	}
 
 	if ctx.HasError() {
-		ctx.JSONError(ctx.GetErrMsg())
+		ctx.JSONErrorForForm(ctx.GetErrMsg(), "", func(status int) {
+			prefillSubmittedIssueForm(ctx, form)
+			showNewIssue(ctx, status)
+		})
 		return
-	}
-
-	content := form.Content
-	if filename := ctx.Req.Form.Get("template-file"); filename != "" {
-		if issueTemplate, err := issue_template.UnmarshalFromRepo(ctx, ctx.Repo.GitRepo, ctx.Repo.Repository.DefaultBranch, filename); err == nil {
-			content = issue_template.RenderToMarkdown(issueTemplate, ctx.Req.Form)
-		}
 	}
 
 	issue := &issues_model.Issue{
@@ -372,11 +410,16 @@ func NewIssuePost(ctx *context.Context) {
 		PosterID:    ctx.Doer.ID,
 		Poster:      ctx.Doer,
 		MilestoneID: milestoneID,
-		Content:     content,
+		Content:     renderTemplateFileContent(ctx, form.Content),
 		Ref:         form.Ref,
 	}
 
-	if err := issue_service.NewIssue(ctx, repo, ctx.Repo.Permission, issue, labelIDs, attachments, assigneeIDs, projectIDs); err != nil {
+	if err := issue_service.NewIssue(ctx, repo, ctx.Repo.Permission, issue, issue_service.NewIssueOptions{
+		LabelIDs:    labelIDs,
+		Attachments: attachments,
+		AssigneeIDs: assigneeIDs,
+		ProjectIDs:  projectIDs,
+	}); err != nil {
 		ctx.JSONErrorAuto(err)
 		return
 	}
@@ -387,12 +430,12 @@ func NewIssuePost(ctx *context.Context) {
 		project, err := project_model.GetProjectByID(ctx, projectIDs[0])
 		if err == nil {
 			if project.Type == project_model.TypeOrganization {
-				ctx.JSONRedirect(project_model.ProjectLinkForOrg(ctx.Repo.Owner, project.ID))
+				ctx.JSONRedirectForForm(project_model.ProjectLinkForOrg(ctx.Repo.Owner, project.ID))
 			} else {
-				ctx.JSONRedirect(project_model.ProjectLinkForRepo(repo, project.ID))
+				ctx.JSONRedirectForForm(project_model.ProjectLinkForRepo(repo, project.ID))
 			}
 			return
 		}
 	}
-	ctx.JSONRedirect(issue.Link())
+	ctx.JSONRedirectForForm(issue.Link())
 }

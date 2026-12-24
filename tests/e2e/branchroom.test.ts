@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {promisify} from 'node:util';
 import {test, expect} from '@playwright/test';
 import type {Browser, Locator, Page} from '@playwright/test';
-import {apiCreateRepo, apiCreateUser, apiHeaders, baseUrl, login, loginUser, randomString, testUserPassword} from './utils.ts';
+import {apiCreateRepo, apiCreateUser, apiHeaders, assertClipboardText, baseUrl, login, loginUser, randomString, testUserPassword} from './utils.ts';
 
 const run = promisify(execFile);
 const timeoutFactor = Number(env.GITEA_TEST_E2E_TIMEOUT_FACTOR) || 1;
@@ -69,6 +69,9 @@ test('restricted workspace end to end: provision, clone, push, rotate, revoke, p
     await submit(page, page.getByRole('button', {name: 'Create restricted workspace'}));
     await submit(page, page.getByRole('button', {name: 'Set up workspace'}));
     await expect(page.getByRole('button', {name: 'Rotate clone URL'})).toBeVisible();
+    await expect(page.locator('.branchroom-access-form').getByLabel('Access', {exact: true})).toHaveValue('discover');
+    await page.getByRole('button', {name: 'Copy workspace page link'}).click();
+    await assertClipboardText(page, `${baseUrl()}/${owner}/${repo}/-/branchroom`);
 
     expect((await handoffURL(browser, member, owner, repo)).status).toBe(404);
     await setAccess(page, member, 'Can see it exists');

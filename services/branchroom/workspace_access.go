@@ -19,7 +19,7 @@ import (
 
 const ReasonWorkspaceUnavailable = "workspace_unavailable"
 
-var errWorkspaceReadDenied = errors.New("Branchroom workspace read denied")
+var errWorkspaceReadDenied = errors.New("Cearta workspace read denied")
 
 // authorizeWorkspaceReadRequest identifies an internal direct-user source-read request.
 // It intentionally carries neither a caller-asserted policy actor nor a storage identity.
@@ -320,5 +320,5 @@ func WorkspaceStoreAvailable(workspace *branchroom_model.Workspace) bool {
 }
 
 func workspaceReadNotFound() error {
-	return util.NewNotExistErrorf("Branchroom workspace does not exist")
+	return util.NewNotExistErrorf("Cearta workspace does not exist")
 }

@@ -91,7 +91,7 @@ GITEA_TEST_DATABASE=pgsql TEST_S3_ENDPOINT=localhost:9000 TEST_PGSQL_HOST=localh
 #### MSSQL
 
 ```bash
-docker run -e "ACCEPT_EULA=Y" -e "MSSQL_PID=Standard" -e "SA_PASSWORD=MwantsaSecurePassword1" -p 1433:1433 --rm --name mssql microsoft/mssql-server-linux:latest
+docker run -e "ACCEPT_EULA=Y" -e "MSSQL_PID=Standard" -e "SA_PASSWORD=MwantsaSecurePassword1" -p 1433:1433 --rm --name mssql mcr.microsoft.com/mssql/server:2019-latest
 ```
 
 ```bash
@@ -155,8 +155,8 @@ make test-migration
 
 ## Continuous integration
 
-Pull requests run the `Branchroom PR` workflow: the Branchroom Go packages, the
-Branchroom and push integration tests on SQLite, the CSS and template lints, and
+Pull requests run the `Cearta PR` workflow: the Cearta Go packages, the
+Cearta and push integration tests on SQLite, the CSS and template lints, and
 `tools/lint-pr.sh`, which checks commit messages, Go sizes and error prefixes, new
 file headers and locale edits. The upstream Gitea workflows are disabled on this fork.
 Please submit your pull request with additional unit and integration tests as

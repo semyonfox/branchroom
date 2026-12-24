@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
 	pull_model "gitea.dev/models/pull"
@@ -36,15 +37,16 @@ type inboxQueueBar struct {
 	DoneIcon string
 
 	// every slot always renders, an unusable one says why in its place
-	HeadSHA      string
-	CanReview    bool
-	ReviewReason string
-	Why          string
-	Fix          queueFix
-	ApproveFirst bool // the doer's approval is part of the fix, so it is given first
-	MergeStyle   repo_model.MergeStyle
-	MergeLabel   string
-	DeleteBranch bool
+	HeadSHA           string
+	CanReview         bool
+	ReviewReason      string
+	Why               string
+	Fix               queueFix
+	ApproveFirst      bool // the doer's approval is part of the fix, so it is given first
+	MergeStyle        repo_model.MergeStyle
+	MergeLabel        string
+	DeleteBranch      bool
+	DeleteConsequence string
 }
 
 type queueFix struct {
@@ -92,6 +94,17 @@ func prepareInboxQueue(ctx *context.Context, issue *issues_model.Issue) {
 		bar.Fix = queueFix{Kind: "off", Label: bar.ReviewReason}
 	default:
 		prepareQueueDecision(ctx, issue, bar)
+		if bar.Fix.Kind == "merge" || bar.Fix.Kind == "automerge" {
+			cleanup, err := mergeBranchCleanup(ctx, issue, bar.DeleteBranch)
+			if err != nil {
+				ctx.ServerErrorAuto(err)
+				return
+			}
+			if cleanup.Consequence != "" {
+				bar.DeleteBranch = cleanup.Checked
+				bar.DeleteConsequence = cleanup.Consequence
+			}
+		}
 	}
 	ctx.Data["InboxQueue"] = bar
 }
@@ -139,6 +152,7 @@ func prepareQueueDecision(ctx *context.Context, issue *issues_model.Issue, bar *
 	if err != nil {
 		return // a pull request whose head is gone can still be skipped
 	}
+	git_model.CommitStatusesApplyDoerPermission(ctx, ctx.Doer, r.Statuses)
 	bar.HeadSHA = r.HeadSHA
 	isAuthor := issue.IsPoster(ctx.Doer.ID)
 	bar.CanReview = !isAuthor && ctx.Repo.Permission.CanRead(unit.TypePullRequests)
@@ -180,6 +194,9 @@ func prepareQueueDecision(ctx *context.Context, issue *issues_model.Issue, bar *
 		}
 		bar.ApproveFirst = approveFirst
 		bar.Why = tr("inbox.queue_why_automerge")
+		if len(r.MissingChecks) > 0 {
+			bar.Why = tr("inbox.queue_why_checks_missing", r.MissingChecks[0])
+		}
 		bar.Fix = queueFix{Kind: "automerge", Label: tr(util.Iif(approveFirst, "inbox.queue_fix_approve_automerge", "inbox.queue_fix_automerge"))}
 		return
 	}
@@ -226,12 +243,19 @@ func prepareQueueDecision(ctx *context.Context, issue *issues_model.Issue, bar *
 			}}
 		}
 	case pull_service.BlockerChecksFailing:
-		for _, status := range r.Statuses {
-			if (status.State.IsFailure() || status.State.IsError()) && status.TargetURL != "" {
-				bar.Why = tr("inbox.queue_why_checks_failing_named", status.Context)
+		for _, status := range r.Deciding {
+			if !status.State.IsFailure() && !status.State.IsError() && !status.State.IsWarning() {
+				continue
+			}
+			bar.Why = tr("inbox.queue_why_checks_failing_named", status.Context)
+			if status.TargetURL != "" {
 				bar.Fix = queueFix{Kind: "link", Label: tr("inbox.queue_fix_failing"), URL: status.TargetURL}
 				break
 			}
+		}
+	case pull_service.BlockerChecksPending:
+		if len(r.MissingChecks) > 0 {
+			bar.Why = tr("inbox.queue_why_checks_missing", r.MissingChecks[0])
 		}
 	case pull_service.BlockerOutdated:
 		if err := pr.LoadHeadRepo(ctx); err != nil {

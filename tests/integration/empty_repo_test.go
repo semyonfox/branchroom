@@ -68,6 +68,10 @@ func TestEmptyRepoAddFile(t *testing.T) {
 	resp := session.MakeRequest(t, req, http.StatusOK)
 	bodyString := resp.Body.String()
 	assert.Contains(t, bodyString, "empty-repo-guide")
+	guide := NewHTMLParser(t, resp.Body)
+	assert.Contains(t, guide.Find("#guide-init").Text(), "git init -b master")
+	assert.NotContains(t, guide.Find("#guide-push").Text(), "remote add")
+	assert.Contains(t, guide.Find("#guide-push").Text(), "empty.git HEAD:refs/heads/master")
 	assert.True(t, test.IsNormalPageCompleted(bodyString))
 
 	// test api

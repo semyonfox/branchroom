@@ -1,6 +1,6 @@
 import {env} from 'node:process';
 import {test, expect} from '@playwright/test';
-import {login, apiCreateBranch, apiCreateFiles, apiCreateRepo, apiHeaders, randomString} from './utils.ts';
+import {login, apiCreateBranch, apiCreateFiles, apiCreateRepo, apiHeaders, assertClipboardText, baseUrl, randomString} from './utils.ts';
 
 test('create a repository', async ({page}) => {
   const repoName = `e2e-repo-${randomString(8)}`;
@@ -11,22 +11,53 @@ test('create a repository', async ({page}) => {
   await page.waitForURL(new RegExp(`/${env.GITEA_TEST_E2E_USER}/${repoName}$`));
 });
 
-test('delete a branch via its modal', async ({page, request}) => {
+test('find, share and delete a branch after retrying a failed lookup', async ({page, request}) => {
   const repoName = `e2e-branch-${randomString(8)}`;
   const owner = env.GITEA_TEST_E2E_USER;
+  const branch = 'feature/café-#5';
   await Promise.all([
     (async () => {
       await apiCreateRepo(request, {name: repoName});
-      await apiCreateBranch(request, owner, repoName, 'feature');
+      await apiCreateBranch(request, owner, repoName, branch);
     })(),
     login(page),
   ]);
-  await page.goto(`/${owner}/${repoName}/branches`);
-  await page.getByRole('button', {name: 'Delete Branch "feature"'}).click();
+  const repo = `/${owner}/${repoName}`;
+  const branchURL = `${baseUrl()}${repo}/src/branch/feature/caf%C3%A9-%235`;
+  const pending = Promise.withResolvers<void>();
+  await page.route(`${repo}/branches/list`, async (route) => {
+    await pending.promise;
+    await route.fulfill({status: 503});
+  }, {times: 1});
+  await page.goto(repo);
+  await Promise.all([
+    page.waitForRequest(`${repo}/branches/list`),
+    page.getByRole('button', {name: 'main', exact: true}).click(),
+  ]);
+  const selector = page.locator('.branch-selector-dropdown');
+  const filter = selector.getByRole('textbox', {name: 'Filter branch'});
+  try {
+    await filter.fill('feature');
+    await expect(selector.getByText('Create branch feature')).toHaveCount(0);
+    await filter.press('Enter');
+  } finally {
+    pending.resolve();
+  }
+  await selector.getByRole('button', {name: 'Retry', exact: true}).click();
+  await expect(selector.getByText(branch, {exact: true})).toBeVisible();
+  await expect(filter).toBeFocused();
+  await filter.press('Enter');
+  await expect(page).toHaveURL(branchURL);
+  await page.goto(`${repo}/branches`);
+  const copy = page.getByRole('button', {name: `Copy link to branch ${branch}`});
+  await copy.click();
+  await assertClipboardText(page, branchURL);
+  await page.getByRole('button', {name: `Delete Branch "${branch}"`}).click();
   const modal = page.getByRole('dialog');
-  await expect(modal).toContainText('feature');
+  await expect(modal).toContainText(branch);
   await modal.getByRole('button', {name: 'Yes'}).click();
-  await expect(page.locator('.flash-message')).toContainText('Branch "feature" has been deleted.');
+  await expect(page.locator('.flash-message')).toContainText(`Branch "${branch}" has been deleted.`);
+  await expect(copy).toHaveCount(0);
 });
 
 test('search code', async ({page, request}) => {
@@ -92,4 +123,11 @@ test('file tree, go to file and tag selector navigate nested files', async ({pag
   await page.waitForURL(`/${owner}/${repoName}/src/tag/review/caf%C3%A9/${guideUrlPath}`);
   await expect(guideContent).toBeVisible();
   await expect(tagText).toBeVisible();
+
+  await search.fill('guide');
+  await expect(page.getByRole('option', {selected: true})).toHaveText('docs/#1 guide.txt');
+  await search.fill('start.txt');
+  await search.press('Enter');
+  await page.waitForURL(`/${owner}/${repoName}/src/tag/review/caf%C3%A9/start.txt`);
+  await expect(page.getByText('Starting file content', {exact: true})).toBeVisible();
 });

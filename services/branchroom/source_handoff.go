@@ -107,7 +107,7 @@ func ListRepositorySourceHandoffs(ctx context.Context, request ListRepositorySou
 }
 
 func sourceHandoffNotFound() error {
-	return util.NewNotExistErrorf("Branchroom source handoff does not exist")
+	return util.NewNotExistErrorf("Cearta source handoff does not exist")
 }
 
 func userHasSourceHandoffAuthorization(ctx context.Context, orgID, scopeID, userID int64, now timeutil.TimeStamp) (bool, error) {

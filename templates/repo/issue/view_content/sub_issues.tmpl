@@ -15,7 +15,7 @@
 	<ul class="task-sub-list">
 		{{range $sub := .SubIssues}}
 		<li class="task-sub-row{{if $sub.IsClosed}} is-closed{{end}}">
-			<span class="task-sub-icon">{{template "shared/issueicon" $sub}}</span>
+			<span class="task-sub-icon">{{template "shared/issueicon" (dict "Issue" $sub)}}</span>
 			<a class="task-sub-link muted" href="{{$sub.Link}}">
 				<span class="tw-text-text-light">#{{$sub.Index}}</span>
 				<span>{{$sub.Title}}</span>

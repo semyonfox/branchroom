@@ -1,5 +1,5 @@
 {{/* Template Attributes:
-* CustomInit: do not initialize the editor automatically
+* CustomInit: do not add data-global-init, the caller initializes the editor itself
 * ContainerId: id attribute for the container element
 * ContainerClasses: additional classes for the container element
 * MarkdownEditorContext: the context data for the editor, see backend MarkdownEditorContext
@@ -20,7 +20,8 @@
 {{/* don't try to remove it, there are still many users who like it: https://github.com/go-gitea/gitea/issues/38228#issuecomment-4809312561 */}}
 {{$supportEasyMDE := or (eq $previewMode "comment") (eq $previewMode "wiki")}}
 {{$supportSavedReplies := and (eq $previewMode "comment") ctx.RootData.IsSigned}}
-<div {{if .ContainerId}}id="{{.ContainerId}}"{{end}} class="combo-markdown-editor {{if .CustomInit}}custom-init{{end}} {{.ContainerClasses}}"
+<div {{if .ContainerId}}id="{{.ContainerId}}"{{end}} class="combo-markdown-editor {{.ContainerClasses}}"
+		{{if not .CustomInit}}data-global-init="initComboMarkdownEditor"{{end}}
 		data-dropzone-parent-container="{{.DropzoneParentContainer}}"
 		data-content-mode="{{$previewMode}}"
 		data-support-easy-mde="{{$supportEasyMDE}}"
@@ -70,7 +71,7 @@
 			</div>
 			{{end}}
 			<div class="markdown-toolbar-group">
-				<button class="markdown-toolbar-button markdown-switch-monospace" type="button" role="switch" data-enable-text="{{ctx.Locale.Tr "editor.buttons.enable_monospace_font"}}" data-disable-text="{{ctx.Locale.Tr "editor.buttons.disable_monospace_font"}}">{{svg "octicon-typography"}}</button>
+				<button class="markdown-toolbar-button markdown-switch-monospace" type="button" role="switch" aria-checked="false" aria-label="{{ctx.Locale.Tr "editor.buttons.monospace_font"}}" data-enable-text="{{ctx.Locale.Tr "editor.buttons.enable_monospace_font"}}" data-disable-text="{{ctx.Locale.Tr "editor.buttons.disable_monospace_font"}}">{{svg "octicon-typography"}}</button>
 				{{if $supportEasyMDE}}
 				<button class="markdown-toolbar-button markdown-switch-easymde" type="button" data-tooltip-content="{{ctx.Locale.Tr "editor.buttons.switch_to_legacy.tooltip"}}">{{svg "octicon-arrow-switch"}}</button>
 				{{end}}
@@ -85,7 +86,9 @@
 		</text-expander>
 		<script nonce="{{ctx.CspScriptNonce}}">
 			if (window.localUserSettings.getBoolean('markdown-editor-monospace')) {
-				document.querySelector('.markdown-text-editor').classList.add('tw-font-mono');
+				const writer = document.currentScript.parentElement;
+				writer.querySelector('.markdown-text-editor').classList.add('tw-font-mono');
+				writer.querySelector('.markdown-switch-monospace').setAttribute('aria-checked', 'true');
 			}
 		</script>
 	</div>

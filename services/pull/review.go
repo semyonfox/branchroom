@@ -10,6 +10,7 @@ import (
 	"fmt"
 
 	"gitea.dev/models/db"
+	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
@@ -106,6 +107,13 @@ func CreateCodeCommentRange(ctx context.Context, doer *user_model.User, gitRepo 
 	}
 	if startLine == int64((&issues_model.Comment{Line: line}).UnsignedLine()) {
 		startLine = 0
+	}
+	if latestCommitID != "" {
+		fullCommitID, err := gitRepo.ConvertToGitID(ctx, latestCommitID)
+		if err != nil {
+			return nil, err
+		}
+		latestCommitID = fullCommitID.String()
 	}
 	if err := checkReviewerNotBlocked(ctx, doer, issue); err != nil {
 		return nil, err
@@ -273,11 +281,11 @@ func createCodeComment(ctx context.Context, doer *user_model.User, repo *repo_mo
 	if err := pr.LoadBaseRepo(ctx); err != nil {
 		return nil, fmt.Errorf("LoadBaseRepo: %w", err)
 	}
-	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, pr.BaseRepo)
+	gitRepo, err := git.OpenRepositoryFromContext(ctx, pr.BaseRepo)
 	if err != nil {
-		return nil, fmt.Errorf("RepositoryFromContextOrOpen: %w", err)
+		return nil, fmt.Errorf("OpenRepositoryFromContext: %w", err)
 	}
-	defer closer.Close()
+	defer gitRepo.Close()
 
 	invalidated := false
 	headRef := pr.GetGitHeadRefName()
@@ -300,7 +308,7 @@ func createCodeComment(ctx context.Context, doer *user_model.User, repo *repo_mo
 				if err != nil && !errors.Is(err, util.ErrNotExist) {
 					return nil, fmt.Errorf("createCodeComment: get review %d: %w", reviewID, err)
 				}
-				if review != nil && review.CommitID != "" {
+				if review != nil && git.IsStringValidObjectID(nil, review.CommitID) { // Older reviews can store revision expressions.
 					headRef = review.CommitID
 				}
 			}
@@ -311,7 +319,7 @@ func createCodeComment(ctx context.Context, doer *user_model.User, repo *repo_mo
 			// Get latest commit referencing the commented line, error can be ignored then the head commit will be used as fallback
 			commitID, err = git.LineBlameCommitID(ctx, pr.BaseRepo, headRef, treePath, uint(line))
 			// Preserve attribution to the reviewed revision, falling back to the PR head if blame fails.
-			if err != nil && headRef != pr.GetGitHeadRefName() {
+			if err != nil && !errors.Is(err, context.DeadlineExceeded) && headRef != pr.GetGitHeadRefName() { // no second wait after a timeout
 				commitID, err = git.LineBlameCommitID(ctx, pr.BaseRepo, pr.GetGitHeadRefName(), treePath, uint(line))
 			}
 			if err != nil {
@@ -359,6 +367,13 @@ func createCodeComment(ctx context.Context, doer *user_model.User, repo *repo_mo
 
 // SubmitReview creates a review out of the existing pending review or creates a new one if no pending review exist
 func SubmitReview(ctx context.Context, doer *user_model.User, gitRepo *git.Repository, issue *issues_model.Issue, reviewType issues_model.ReviewType, content, commitID string, attachmentUUIDs []string) (*issues_model.Review, *issues_model.Comment, error) {
+	if commitID != "" {
+		fullCommitID, err := gitRepo.ConvertToGitID(ctx, commitID)
+		if err != nil {
+			return nil, nil, err
+		}
+		commitID = fullCommitID.String()
+	}
 	if err := checkReviewerNotBlocked(ctx, doer, issue); err != nil {
 		return nil, nil, err
 	}
@@ -376,7 +391,7 @@ func SubmitReview(ctx context.Context, doer *user_model.User, gitRepo *git.Repos
 			return nil, nil, ErrSubmitReviewOnClosedPR
 		}
 
-		headCommitID, err := gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
+		headCommitID, err := currentHeadCommitID(ctx, pr) // the pull ref follows a push later
 		if err != nil {
 			return nil, nil, err
 		}
@@ -421,23 +436,53 @@ func SubmitReview(ctx context.Context, doer *user_model.User, gitRepo *git.Repos
 	return review, comm, nil
 }
 
-// DismissApprovalReviews dismiss all approval reviews because of new commits
-func DismissApprovalReviews(ctx context.Context, doer *user_model.User, pull *issues_model.PullRequest) error {
-	reviews, err := issues_model.FindReviews(ctx, issues_model.FindReviewOptions{
-		ListOptions: db.ListOptionsAll,
-		IssueID:     pull.IssueID,
-		Types:       []issues_model.ReviewType{issues_model.ReviewTypeApprove},
-		Dismissed:   optional.Some(false),
-	})
+// MarkReviewsAsStale marks the reviews that don't cover the current head as stale, and dismisses such approvals if the branch rule asks for it.
+// Pushes are processed after they land, so there can already be reviews of this head or of a later one
+func MarkReviewsAsStale(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest) error {
+	allReviews, err := issues_model.FindReviews(ctx, issues_model.FindReviewOptions{ListOptions: db.ListOptionsAll, IssueID: pr.IssueID})
 	if err != nil {
 		return err
 	}
-
-	if err := reviews.LoadIssues(ctx); err != nil {
+	headCommitID, err := currentHeadCommitID(ctx, pr) // read after the reviews, so that none of them can be newer
+	if err != nil {
 		return err
 	}
+	covered := make(map[string]bool, len(allReviews))
+	staleCommitIDs := make([]string, 0, len(allReviews))
+	reviews := make(issues_model.ReviewList, 0, len(allReviews))
+	for _, review := range allReviews {
+		isOpenApproval := review.Type == issues_model.ReviewTypeApprove && !review.Dismissed
+		if review.Stale && !isOpenApproval {
+			continue
+		}
+		covers, ok := covered[review.CommitID]
+		if !ok {
+			covers = review.CoversHead(ctx, pr, headCommitID)
+			covered[review.CommitID] = covers
+			if !covers {
+				staleCommitIDs = append(staleCommitIDs, review.CommitID)
+			}
+		}
+		if !covers && isOpenApproval {
+			reviews = append(reviews, review)
+		}
+	}
+	if len(staleCommitIDs) == 0 {
+		return nil
+	}
 
-	return db.WithTx(ctx, func(ctx context.Context) error {
+	markErr := issues_model.MarkReviewsAsStale(ctx, pr.IssueID, staleCommitIDs)
+	pb, err := git_model.GetFirstMatchProtectedBranchRule(ctx, pr.BaseRepoID, pr.BaseBranch)
+	if err != nil || pb == nil || !pb.DismissStaleApprovals {
+		return errors.Join(markErr, err)
+	}
+
+	if err := reviews.LoadIssues(ctx); err != nil {
+		return errors.Join(markErr, err)
+	}
+
+	comments := make([]*issues_model.Comment, 0, len(reviews))
+	if err := db.WithTx(ctx, func(ctx context.Context) error {
 		for _, review := range reviews {
 			if err := issues_model.DismissReview(ctx, review, true); err != nil {
 				return err
@@ -445,7 +490,7 @@ func DismissApprovalReviews(ctx context.Context, doer *user_model.User, pull *is
 
 			comment, err := issues_model.CreateComment(ctx, &issues_model.CreateCommentOptions{
 				Doer:     doer,
-				Content:  "New commits pushed, approval review dismissed automatically according to repository settings",
+				Content:  "Pull request changed, approval review dismissed automatically according to repository settings",
 				Type:     issues_model.CommentTypeDismissReview,
 				ReviewID: review.ID,
 				Issue:    review.Issue,
@@ -458,11 +503,26 @@ func DismissApprovalReviews(ctx context.Context, doer *user_model.User, pull *is
 			comment.Review = review
 			comment.Poster = doer
 			comment.Issue = review.Issue
-
-			notify_service.PullReviewDismiss(ctx, doer, review, comment)
+			comments = append(comments, comment)
 		}
 		return nil
-	})
+	}); err != nil {
+		return errors.Join(markErr, err)
+	}
+
+	for _, comment := range comments {
+		notify_service.PullReviewDismiss(ctx, doer, comment.Review, comment)
+	}
+	return markErr
+}
+
+// MarkReviewsAsNotStale marks the reviews of the current head as not stale
+func MarkReviewsAsNotStale(ctx context.Context, pr *issues_model.PullRequest) error {
+	headCommitID, err := currentHeadCommitID(ctx, pr)
+	if err != nil {
+		return err
+	}
+	return issues_model.MarkReviewsAsNotStale(ctx, pr.IssueID, headCommitID)
 }
 
 // DismissReview dismissing stale review by repo admin

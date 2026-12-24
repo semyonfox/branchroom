@@ -339,12 +339,21 @@ details > summary::-webkit-details-marker {
   }
 
   #navbar #navbar-logo {
+    container: navbar-logo / inline-size;
+    flex-basis: 150px;
+    min-height: 44px;
     margin-right: auto;
     flex-shrink: 1;
   }
 
   .forge-wordmark {
     max-width: 110px;
+  }
+
+  @container navbar-logo (width < 110px) {
+    .forge-wordmark {
+      display: none;
+    }
   }
 
   .forge-search {
@@ -399,6 +408,7 @@ details > summary::-webkit-details-marker {
 
   #navbar .navbar-right {
     order: initial;
+    flex-shrink: 0;
   }
 
   #navbar .forge-inbox,

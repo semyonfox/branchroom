@@ -62,7 +62,7 @@ func TestBranchroomSourceHandoffs(t *testing.T) {
 		require.NoError(t, err)
 		restricted, err := branchroom.RestrictedRepository(workspace.StoreID)
 		require.NoError(t, err)
-		require.NoError(t, git.ForceFastImport(t.Context(), restricted, []git.FastImportCommit{{
+		require.NoError(t, git.ForceFastImport(t.Context(), restricted, []git.FastImportCommand{{
 			Ref:     "refs/heads/restricted",
 			Message: "restricted handoff commit",
 			Files:   []git.FastImportFile{{Path: "handoff.txt", Content: "restricted handoff\n"}},

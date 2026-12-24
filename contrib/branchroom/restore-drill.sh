@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Branchroom backup and restore drill on throwaway instances. It provisions a workspace and
+# Cearta backup and restore drill on throwaway instances. It provisions a workspace and
 # pushes on instance A, backs up with gitea dump --branchroom-stores, deletes A, restores to
 # instance B at different paths, repairs hooks with gitea doctor and clones the work back.
 # Needs curl, git, sqlite3 and unzip, and free ports 3301 and 3302.

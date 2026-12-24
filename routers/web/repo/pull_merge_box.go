@@ -28,7 +28,9 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxClosedSection(ctx *context.Con
 	switch {
 	case pull.HasMerged:
 		title, detail = ctx.Locale.Tr("repo.pulls.merged_success"), ctx.Locale.Tr("repo.pulls.merged_info_desc")
-		if data.IsPullBranchDeletable {
+		if data.DeleteBranchConsequence != "" {
+			detail = ctx.Locale.Tr("repo.pulls.stack.branch_in_use", headTarget)
+		} else if data.IsPullBranchDeletable {
 			detail = ctx.Locale.Tr("repo.pulls.merged_info_text", headTarget)
 		}
 	case prInfo.IsPullRequestBroken:

@@ -93,11 +93,11 @@ type CreatePullReviewComment struct {
 	Path string `json:"path"`
 	Body string `json:"body"`
 	// if comment to old file line or 0
-	OldLineNum int64 `json:"old_position"`
+	OldLineNum int64 `json:"old_position,omitempty"`
 	// if comment to new file line or 0
-	NewLineNum int64 `json:"new_position"`
+	NewLineNum int64 `json:"new_position,omitempty"`
 	// first line of a range on the same side as old_position or new_position
-	StartLine int64 `json:"start_line"`
+	StartLine int64 `json:"start_line,omitempty"`
 }
 
 // CreatePullReviewCommentReplyOptions are options to reply to a pull request review comment
@@ -111,6 +111,12 @@ type CreatePullReviewCommentReplyOptions struct {
 type SubmitPullReviewOptions struct {
 	Event ReviewStateType `json:"event"`
 	Body  string          `json:"body"`
+}
+
+// UpdatePullReviewOptions are options to update the body of a submitted pull request review
+type UpdatePullReviewOptions struct {
+	// required: true
+	Body string `json:"body" binding:"Required"`
 }
 
 // DismissPullReviewOptions are options to dismiss a pull request review

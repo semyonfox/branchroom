@@ -118,3 +118,38 @@ type swaggerReactionList struct {
 	// in:body
 	Body []api.Reaction `json:"body"`
 }
+
+// IssueField
+// swagger:response IssueField
+type swaggerIssueField struct {
+	// in:body
+	Body api.IssueField `json:"body"`
+}
+
+// IssueFieldList
+// swagger:response IssueFieldList
+type swaggerIssueFieldList struct {
+	// in:body
+	Body []api.IssueField `json:"body"`
+}
+
+// IssueFieldValueList
+// swagger:response IssueFieldValueList
+type swaggerIssueFieldValueList struct {
+	// in:body
+	Body []api.IssueFieldValue `json:"body"`
+}
+
+// AgentRunList
+// swagger:response AgentRunList
+type swaggerAgentRunList struct {
+	// in:body
+	Body []api.AgentRun `json:"body"`
+}
+
+// AgentRunToken
+// swagger:response AgentRunToken
+type swaggerAgentRunToken struct {
+	// in:body
+	Body api.AgentRunToken `json:"body"`
+}

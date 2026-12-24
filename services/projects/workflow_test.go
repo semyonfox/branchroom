@@ -282,7 +282,9 @@ func TestWorkflowExecution(t *testing.T) {
 		issue := &issues_model.Issue{RepoID: repo.ID, PosterID: doer.ID, Title: "new item"}
 		permission, err := access_model.GetDoerRepoPermission(t.Context(), repo, doer)
 		require.NoError(t, err)
-		require.NoError(t, issue_service.NewIssue(t.Context(), repo, permission, issue, []int64{1}, nil, nil, []int64{1}))
+		require.NoError(t, issue_service.NewIssue(t.Context(), repo, permission, issue, issue_service.NewIssueOptions{
+			LabelIDs: []int64{1}, ProjectIDs: []int64{1},
+		}))
 		assert.Equal(t, [][]int64{{1}, {labelID}}, labelChanges.added)
 		assert.EqualValues(t, 3, unittest.AssertExistsAndLoadBean(t, &project_model.ProjectIssue{IssueID: issue.ID}).ProjectColumnID)
 	})

@@ -80,7 +80,7 @@ func MustEnableBranchroom(ctx *context.Context) {
 	}
 }
 
-// Branchroom renders policy controls for the repository's actual owner.
+// Cearta renders policy controls for the repository's actual owner.
 func Branchroom(ctx *context.Context) {
 	if !requireBranchroomScopeOwner(ctx) {
 		return

@@ -59,8 +59,5 @@ func NewBatchWithEnv(ctx context.Context, repo RepositoryFacade, env []string) (
 	if _, err := os.Stat(repoPath); err != nil {
 		return nil, util.NewNotExistErrorf("repo %q doesn't exist", repo.LogString())
 	}
-	if DefaultFeatures().SupportCatFileBatchCommand {
-		return newCatFileBatchCommand(ctx, repo, env), nil
-	}
-	return newCatFileBatchLegacy(ctx, repo, env), nil
+	return &catFileBatchCommand{ctx: ctx, repo: repo, env: env}, nil
 }

@@ -17,7 +17,7 @@ const (
 
 // ErrRestrictedStorePermissionsUnavailable collapses every imported-store lookup, validation or
 // mode-normalization failure so filesystem details are never exposed to a caller.
-var ErrRestrictedStorePermissionsUnavailable = errors.New("Branchroom restricted store permissions unavailable")
+var ErrRestrictedStorePermissionsUnavailable = errors.New("Cearta restricted store permissions unavailable")
 
 // NormalizeRestrictedStorePermissions pins the imported store directory and its config file to
 // the modes required by receive integrity checks. It only operates below a verified restricted

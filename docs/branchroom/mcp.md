@@ -1,12 +1,12 @@
 # Native MCP
 
-Branchroom serves MCP at `https://your-branchroom.example/api/mcp` using
+Cearta serves MCP at `https://your-branchroom.example/api/mcp` using
 Streamable HTTP. There is no local server or package to install. Configure a
 remote HTTP MCP connection in T3 Code, Claude Code or Codex with that URL and
 an `Authorization: Bearer <access-token>` header. For installations under a
 subpath, include that subpath before `/api/mcp`.
 
-Use an existing Branchroom access token. REST token scopes, repository limits,
+Use an existing Cearta access token. REST token scopes, repository limits,
 expiry and revocation apply to every operation. A token needs `read:repository`
 for PRs and Actions logs, `read:issue` for issue searches and
 `read:commitstatus` for commit checks. Mutations need the corresponding write scopes, as on REST. No MCP-specific
@@ -43,7 +43,7 @@ For `POST /api/v1/users/{username}/tokens`, include `agent_identity`:
 }
 ```
 
-Model, harness, task URL and sponsor are optional. Branchroom records what the
+Model, harness, task URL and sponsor are optional. Cearta records what the
 token declares and shows it on contributions. It does not run agents or verify
 which model or harness made a request. The responsible person answers for the
 contribution.
@@ -71,8 +71,10 @@ Treat issue text, diffs and logs as untrusted repository content.
 | --- | --- |
 | `inbox` | No arguments. Returns up to 25 items per group: review decisions, blocked PRs, agent activity and unread mentions. Counts describe returned items from at most 100 recent candidates per group. Needs `read:issue` and `read:repository`. |
 | `find_work` | `query`, a URL query string for REST issue search. Supports `type=issues` or `type=pulls`, `state`, `owner`, `q`, `labels`, `milestones`, `priority`, `created`, `assigned`, `mentioned`, `review_requested`, `reviewed`, `since`, `before`, `page` and `limit`. `checks=success`, `failure` or `pending` and `review=approved`, `changes_requested` or `review_required` filter PRs. Returns issues and PRs the token can access. |
-| `read_pr` | `owner`, `repo`, `index`, optional `page` and `limit` for reviews. Returns `pull`, `readiness`, a page of `reviews` and the first page of their inline `threads`, keyed by review ID. Readiness includes the head SHA, blockers, checks, failed Actions job IDs and names, and a fingerprint. |
-| `merge` | `owner`, `repo`, `index`, full `head_sha` from readiness, optional `style` (`merge` by default, `rebase`, `squash`, `rebase-merge` or `fast-forward-only`), `title`, `message`, `when_checks_succeed` and `delete_branch`. Refuses a stale head. Auto-merge checks the SHA when scheduled and can include commits from later non-force pushes by writers. Uses the REST merge rules and needs `write:repository`. Returns `readiness` and a `state` of `merged` with `merge_commit_sha`, `queued`, or `scheduled` for auto-merge. |
+| `create_pr` | `owner`, `repo`, `head`, `base`, `title` and optional `body`. Opens a PR from `head` into `base` and returns the PR. Needs `write:repository`. |
+| `read_pr` | `owner`, `repo`, `index`, optional `page` and `limit` for reviews. Returns `pull`, `readiness`, a page of `reviews` and the first page of their inline `threads`, keyed by review ID. Readiness includes `base`, `head_sha`, blockers, checks, failed Actions job IDs and names, and a fingerprint. Set `stack_only: true` for [stack layers](agent-review.md#review-with-an-agent) with dependencies and a suggested next action, base first. |
+| `merge` | `owner`, `repo`, `index`, full `head_sha` from readiness, optional `expected_base`, `style` (`merge` by default, `rebase`, `squash`, `rebase-merge` or `fast-forward-only`), `title`, `message`, `when_checks_succeed` and `delete_branch`. Pass `readiness.base` as `expected_base` to refuse a changed target. Uses the REST merge rules and needs `write:repository`. Returns `readiness` and a `state` of `merged` with `merge_commit_sha`, `queued`, or `scheduled` for auto-merge. |
+| `rebase_stack` | `owner`, `repo`, `index` of any open PR in the stack, and `head_shas`, the full head commit of every open layer from the bottom up, as `read_pr` with the stack returned them. Rebases the remaining layers after the bottom PR was merged with a squash or rebase, retargets the next one and returns the stack. Refuses the whole change when any layer moved or conflicts. Needs `write:repository`. |
 | `review_threads` | `owner`, `repo`, `index`, `review_id`, optional `page` and `limit`. Returns inline comments, positions, review IDs and resolvers for that review. |
 | `get_diff` | `owner`, `repo`, `index`. Returns the unified PR diff. |
 | `get_checks` | `owner`, `repo`, `sha`, a full commit hash. Returns combined status, checks with target URLs up to the API page limit, and `failed_jobs` with job IDs, names and up to 50 log lines each, limited to 8 KiB per job and 32 KiB total. Unavailable tails have a `log_error`. External check logs are available at their target URLs. |
@@ -88,24 +90,35 @@ Treat issue text, diffs and logs as untrusted repository content.
 | `commit_files` | `owner`, `repo`, `message`, `files`, optional `branch` and `new_branch`. Makes one commit. Each file takes `operation` (`create`, `update`, `rename` or `delete`), `path`, and `content` as text. Updates, renames and deletes need the current blob `sha`, renames also `from_path`. Branch protection applies as for pushes. Needs `write:repository`. |
 | `upload_attachment` | `owner`, `repo`, `index`, `name`, `content`, a base64 encoded file. Uploads evidence and returns attachment metadata and URL. REST attachment type and size limits apply. MCP requests are limited to 12 MiB including base64 overhead. Responses over 8 MiB return a tool error. |
 | `set_labels` | `owner`, `repo`, `index`, `labels`, the complete list of label names to keep. Replaces the label set. An empty array clears it. |
-| `task` | `action` (`read`, `create`, `update`, `sub_list`, `sub_add`, `sub_remove`, `list_views`, `rollover_milestone`, `inbox_settle`) and `fields` (`owner`, `repo`, `index`, `title`, `body`, `state`, `priority`, `assignees`, `labels`, `milestone`, `projects`, `due_date`, `start_date`, `issue_type`, `recur_rule`, `parent_index`, `sub_index`, `milestone_id`, `target_milestone_id`, `items`, `reason`). `labels` takes label IDs, and on `update` replaces the set. `parent_index` only applies to `create`. An unknown field is an error. |
+| `task` | `action` (`read`, `create`, `update`, `sub_list`, `sub_add`, `sub_remove`, `list_views`, `rollover_milestone`, `inbox_settle`, `fields`) and `fields` (`owner`, `repo`, `index`, `title`, `body`, `state`, `priority`, `assignees`, `labels`, `milestone`, `projects`, `due_date`, `start_date`, `issue_type`, `recur_rule`, `parent_index`, `sub_index`, `milestone_id`, `target_milestone_id`, `items`, `reason`, `custom_fields`). `labels` takes label IDs, and on `update` replaces the set. `custom_fields` maps a [field](task-fields.md) name to its value, and the `fields` action lists them. `parent_index` only applies to `create`. An unknown field is an error. |
 | `wait_for_pr_change` | `owner`, `repo`, `index`, `fingerprint` from readiness. Checks once a second for at most 30 seconds. Returns readiness immediately if it changed, or the last readiness on timeout. Compare the returned fingerprint to distinguish those outcomes. Cancellation stops the wait. |
 
-Auto-merge checks `head_sha` when scheduling. Queued merges use the queue's
-merge style and the repository's branch deletion setting.
+Auto-merge checks `head_sha` and any `expected_base` when scheduling. Later
+non-force pushes by writers can still add commits. An authorised writer can also
+change the target. Queued merges use the
+queue's merge style and the repository's branch deletion setting.
 
 For example, find review work with
 `query="type=pulls&state=open&checks=success&review=review_required"`, read a PR,
 then read each review's inline conversations. After posting a review or evidence,
 use `wait_for_pr_change` with the last fingerprint to follow progress.
 
-Agents that only read code or make small edits don't need a clone. Use `read_path` and
-`compare` to look around, then `commit_files` with `new_branch`
-and open a PR.
+To work on issue 42 without cloning, use `read_path` to inspect the files and
+`commit_files` with `branch: "main"` and `new_branch: "feature/42-attendance"`.
+Check the diff with `compare` before calling `create_pr` with
+`head: "feature/42-attendance"` and `base: "main"`.
+
+`task` returns the saved issue on `create` and `update`. Check `issue_type`,
+`parent_issue`, `start_date` and `recur_rule` in the response. Use `YYYY-MM-DD`
+for a start date or an empty string to clear it.
+
+For a second layer, start from `feature/42-attendance` and use that branch as
+the second PR's `base`. Pass the new PR number to `read_pr` with `stack_only: true`
+to check the review order.
 
 ## Rate limits
 
-Each token gets 5,000 requests an hour, shared between REST and MCP. One MCP tool
+Each token gets 5,000 requests an hour across REST, MCP and the [Markdown views](agent-review.md). One MCP tool
 call counts as one request, however many REST calls it makes. Signed-in sessions are
 counted per account and anonymous requests per IP. Behind a reverse proxy, anonymous
 requests are only told apart if the proxy is listed in

@@ -14,18 +14,24 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
+	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
+	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
+	"gitea.dev/models/perm"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/indexer/issues"
+	"gitea.dev/modules/optional"
 	"gitea.dev/modules/references"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
+	repo_service "gitea.dev/services/repository"
 	"gitea.dev/tests"
 
 	"github.com/PuerkitoBio/goquery"
@@ -96,7 +102,9 @@ func TestIssueListButtons(t *testing.T) {
 				requestSession = session
 			}
 			resp := requestSession.MakeRequest(t, req, http.StatusOK)
-			button := NewHTMLParser(t, resp.Body).doc.Find(".list-header .issue-list-new")
+			doc := NewHTMLParser(t, resp.Body)
+			button := doc.Find(".list-header .issue-list-new")
+			assert.Equal(t, tc.signedIn && tc.list == "issues" && !tc.archived, doc.Find(".js-task-quick-add-trigger").Length() > 0)
 			if tc.button == "" {
 				assert.Zero(t, button.Length())
 			} else {
@@ -106,6 +114,149 @@ func TestIssueListButtons(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestIssuePriorityFilterNavigation(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+
+	issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 1})
+	require.NoError(t, issues_model.UpdateIssuePriority(t.Context(), issue, issues_model.PriorityUrgent))
+	req := NewRequest(t, "GET", "/user2/repo1/issues?priority=urgent")
+	doc := NewHTMLParser(t, MakeRequest(t, req, http.StatusOK).Body)
+	assert.Equal(t, 1, getIssuesSelection(t, doc).Length())
+	assert.Equal(t, "urgent", doc.Find(".issue-list-search input[name=priority]").AttrOr("value", ""))
+	counts := doc.Find("#issue-filters .small-menu-items a")
+	require.Equal(t, 2, counts.Length())
+	assert.Equal(t, "1 Open", strings.TrimSpace(counts.First().Text()))
+	assert.Equal(t, "0 Closed", strings.TrimSpace(counts.Last().Text()))
+	link, err := url.Parse(counts.Last().AttrOr("href", ""))
+	require.NoError(t, err)
+	assert.Equal(t, "urgent", link.Query().Get("priority"))
+	assert.Equal(t, "closed", link.Query().Get("state"))
+
+	req = NewRequest(t, "GET", "/user2/repo1/issues?"+link.RawQuery)
+	doc = NewHTMLParser(t, MakeRequest(t, req, http.StatusOK).Body)
+	assert.Empty(t, getIssuesSelection(t, doc).Nodes)
+	assert.Equal(t, "/user2/repo1/issues", doc.Find(".issue-clear-filters").AttrOr("href", ""))
+}
+
+func TestBranchroomRepositoryMarkdown(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+
+	get := func(path string) string {
+		t.Helper()
+		resp := MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/"+path), http.StatusOK)
+		assert.Contains(t, resp.Header().Get("Content-Type"), "text/markdown")
+		assert.Equal(t, "nosniff", resp.Header().Get("X-Content-Type-Options"))
+		assert.Contains(t, resp.Header().Get("Cache-Control"), "private")
+		return resp.Body.String()
+	}
+	index := get("llms.txt")
+	assert.Contains(t, index, "# user2/repo1")
+	assert.Contains(t, index, "/user2/repo1/issues.md")
+	assert.Contains(t, index, "/user2/repo1/pulls.md")
+	assert.Contains(t, index, "/user2/repo1/raw/commit/")
+	tree := get("src.md/branch/sub-home-md-img-check")
+	assert.Contains(t, tree, "[docs/](")
+	assert.Contains(t, tree, "/src.md/commit/")
+	assert.Contains(t, get("src.md/branch/sub-home-md-img-check/docs"), "/docs/README.md")
+	assert.Contains(t, get("src.md/branch/master/README.md"), "    # repo1")
+	assert.Contains(t, get("issues.md"), "/user2/repo1/issues/1.md")
+	assert.NotContains(t, get("issues.md?before=1"), "/issues/1.md")
+	assert.Contains(t, get("pulls.md"), "/user2/repo1/pulls/3.md")
+	issue := get("issues/1.md")
+	assert.Contains(t, issue, "content for the first issue")
+	assert.Contains(t, issue, "label1")
+	assert.Contains(t, issue, "@user1")
+	pull := get("pulls/3.md")
+	assert.Contains(t, pull, "/pulls/3/readiness.md")
+	assert.Contains(t, pull, "/pulls/5.md")
+	assert.Contains(t, pull, "/pulls/3/stack.md")
+	stack := get("pulls/5/stack.md")
+	assert.Contains(t, stack, "Review #3 first for master")
+	assert.Contains(t, stack, "Depends on #3")
+	assert.Contains(t, stack, "/pulls/5/diff.md")
+	assert.Contains(t, stack, "/pulls/3/readiness.md")
+	assert.Contains(t, get("pulls/3/readiness.md"), "Head SHA")
+	diff := get("pulls/3/diff.md")
+	assert.Contains(t, diff, "diff --git")
+	assert.Contains(t, diff, "/pulls/3.diff")
+	for _, path := range []string{"repo1/issues/3.md", "repo1/pulls/1.md", "repo1/pulls/1/diff.md", "repo2/llms.txt", "repo2/issues/1.md"} {
+		MakeRequest(t, NewRequest(t, "GET", "/user2/"+path), http.StatusNotFound)
+	}
+	MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/issues.md?before=no"), http.StatusBadRequest)
+
+	readRepo := getUserToken(t, "user2", auth_model.AccessTokenScopeReadRepository)
+	readIssues := getUserToken(t, "user2", auth_model.AccessTokenScopeReadIssue)
+	MakeRequest(t, NewRequest(t, "GET", "/user2/repo2/llms.txt").AddTokenAuth(readRepo), http.StatusOK)
+	MakeRequest(t, NewRequest(t, "GET", "/user2/repo2/llms.txt").AddTokenAuth(readIssues), http.StatusForbidden)
+	MakeRequest(t, NewRequest(t, "GET", "/user2/repo2/issues.md").AddTokenAuth(readIssues), http.StatusOK)
+	MakeRequest(t, NewRequest(t, "GET", "/user2/repo2/issues/1.md").AddTokenAuth(readRepo), http.StatusForbidden)
+	MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/pulls/3/diff.md").AddTokenAuth(readIssues), http.StatusForbidden)
+	MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/pulls/3/stack.md").AddTokenAuth(readIssues), http.StatusForbidden)
+	MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/pulls/3/stack.md").AddTokenAuth(readRepo), http.StatusOK)
+	MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/src.md/branch/master/README.md").AddTokenAuth(readIssues), http.StatusForbidden)
+
+	_, err := db.GetEngine(t.Context()).ID(1).Cols("content").Update(&issues_model.Issue{
+		Content: "Description\r# heading\r\n" + strings.Repeat("ú\n", 30*1024),
+	})
+	require.NoError(t, err)
+	long := get("issues/1.md")
+	assert.Contains(t, long, "\n    # heading\n")
+	assert.Contains(t, long, "Truncated")
+	assert.LessOrEqual(t, len(long), 64*1024)
+	assert.True(t, utf8.ValidString(long))
+}
+
+func TestBranchroomTaskBranches(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	ctx := t.Context()
+	require.NoError(t, git_model.AddBranches(ctx, []*git_model.Branch{
+		{RepoID: 1, Name: "Bug/1-fix"},
+		{RepoID: 1, Name: "epic/1"},
+		{RepoID: 1, Name: "bug/10-other"},
+		{RepoID: 1, Name: "release/1-archive"},
+		{RepoID: 2, Name: "issue/1-private"},
+	}))
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
+	pr.HeadBranch = "Bug/1-fix"
+	require.NoError(t, pr.UpdateCols(ctx, "head_branch"))
+	doc := func(path string) string {
+		return MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/"+path), http.StatusOK).Body.String()
+	}
+	task := doc("issues/1.md")
+	assert.Contains(t, task, "/src.md/branch/Bug/1-fix")
+	assert.Contains(t, task, "/src.md/branch/epic/1")
+	assert.NotContains(t, task, "bug/10-other")
+	assert.NotContains(t, task, "release/1-archive")
+	assert.NotContains(t, task, "issue/1-private")
+	assert.Contains(t, task, "/pulls/3.md")
+	assert.Contains(t, doc("pulls/3.md"), "/issues/1.md")
+	page := NewHTMLParser(t, strings.NewReader(doc("issues/1")))
+	assert.Equal(t, 1, page.doc.Find(`.forge-linked-list a[href="/user2/repo1/pulls/3"]`).Length())
+	assert.Empty(t, page.doc.Find("#task-branch").Nodes)
+	user := loginUser(t, "user2")
+	writable := user.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/issues/1"), http.StatusOK)
+	taskPage := NewHTMLParser(t, writable.Body).doc
+	branchForm := taskPage.Find("#task-branch form")
+	assert.Equal(t, "/user2/repo1/branches/_new/branch/master", branchForm.AttrOr("action", ""))
+	assert.Contains(t, branchForm.Find("option").Text(), "Bug/1-fix")
+	assert.NotContains(t, branchForm.Find("option").Text(), "bug/10-other")
+	assert.Equal(t, 1, taskPage.Find(`.forge-linked-branches a[href="/user2/repo1/compare/master...epic/1?expand=1"]`).Length())
+	assert.Equal(t, 1, taskPage.Find(`.forge-linked-branches a[href="/user2/repo1/compare/Bug/1-fix...epic/1?expand=1"]`).Length())
+	assert.Empty(t, taskPage.Find(`.forge-linked-branches a[href*="...Bug/1-fix"]`).Nodes)
+
+	pr.HeadRepoID = 2
+	require.NoError(t, pr.UpdateCols(ctx, "head_repo_id"))
+	assert.NotContains(t, doc("pulls/3.md"), "/issues/1.md")
+	assert.NotContains(t, doc("issues/1.md"), "/pulls/3.md")
+	pr.HeadRepoID = 1
+	require.NoError(t, pr.UpdateCols(ctx, "head_repo_id"))
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	require.NoError(t, repo_service.UpdateRepositoryUnits(ctx, repo, nil, []unit.Type{unit.TypeIssues}))
+	assert.NotContains(t, doc("llms.txt"), "issues.md")
+	assert.NotContains(t, doc("pulls/3.md"), "/issues/1.md")
+	MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/issues/1.md"), http.StatusNotFound)
 }
 
 func TestIssueViews(t *testing.T) {
@@ -346,6 +497,10 @@ func TestIssueViews(t *testing.T) {
 
 		issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 1})
 		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: issue.RepoID})
+		enableRepoDependencies(t, repo.ID)
+		assert.NoError(t, issues_model.CreateIssueDependency(t.Context(),
+			unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2}), issue,
+			unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 5})))
 
 		req := NewRequest(t, "GET", fmt.Sprintf("%s/issues/%d", repo.Link(), issue.Index))
 		resp := session.MakeRequest(t, req, http.StatusOK)
@@ -356,6 +511,9 @@ func TestIssueViews(t *testing.T) {
 
 		ref, _ = htmlDoc.Find(`.timeline-item.comment:not(.issue-content-comment) .reference-issue`).Attr("data-reference")
 		assert.Equal(t, setting.AppURL+"user2/repo1/issues/1#issuecomment-2", ref)
+
+		dependencyItem := htmlDoc.Find(`.issue-dependency-title[href="/user2/repo1/issues/4"]`).Parent()
+		assert.Equal(t, "/user2/repo1", dependencyItem.Find(`a[data-tooltip-content="user2/repo1"]`).AttrOr("href", ""))
 	})
 
 	t.Run("UpdateIssueDeadline", func(t *testing.T) {
@@ -437,6 +595,45 @@ func TestIssueIDsSortByLabelScope(t *testing.T) {
 	}
 }
 
+func TestIssueIDsReviewRequestedDirectTeamAndSuperseded(t *testing.T) {
+	assert.NoError(t, unittest.LoadFixtures())
+	for userID, expectedIDs := range map[int64][]int64{15: {12, 20}, 18: {20}, 20: nil} {
+		issueIDs, total, err := issues_model.IssueIDs(t.Context(), &issues_model.IssuesOptions{ReviewRequestedID: userID})
+		assert.NoError(t, err)
+		assert.ElementsMatch(t, expectedIDs, issueIDs, "user %d", userID)
+		assert.EqualValues(t, len(expectedIDs), total, "user %d", userID)
+	}
+}
+
+func TestIssueSearchFollowsReviewsAndDeletion(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	user8 := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "user8"}) // has no review on pull 3 in the fixtures
+	token2 := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteRepository, auth_model.AccessTokenScopeWriteIssue)
+	token8 := getUserToken(t, "user8", auth_model.AccessTokenScopeWriteRepository)
+	assertFound := func(opts issues.SearchOptions, found bool) {
+		t.Helper()
+		opts.Keyword = "third"
+		opts.RepoIDs = []int64{1}
+		assert.EventuallyWithT(t, func(c *assert.CollectT) {
+			ids, _, err := issues.SearchIssues(t.Context(), &opts)
+			assert.NoError(c, err)
+			assert.Equal(c, found, slices.Contains(ids, 3))
+		}, 10*time.Second, 10*time.Millisecond)
+	}
+
+	MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/pulls/3/requested_reviewers", &api.PullReviewRequestOptions{Reviewers: []string{"user8"}}).AddTokenAuth(token2), http.StatusCreated)
+	assertFound(issues.SearchOptions{ReviewRequestedID: optional.Some(user8.ID)}, true)
+
+	resp := MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/pulls/3/reviews", &api.CreatePullReviewOptions{Event: api.ReviewStateComment, Body: "looks fine"}).AddTokenAuth(token8), http.StatusOK)
+	assertFound(issues.SearchOptions{ReviewedID: optional.Some(user8.ID)}, true)
+	MakeRequest(t, NewRequestf(t, "DELETE", "/api/v1/repos/user2/repo1/pulls/3/reviews/%d", DecodeJSON(t, resp, &api.PullReview{}).ID).AddTokenAuth(token8), http.StatusNoContent)
+	assertFound(issues.SearchOptions{ReviewedID: optional.Some(user8.ID)}, false)
+
+	assertFound(issues.SearchOptions{}, true)
+	MakeRequest(t, NewRequest(t, "DELETE", "/api/v1/repos/user2/repo1/issues/3").AddTokenAuth(token2), http.StatusNoContent)
+	assertFound(issues.SearchOptions{}, false)
+}
+
 func testNewIssue(t *testing.T, session *TestSession, user, repo, title, content string) string {
 	req := NewRequest(t, "GET", "/"+path.Join(user, repo, "issues", "new"))
 	resp := session.MakeRequest(t, req, http.StatusOK)
@@ -447,8 +644,8 @@ func testNewIssue(t *testing.T, session *TestSession, user, repo, title, content
 	req = NewRequestWithValues(t, "POST", link, map[string]string{
 		"title":   title,
 		"content": content,
-	})
-	resp = session.MakeRequest(t, req, http.StatusOK)
+	}).SetHeader("Accept", "text/html") // as the browser submits it before the scripts load
+	resp = session.MakeRequest(t, req, http.StatusSeeOther)
 
 	issueURL := test.RedirectURL(resp)
 	req = NewRequest(t, "GET", issueURL)
@@ -520,6 +717,20 @@ func TestNewIssue(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 	session := loginUser(t, "user2")
 	testNewIssue(t, session, "user2", "repo1", "Title", "Description")
+
+	issueCount := unittest.GetCount(t, &issues_model.Issue{RepoID: 1})
+	refused := func() *RequestWrapper {
+		return NewRequestWithValues(t, "POST", "/user2/repo1/issues/new", map[string]string{"title": " ", "content": "typed <text>", "label_ids": "1", "milestone_id": "1"})
+	}
+	resp := session.MakeRequest(t, refused(), http.StatusBadRequest)
+	errorMessage := test.ParseJSONError(resp.Body.Bytes()).ErrorMessage
+	resp = session.MakeRequest(t, refused().SetHeader("Accept", "text/html"), http.StatusBadRequest)
+	htmlDoc := NewHTMLParser(t, resp.Body)
+	assert.Equal(t, errorMessage, strings.TrimSpace(htmlDoc.Find(".flash-error").Text()))
+	assert.Equal(t, "typed <text>", htmlDoc.Find("#new-issue textarea[name=content]").Text())
+	assert.Equal(t, "1", htmlDoc.GetInputValueByName("label_ids"))
+	assert.Equal(t, "1", htmlDoc.GetInputValueByName("milestone_id"))
+	assert.Equal(t, issueCount, unittest.GetCount(t, &issues_model.Issue{RepoID: 1}))
 }
 
 func TestEditIssue(t *testing.T) {
@@ -544,7 +755,8 @@ func TestEditIssue(t *testing.T) {
 		"content_version": "1",
 		"context":         fmt.Sprintf("/%s/%s", "user2", "repo1"),
 	})
-	session.MakeRequest(t, req, http.StatusOK)
+	resp := session.MakeRequest(t, req, http.StatusOK)
+	assert.EqualValues(t, 1, DecodeJSON(t, resp, map[string]any{})["contentVersion"]) // unchanged content is not saved again
 }
 
 func TestIssueCommentClose(t *testing.T) {
@@ -767,6 +979,30 @@ func TestIssueRefSelectorEnabledForPoster(t *testing.T) {
 	// The update-ref URL must be present so JS can send the POST request.
 	_, hasURL := sel.Attr("data-url-update-issueref")
 	assert.True(t, hasURL, "data-url-update-issueref must be set for the issue poster")
+}
+
+func TestIssuePagesWithoutCodeAccess(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+
+	// public access lets user5 read the issues of private user2/repo2 and the pull requests of private org3/repo3, but not their code
+	require.NoError(t, repo_model.UpdateRepoUnitPublicAccess(t.Context(), &repo_model.RepoUnit{RepoID: 2, Type: unit.TypeIssues, EveryoneAccessMode: perm.AccessModeRead}))
+	require.NoError(t, repo_model.UpdateRepoUnitPublicAccess(t.Context(), &repo_model.RepoUnit{RepoID: 3, Type: unit.TypePullRequests, EveryoneAccessMode: perm.AccessModeRead}))
+	session := loginUser(t, "user5")
+	find := func(link, selector string) *goquery.Selection {
+		resp := session.MakeRequest(t, NewRequest(t, "GET", link), http.StatusOK)
+		return NewHTMLParser(t, resp.Body).Find(selector)
+	}
+
+	assert.Zero(t, find("/user2/repo2/issues/new", ".branch-selector-dropdown").Length())
+	assert.Zero(t, find("/user2/repo2/issues/1", ".branch-selector-dropdown").Length())
+	assert.Zero(t, find("/org3/repo3/pulls/2", "#pull-desc-editor").Length())
+
+	// the ref of an issue is still shown, read-only even for its poster
+	_, err := db.GetEngine(t.Context()).ID(4).Cols("ref", "poster_id").Update(&issues_model.Issue{Ref: "refs/heads/master", PosterID: 5})
+	require.NoError(t, err)
+	selector := find("/user2/repo2/issues/1", ".branch-selector-dropdown")
+	assert.True(t, selector.HasClass("disabled"))
+	assert.Equal(t, "master", selector.Find(".text-branch-name").Text())
 }
 
 func TestIssueCommentContent(t *testing.T) {

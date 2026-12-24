@@ -31,6 +31,7 @@ export function initRepositoryActions() {
   initRepositoryActionsView();
   registerGlobalInitFunc('initActionRunsList', initActionRunsList);
   registerGlobalInitFunc('initActionJobQueueList', initActionJobQueueList);
+  registerGlobalInitFunc('initRunnerAddStatus', initRunnerAddStatus);
 }
 
 function initRepositoryActionsView() {
@@ -131,6 +132,17 @@ function initActionJobQueueList(el: HTMLElement) {
     interval: () => Number(el.getAttribute('data-job-queue-refresh-interval')),
     async callback() {
       const resp = await GET(el.getAttribute('data-job-queue-refresh-link')!);
+      if (!resp.ok) return;
+      morphElementWithProtection(el, createElementFromHTML(await resp.text()), {morphStyle: 'outerHTML'});
+    },
+  });
+}
+
+function initRunnerAddStatus(el: HTMLElement) {
+  activePageTimerRefresh({
+    interval: () => (el.hasAttribute('data-refresh-link') ? 3000 : 0),
+    async callback() {
+      const resp = await GET(el.getAttribute('data-refresh-link')!);
       if (!resp.ok) return;
       morphElementWithProtection(el, createElementFromHTML(await resp.text()), {morphStyle: 'outerHTML'});
     },

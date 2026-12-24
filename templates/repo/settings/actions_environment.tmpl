@@ -4,6 +4,9 @@
 	<span class="tw-text-text-light tw-font-normal">{{ctx.Locale.Tr "environments.revision" $env.Revision}}</span>
 </h4>
 <div class="ui attached segment">
+	{{if not .CanEncryptValues}}
+	<div class="ui warning message">{{ctx.Locale.Tr "environments.values.key_required"}}</div>
+	{{end}}
 	{{if and (not $env.Branches) (not $env.RequireApproval)}}
 	<div class="ui warning message">{{ctx.Locale.Tr "environments.open"}}</div>
 	{{end}}
@@ -22,12 +25,14 @@
 				<div class="item-body">{{ctx.Locale.Tr "environments.values.changed" .Revision (DateUtils.TimeSince .CreatedUnix)}}</div>
 			</div>
 			<div class="item-trailing">
+				{{if $.CanEncryptValues}}
 				<button type="button" class="btn interact-bg show-modal tw-p-2"
 					data-modal="#environment-value-modal"
 					data-modal-environment-value-name.value="{{.Name}}"
 					data-modal-environment-value-name.read-only="true"
 					data-tooltip-content="{{ctx.Locale.Tr "environments.values.replace"}}"
 				>{{svg "octicon-pencil"}}</button>
+				{{end}}
 				<button type="button" class="btn interact-bg link-action negative tw-p-2"
 					data-url="{{$.EnvironmentLink}}/values/remove?name={{.Name}}"
 					data-modal-confirm="{{ctx.Locale.Tr "environments.values.remove_confirm" .Name}}"
@@ -40,13 +45,15 @@
 	{{else}}
 	<p>{{ctx.Locale.Tr "environments.values.none"}}</p>
 	{{end}}
+	{{if .CanEncryptValues}}
 	<div class="divider"></div>
 	<button type="button" class="ui primary button show-modal"
 		data-modal="#environment-value-modal"
 		data-modal-environment-value-name.value=""
 		data-modal-environment-value-name.read-only="false"
 	>{{ctx.Locale.Tr "environments.values.add"}}</button>
-	<p class="help tw-mt-2">{{ctx.Locale.Tr "environments.values.help"}}</p>
+	<p class="flex-text-block tw-mt-3 tw-text-text-light">{{svg "octicon-lock" 16}}{{ctx.Locale.Tr "environments.values.help"}}</p>
+	{{end}}
 </div>
 
 <h4 class="ui top attached header">{{ctx.Locale.Tr "environments.rules"}}</h4>
@@ -57,7 +64,7 @@
 				<input type="checkbox" name="require_approval" {{if $env.RequireApproval}}checked{{end}}>
 				<label>{{ctx.Locale.Tr "environments.rules.require_approval"}}</label>
 			</div>
-			<div class="help">{{ctx.Locale.Tr "environments.rules.require_approval_help"}}</div>
+			<div class="help tw-mt-2">{{ctx.Locale.Tr "environments.rules.require_approval_help"}}</div>
 		</div>
 		<div class="field">
 			<label for="environment-branches">{{ctx.Locale.Tr "environments.rules.branches"}}</label>
@@ -134,7 +141,7 @@
 					{{if .Removed}} · {{ctx.Locale.Tr "environments.history.removed" (StringUtils.Join .Removed ", ")}}{{end}}
 				</div>
 			</div>
-			{{if lt .Revision $env.Revision}}
+			{{if and $.CanEncryptValues (lt .Revision $env.Revision)}}
 			<div class="item-trailing">
 				<button type="button" class="ui small basic button link-action"
 					data-url="{{$.EnvironmentLink}}/rollback?revision={{.Revision}}"
@@ -180,6 +187,7 @@
 	>{{ctx.Locale.Tr "environments.delete"}}</button>
 </div>
 
+{{if .CanEncryptValues}}
 <dialog class="modal-dialog" id="environment-value-modal">
 	<div class="header">{{ctx.Locale.Tr "environments.values.set"}}</div>
 	<form class="ui form" method="post" action="{{.EnvironmentLink}}/values">
@@ -200,3 +208,4 @@
 		{{template "base/modal_actions_confirm" (dict "ModalButtonTypes" "confirm")}}
 	</form>
 </dialog>
+{{end}}

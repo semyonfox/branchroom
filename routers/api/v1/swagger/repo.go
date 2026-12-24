@@ -161,6 +161,12 @@ type swaggerResponsePullRequestReadiness struct {
 	Body api.PullRequestReadiness `json:"body"`
 }
 
+// swagger:response PullRequestStack
+type swaggerResponsePullRequestStack struct {
+	// in:body
+	Body api.PullRequestStack `json:"body"`
+}
+
 // PullRequestList
 // swagger:response PullRequestList
 type swaggerResponsePullRequestList struct {
@@ -526,6 +532,20 @@ type swaggerRunner struct {
 	Body api.ActionRunner `json:"body"`
 }
 
+// RunnerGroupList
+// swagger:response RunnerGroupList
+type swaggerRunnerGroupList struct {
+	// in:body
+	Body api.ActionRunnerGroupsResponse `json:"body"`
+}
+
+// RunnerGroup
+// swagger:response RunnerGroup
+type swaggerRunnerGroup struct {
+	// in:body
+	Body api.ActionRunnerGroup `json:"body"`
+}
+
 // swagger:response Compare
 type swaggerCompare struct {
 	// in:body
@@ -550,4 +570,11 @@ type swaggerResponsePathReviewerRules struct {
 type swaggerResponseCodeSearchResults struct {
 	// in:body
 	Body api.CodeSearchResults `json:"body"`
+}
+
+// ActionsCompatibility
+// swagger:response ActionsCompatibility
+type swaggerResponseActionsCompatibility struct {
+	// in:body
+	Body api.ActionsCompatibility `json:"body"`
 }

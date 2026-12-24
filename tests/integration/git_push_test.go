@@ -271,7 +271,7 @@ func TestGitPush(t *testing.T) {
 				Issue: pr.Issue, Reviewer: reviewer, Type: issues_model.ReviewTypeApprove, CommitID: headSHA, Official: true,
 			})
 			require.NoError(t, err)
-			require.True(t, issues_model.HasEnoughApprovals(t.Context(), protection, pr))
+			require.True(t, issues_model.HasEnoughApprovals(t.Context(), protection, pr, headSHA))
 
 			_, err = generateCommitWithNewData(t.Context(), testFileSizeSmall, gitPath, "user2@example.com", "User Two", "update-")
 			require.NoError(t, err)
@@ -416,6 +416,16 @@ func TestGitPush(t *testing.T) {
 			doGitAddRemote(gitPath, "forced", u)(t)
 			doGitPushTestRepository(gitPath, "forced", "master", "-o", "repo.private=false")(t)
 			assert.True(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: forcedRepo.ID}).IsPrivate)
+
+			defer test.MockVariableValue(&setting.Repository.PrivateOnly, true)()
+			admin := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
+			internal, err := repo_service.CreateRepository(t.Context(), admin, admin, repo_service.CreateRepoOptions{Name: "private-first-push"})
+			require.NoError(t, err)
+			u.Path = internal.FullName() + ".git"
+			u.User = url.UserPassword(admin.LowerName, userPassword)
+			doGitAddRemote(gitPath, "internal", u)(t)
+			doGitPushTestRepository(gitPath, "internal", "master", "-o", "repo.private=false")(t)
+			assert.True(t, unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: internal.ID}).IsPrivate)
 		})
 
 		t.Run("SecretPushProtection", func(t *testing.T) {
@@ -442,7 +452,7 @@ func TestGitPush(t *testing.T) {
 			for _, tc := range []struct {
 				branch, secret, kind, redacted string
 			}{
-				{"leak-token", token.Token, "Branchroom access token", token.Token[:8] + "********"},
+				{"leak-token", token.Token, "Cearta access token", token.Token[:8] + "********"},
 				{"leak-custom", "company_" + strings.Repeat("a1B2", 8), "internal token", "company_********"},
 			} {
 				t.Run(tc.branch, func(t *testing.T) {

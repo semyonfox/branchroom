@@ -167,6 +167,13 @@ func TestPullCreate(t *testing.T) {
 		assert.Contains(t, errorMessage, `<a href="`+url+`">user2/repo1#`+path.Base(url)+`</a>`)
 		assert.NotContains(t, errorMessage, "%!")
 
+		// the same refusal when the browser submits the form before the scripts load
+		native := func(title string) *RequestWrapper {
+			return NewRequestWithValues(t, "POST", link, map[string]string{"title": title, "content": "typed <text>"}).SetHeader("Accept", "text/html")
+		}
+		resp = session.MakeRequest(t, native("This is a pull title"), http.StatusBadRequest)
+		assert.Equal(t, 1, NewHTMLParser(t, resp.Body).Find(`.flash-error a[href="`+url+`"]`).Length())
+
 		// check .diff can be accessed and matches performed change
 		req = NewRequest(t, "GET", url+".diff")
 		resp = session.MakeRequest(t, req, http.StatusOK)
@@ -183,7 +190,12 @@ func TestPullCreate(t *testing.T) {
 		assert.NotRegexp(t, "diff.*diff", resp.Body) // not two diffs, just one
 
 		testIssueClose(t, session, "user2", "repo1", path.Base(url))
-		newURL := test.RedirectURL(session.MakeRequest(t, NewRequestWithValues(t, "POST", link, map[string]string{"title": "This is a pull title"}), http.StatusOK))
+		resp = session.MakeRequest(t, native(" "), http.StatusBadRequest)
+		htmlDoc := NewHTMLParser(t, resp.Body)
+		assert.Equal(t, "Titel darf nicht leer sein.", strings.TrimSpace(htmlDoc.Find(".flash-error").Text())) // the request above set the language
+		assert.Equal(t, "typed <text>", htmlDoc.Find(".pullrequest-form:not(.tw-hidden) textarea[name=content]").Text())
+		newURL := test.RedirectURL(session.MakeRequest(t, native("This is a pull title"), http.StatusSeeOther))
+		unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: repo1.ID, NumPulls: 5})
 		req = NewRequestWithValues(t, "POST", url+"/comments?lang=de-DE", map[string]string{"status": "reopen"})
 		session.MakeRequest(t, req, http.StatusOK)
 		errorMessage = session.GetCookieFlashMessage().ErrorMsg

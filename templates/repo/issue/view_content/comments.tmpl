@@ -21,7 +21,7 @@
 					{{ctx.AvatarUtils.Avatar nil 40}}
 				</span>
 			{{else}}
-				<a class="timeline-avatar"{{if gt .Poster.ID 0}} href="{{.Poster.HomeLink}}"{{end}}>
+				<a class="timeline-avatar"{{if gt .Poster.ID 0}} href="{{.Poster.HomeLink}}" aria-label="{{.Poster.GetDisplayName}}"{{end}}>
 					{{ctx.AvatarUtils.Avatar .Poster 40}}
 				</a>
 			{{end}}
@@ -34,14 +34,14 @@
 									{{.OriginalAuthor}}
 								</span>
 								<span class="comment-text-line">
-									{{ctx.Locale.Tr "repo.issues.commented_at" .HashTag $createdStr}} {{if $.Repository.OriginalURL}}
+									{{ctx.Locale.Tr "repo.issues.commented_at" .HashTag $createdStr}} {{if $.Repository.SanitizedOriginalURL}}
 								</span>
 								<span class="text migrate">
-									({{ctx.Locale.Tr "repo.migrated_from" $.Repository.OriginalURL $.Repository.GetOriginalURLHostname}}){{end}}
+									({{ctx.Locale.Tr "repo.migrated_from" $.Repository.SanitizedOriginalURL $.Repository.GetOriginalURLHostname}}){{end}}
 								</span>
 							{{else}}
 								{{if gt .Poster.ID 0}}
-									<a class="inline-timeline-avatar" href="{{.Poster.HomeLink}}">
+									<a class="inline-timeline-avatar" href="{{.Poster.HomeLink}}" aria-label="{{.Poster.GetDisplayName}}">
 										{{ctx.AvatarUtils.Avatar .Poster 24}}
 									</a>
 								{{end}}
@@ -364,7 +364,7 @@
 					{{/* Some timeline avatars need a offset to correctly align with their speech bubble.
 						The condition depends on whether the comment has contents/attachments,
 						review's comment is also controlled/rendered by issue comment's Content field */}}
-					<a class="timeline-avatar{{if or .Content .Attachments}} timeline-avatar-offset{{end}}"{{if gt .Poster.ID 0}} href="{{.Poster.HomeLink}}"{{end}}>
+					<a class="timeline-avatar{{if or .Content .Attachments}} timeline-avatar-offset{{end}}"{{if gt .Poster.ID 0}} href="{{.Poster.HomeLink}}" aria-label="{{.Poster.GetDisplayName}}"{{end}}>
 						{{ctx.AvatarUtils.Avatar .Poster 40}}
 					</a>
 					{{end}}
@@ -397,7 +397,7 @@
 						<div class="comment-header avatar-content-left-arrow">
 							<div class="comment-header-left">
 								{{if gt .Poster.ID 0}}
-									<a class="inline-timeline-avatar" href="{{.Poster.HomeLink}}">
+									<a class="inline-timeline-avatar" href="{{.Poster.HomeLink}}" aria-label="{{.Poster.GetDisplayName}}">
 										{{ctx.AvatarUtils.Avatar .Poster 24}}
 									</a>
 								{{end}}
@@ -407,8 +407,8 @@
 											{{svg (MigrationIcon $.Repository.GetOriginalURLHostname)}}
 											{{.OriginalAuthor}}
 										</span>
-										<span class="comment-text-line"> {{if $.Repository.OriginalURL}}</span>
-										<span class="text migrate">({{ctx.Locale.Tr "repo.migrated_from" $.Repository.OriginalURL $.Repository.GetOriginalURLHostname}}){{end}}</span>
+										<span class="comment-text-line"> {{if $.Repository.SanitizedOriginalURL}}</span>
+										<span class="text migrate">({{ctx.Locale.Tr "repo.migrated_from" $.Repository.SanitizedOriginalURL $.Repository.GetOriginalURLHostname}}){{end}}</span>
 									{{else}}
 										{{template "shared/user/authorlink" .Poster}}
 									{{end}}
@@ -599,7 +599,7 @@
 		{{else if eq .Type 32}}
 			<div class="timeline-item-group">
 				<div class="timeline-item event" id="{{.HashTag}}">
-					<a class="timeline-avatar"{{if gt .Poster.ID 0}} href="{{.Poster.HomeLink}}"{{end}}>
+					<a class="timeline-avatar"{{if gt .Poster.ID 0}} href="{{.Poster.HomeLink}}" aria-label="{{.Poster.GetDisplayName}}"{{end}}>
 						{{ctx.AvatarUtils.Avatar .Poster 40}}
 					</a>
 					<span class="badge grey">{{svg "octicon-x" 16}}</span>
@@ -621,7 +621,7 @@
 						<div class="content comment-container">
 							<div class="comment-header avatar-content-left-arrow arrow-top">
 								{{if gt .Poster.ID 0}}
-									<a class="inline-timeline-avatar" href="{{.Poster.HomeLink}}">
+									<a class="inline-timeline-avatar" href="{{.Poster.HomeLink}}" aria-label="{{.Poster.GetDisplayName}}">
 										{{ctx.AvatarUtils.Avatar .Poster 24}}
 									</a>
 								{{end}}
@@ -675,6 +675,7 @@
 					<div class="detail flex-text-block">
 						<span class="comment-text-line">{{.RenderedContent}}</span>
 					</div>
+					{{with $.PullMergeBoxData.MergeFailureMessage $comment}}<pre class="detail commit-body">{{.}}</pre>{{end}}
 				{{else}}
 					{{template "repo/issue/view_content/comments_avatarlink" dict "comment" .}}
 					<span class="comment-text-line">
@@ -694,6 +695,7 @@
 					{{if eq .Type 39}}{{ctx.Locale.Tr "repo.pulls.merge_queue.added_comment" $queueLink $createdStr}}
 					{{else}}{{ctx.Locale.Tr (printf "repo.pulls.merge_queue.removed_comment.%s" .Content) $queueLink $createdStr}}{{end}}
 				</span>
+				{{with $.PullMergeBoxData.MergeFailureMessage $comment}}<pre class="detail commit-body">{{.}}</pre>{{end}}
 			</div>
 		{{else if or (eq .Type 36) (eq .Type 37)}}
 			<div class="timeline-item event" id="{{.HashTag}}">
@@ -703,6 +705,17 @@
 					{{template "repo/issue/view_content/comments_authorlink" dict "comment" .}}
 					{{if eq .Type 36}}{{ctx.Locale.Tr "repo.issues.pin_comment" $createdStr}}
 					{{else}}{{ctx.Locale.Tr "repo.issues.unpin_comment" $createdStr}}{{end}}
+				</span>
+			</div>
+		{{else if eq .Type 41}}{{/* custom field changed, Content is the field name, OldTitle and NewTitle are the values */}}
+			<div class="timeline-item event" id="{{.HashTag}}">
+				<span class="badge">{{svg "octicon-note"}}</span>
+				{{template "repo/issue/view_content/comments_avatarlink" dict "comment" .}}
+				<span class="comment-text-line">
+					{{template "repo/issue/view_content/comments_authorlink" dict "comment" .}}
+					{{if not .NewTitle}}{{ctx.Locale.Tr "repo.issues.field_cleared" .Content .OldTitle $createdStr}}
+					{{else if not .OldTitle}}{{ctx.Locale.Tr "repo.issues.field_set" .Content .NewTitle $createdStr}}
+					{{else}}{{ctx.Locale.Tr "repo.issues.field_changed" .Content .OldTitle .NewTitle $createdStr}}{{end}}
 				</span>
 			</div>
 		{{else if eq .Type 38}}

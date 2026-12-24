@@ -83,7 +83,7 @@ func TestBranchroomPreReceive(t *testing.T) {
 			var response private.Response
 			assert.NoError(t, json.Unmarshal([]byte(respText), &response))
 			assert.Equal(t, http.StatusForbidden, resp.Code)
-			assert.Equal(t, "Branchroom receive denied", response.UserMsg)
+			assert.Equal(t, "Cearta receive denied", response.UserMsg)
 			assert.Empty(t, response.Err)
 			assert.NotContains(t, respText, testSessionKey)
 			assert.NotContains(t, respText, testBearerSecret)

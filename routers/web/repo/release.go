@@ -77,6 +77,7 @@ func calReleaseNumCommitsBehind(ctx stdCtx.Context, repoCtx *context.Repository,
 type ReleaseInfo struct {
 	IsLatest       bool
 	Release        *repo_model.Release
+	Downloads      []releaseDownloadGroup
 	CommitStatus   *git_model.CommitStatus
 	CommitStatuses []*git_model.CommitStatus
 	Reactions      issues_model.ReactionList
@@ -137,6 +138,10 @@ func getReleaseInfos(ctx *context.Context, releases []*repo_model.Release) ([]*R
 	var latestReleaseID int64
 	if latestRelease != nil {
 		latestReleaseID = latestRelease.ID
+		if len(releases) > 0 && !releases[0].IsTag && releases[0].ID != latestReleaseID {
+			latestRelease.Repo = ctx.Repo.Repository
+			ctx.Data["LatestStableRelease"] = latestRelease
+		}
 	}
 
 	mentionsByRelease := make([][]string, len(releases))
@@ -172,7 +177,7 @@ func getReleaseInfos(ctx *context.Context, releases []*repo_model.Release) ([]*R
 
 		rctx := renderhelper.NewRenderContextRepoComment(ctx, r.Repo, renderhelper.RepoCommentOptions{
 			FootnoteContextID: strconv.FormatInt(r.ID, 10),
-		})
+		}).WithEnableHeadingIDGeneration(len(releases) == 1)
 		r.RenderedNote, err = markdown.RenderString(rctx, r.Note)
 		if err != nil {
 			return nil, err
@@ -186,6 +191,7 @@ func getReleaseInfos(ctx *context.Context, releases []*repo_model.Release) ([]*R
 
 		info := &ReleaseInfo{
 			Release:   r,
+			Downloads: groupReleaseDownloads(r.Attachments, true),
 			IsLatest:  r.ID == latestReleaseID,
 			Reactions: reactionsByRelease[r.ID],
 			Contributors: container.FilterSlice(mentionsByRelease[i], func(name string) (*user_model.User, bool) {
@@ -517,7 +523,7 @@ func NewReleasePost(ctx *context.Context) {
 		case release_service.IsErrProtectedTagName(err):
 			ctx.JSONError(ctx.Tr("repo.release.tag_name_protected"))
 		default:
-			ctx.ServerErrorAuto(err)
+			ctx.JSONErrorAuto(err)
 		}
 	}
 
@@ -613,8 +619,9 @@ func EditRelease(ctx *context.Context) {
 	ctx.Data["title"] = rel.Title
 	ctx.Data["content"] = rel.Note
 	ctx.Data["prerelease"] = rel.IsPrerelease
-	ctx.Data["make_latest"] = ctx.Repo.Repository.LatestReleaseID == rel.ID && rel.CanBeLatest()
+	ctx.Data["make_latest"] = repo_model.GetLatestReleaseID(ctx, ctx.Repo.Repository) == rel.ID && rel.CanBeLatest()
 	ctx.Data["IsDraft"] = rel.IsDraft
+	ctx.Data["IsImmutable"] = rel.IsImmutable
 
 	rel.Repo = ctx.Repo.Repository
 	if err := rel.LoadAttributes(ctx); err != nil {
@@ -678,12 +685,16 @@ func EditReleasePost(ctx *context.Context) {
 	switch {
 	case form.MakeLatest:
 		makeLatest = api.MakeLatestTrue
-	case ctx.Repo.Repository.LatestReleaseID == rel.ID:
+	case repo_model.GetLatestReleaseID(ctx, ctx.Repo.Repository) == rel.ID:
 		makeLatest = api.MakeLatestLegacy
 	}
 	if err = release_service.UpdateRelease(ctx, ctx.Doer, ctx.Repo.GitRepo,
 		rel, addAttachmentUUIDs, delAttachmentUUIDs, editAttachments, makeLatest); err != nil {
-		ctx.JSONErrorAuto(err)
+		if errors.Is(err, release_service.ErrImmutableRelease) {
+			ctx.JSONError(ctx.Tr("repo.release.immutable_locked"))
+		} else {
+			ctx.JSONErrorAuto(err)
+		}
 		return
 	}
 	ctx.JSONRedirect(ctx.Repo.RepoLink + "/releases")

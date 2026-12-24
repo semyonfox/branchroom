@@ -34,9 +34,11 @@ import (
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/util"
+	"gitea.dev/modules/web"
 	"gitea.dev/routers/common"
 	"gitea.dev/services/context"
 	"gitea.dev/services/context/upload"
+	"gitea.dev/services/forms"
 	git_service "gitea.dev/services/git"
 	"gitea.dev/services/gitdiff"
 	user_service "gitea.dev/services/user"
@@ -199,7 +201,7 @@ func (cpi *comparePageInfoType) parseCompareInfo(ctx *context.Context, comparePa
 	if err != nil {
 		return err
 	}
-	headGitRepo, err := git.RepositoryFromRequestContextOrOpen(ctx, headRepo)
+	headGitRepo, err := git.RepositoryFromRequestContext(ctx, headRepo)
 	if err != nil {
 		return err
 	}
@@ -527,6 +529,10 @@ func getBranchesAndTagsForRepo(ctx gocontext.Context, repo *repo_model.Repositor
 
 // CompareDiff show different from one commit to another commit
 func CompareDiff(ctx *context.Context) {
+	showCompare(ctx, http.StatusOK)
+}
+
+func showCompare(ctx *context.Context, status int) {
 	comparePageInfo := newComparePageInfo()
 	err := comparePageInfo.parseCompareInfo(ctx, ctx.PathParam("*"))
 	if errors.Is(err, util.ErrNotExist) || errors.Is(err, util.ErrInvalidArgument) {
@@ -594,7 +600,7 @@ func CompareDiff(ctx *context.Context) {
 	ctx.Data["CanCreatePullRequest"] = comparePageInfo.allowCreatePull && !ci.DirectComparison() &&
 		(comparePageInfo.allowEmptyPull || !comparePageInfo.nothingToCompare) &&
 		ctx.Repo.PullRequestCtx.CanCreateNewPull()
-	ctx.HTML(http.StatusOK, tplCompare)
+	ctx.HTML(status, tplCompare)
 }
 
 func downloadCompareDiffOrPatch(ctx *context.Context, ci *git_service.CompareInfo, downloadSuffix string) {
@@ -651,7 +657,8 @@ func (cpi *comparePageInfoType) prepareCreatePullRequestPage(ctx *context.Contex
 
 	ctx.Data["IsDiffCompare"] = true
 
-	if content, ok := ctx.Data["content"].(string); ok && content != "" {
+	// a refused form already has it
+	if content, ok := ctx.Data["content"].(string); ok && content != "" && !web.IsFormSet(ctx) {
 		// If a template content is set, prepend the "content". In this case that's only
 		// applicable if you have one commit to compare and that commit has a message.
 		// In that case the commit message will be prepended to the template body.
@@ -683,6 +690,9 @@ func (cpi *comparePageInfoType) prepareCreatePullRequestPage(ctx *context.Contex
 
 	prConfig := ctx.Repo.Repository.MustGetUnit(ctx, unit.TypePullRequests).PullRequestsConfig()
 	ctx.Data["AllowMaintainerEdit"] = prConfig.DefaultAllowMaintainerEdit
+	if web.IsFormSet(ctx) {
+		ctx.Data["AllowMaintainerEdit"] = web.GetForm[*forms.CreateIssueForm](ctx).AllowMaintainerEdit
+	}
 }
 
 // attachCommentsToLines attaches comments to their corresponding diff lines
@@ -731,7 +741,7 @@ func ExcerptBlob(ctx *context.Context) {
 
 	if ctx.Data["PageIsWiki"] == true {
 		var err error
-		gitRepo, err = git.RepositoryFromRequestContextOrOpen(ctx, ctx.Repo.Repository.WikiStorageRepo())
+		gitRepo, err = git.RepositoryFromRequestContext(ctx, ctx.Repo.Repository.WikiStorageRepo())
 		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return

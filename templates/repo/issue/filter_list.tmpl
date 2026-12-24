@@ -1,6 +1,6 @@
 {{$projectIDs := $.ProjectIDs}}
 {{$projectIDsQuery := SliceUtils.JoinInt64 $projectIDs}}
-{{$queryLink := QueryBuild "?" "q" $.Keyword "type" $.ViewType "sort" $.SortType "state" $.State "labels" $.SelectLabels "milestone" $.MilestoneID "project" $projectIDsQuery "assignee" $.AssigneeID "poster" $.PosterUsername "priority" $.PriorityFilter "checks" $.ChecksFilter "review" $.ReviewFilter "archived_labels" (Iif $.ShowArchivedLabels "true")}}
+{{$queryLink := QueryBuild (print "?" $.ExtraListQuery) "q" $.Keyword "type" $.ViewType "sort" $.SortType "state" $.State "labels" $.SelectLabels "milestone" $.MilestoneID "project" $projectIDsQuery "assignee" $.AssigneeID "poster" $.PosterUsername "priority" $.PriorityFilter "checks" $.ChecksFilter "review" $.ReviewFilter "archived_labels" (Iif $.ShowArchivedLabels "true")}}
 {{$showAllProjects := not $projectIDs}}
 {{$showNoProjectSelected := and (eq (len $projectIDs) 1) (eq (index $projectIDs 0) -1)}}
 
@@ -16,7 +16,7 @@
 {{end}}
 
 <!-- Project -->
-<div class="item ui dropdown jump project-filter {{if not (or .OpenProjects .ClosedProjects)}}disabled{{end}}">
+<div class="item ui dropdown project-filter {{if not (or .OpenProjects .ClosedProjects)}}disabled{{end}}">
 	<span class="text">
 		{{ctx.Locale.Tr "repo.issues.filter_project"}}
 	</span>
@@ -80,10 +80,10 @@
 	{{template "repo/issue/filter_item_pull_status" dict "QueryLink" $queryLink "ChecksFilter" $.ChecksFilter "ReviewFilter" $.ReviewFilter}}
 {{else}}
 	<!-- Priority -->
-	<div class="item ui dropdown jump">
-		<span class="text">
+	<div class="item ui dropdown">
+		<button type="button" class="btn text">
 			{{ctx.Locale.Tr "repo.issues.filter_priority"}}
-		</span>
+		</button>
 		{{svg "octicon-triangle-down" 14 "dropdown icon"}}
 		<div class="menu">
 			<a class="{{if not $.PriorityFilter}}active {{end}}item" href="{{QueryBuild $queryLink "priority" NIL}}">{{ctx.Locale.Tr "repo.issues.filter_priority_all"}}</a>
@@ -98,10 +98,10 @@
 
 {{if .IsSigned}}
 	<!-- Type -->
-	<div class="item ui dropdown jump">
-		<span class="text">
+	<div class="item ui dropdown">
+		<button type="button" class="btn text">
 			{{ctx.Locale.Tr "repo.issues.filter_type"}}
-		</span>
+		</button>
 		{{svg "octicon-triangle-down" 14 "dropdown icon"}}
 		<div class="menu">
 			<a class="{{if eq .ViewType "all"}}active {{end}}item" href="{{QueryBuild $queryLink "type" "all"}}">{{if .PageIsPullList}}{{ctx.Locale.Tr "repo.issues.filter_type.all_pull_requests"}}{{else}}{{ctx.Locale.Tr "repo.issues.filter_type.all_issues"}}{{end}}</a>
@@ -117,10 +117,10 @@
 {{end}}
 
 <!-- Sort -->
-<div class="item ui dropdown jump">
-	<span class="text">
+<div class="item ui dropdown">
+	<button type="button" class="btn text">
 		{{ctx.Locale.Tr "repo.issues.filter_sort"}}
-	</span>
+	</button>
 	{{svg "octicon-triangle-down" 14 "dropdown icon"}}
 	<div class="menu">
 		<a class="{{if or (eq .SortType "latest") (not .SortType)}}active {{end}}item" href="{{QueryBuild $queryLink "sort" "latest"}}">{{ctx.Locale.Tr "repo.issues.filter_sort.latest"}}</a>
@@ -133,6 +133,15 @@
 		<a class="{{if eq .SortType "farduedate"}}active {{end}}item" href="{{QueryBuild $queryLink "sort" "farduedate"}}">{{ctx.Locale.Tr "repo.issues.filter_sort.farduedate"}}</a>
 		<a class="{{if eq .SortType "priority"}}active {{end}}item" href="{{QueryBuild $queryLink "sort" "priority"}}">{{ctx.Locale.Tr "repo.issues.filter_sort.priority"}}</a>
 		<a class="{{if eq .SortType "leastpriority"}}active {{end}}item" href="{{QueryBuild $queryLink "sort" "leastpriority"}}">{{ctx.Locale.Tr "repo.issues.filter_sort.leastpriority"}}</a>
+		{{if and (not .PageIsPullList) .IssueFields}}
+			<div class="divider"></div>
+			<div class="header">{{ctx.Locale.Tr "repo.issues.fields"}}</div>
+			{{range $f := .IssueFields}}
+				{{$asc := printf "field-%d-asc" $f.ID}}{{$desc := printf "field-%d-desc" $f.ID}}
+				<a class="{{if eq $.SortType $asc}}active {{end}}item" href="{{QueryBuild $queryLink "sort" $asc}}">{{$f.Name}} {{svg "octicon-arrow-up" 12}}</a>
+				<a class="{{if eq $.SortType $desc}}active {{end}}item" href="{{QueryBuild $queryLink "sort" $desc}}">{{$f.Name}} {{svg "octicon-arrow-down" 12}}</a>
+			{{end}}
+		{{end}}
 		{{if .ExclusiveLabelScopes}}
 			<div class="divider"></div>
 			<div class="header">{{ctx.Locale.Tr "repo.issues.filter_label"}}</div>

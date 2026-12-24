@@ -1,16 +1,16 @@
-# Trying Branchroom beside GitHub
+# Trying Cearta beside GitHub
 
 You can run a repository here for a while without leaving GitHub, then switch, and still go back.
 
 ## Trial: GitHub stays primary
 
-Migrate the repository with **This repository will be a mirror** ticked. Branchroom then pulls from GitHub every eight hours, or at once with **Synchronize Now** in the repository settings.
+Migrate the repository with **This repository will be a mirror** ticked. Cearta then pulls from GitHub every eight hours, or at once with **Synchronize Now** in the repository settings.
 
 While it is a mirror the repository is read-only here. Pushes are refused, and issues and pull requests are not copied. Everyone keeps working on GitHub.
 
-## Switch: Branchroom becomes primary
+## Switch: Cearta becomes primary
 
-Open the repository settings and choose **Make this repository primary** in the danger zone. Branchroom then:
+Open the repository settings and choose **Make this repository primary** in the danger zone. Cearta then:
 
 1. pulls from GitHub one last time, and stops if that pull fails
 2. turns the mirror into a regular repository you can push to, with pull requests and Actions switched on
@@ -33,3 +33,5 @@ Issues and pull requests opened here are not sent to GitHub.
 It is not two-way sync. At any moment one side is primary and the other is a copy.
 
 Issues and pull requests that were on GitHub are not brought over by the switch. To have them here, migrate the repository without the mirror option.
+
+To bring issues and pull requests across as they change, or to work on both sides at once, use [GitHub sync](github-sync.md) instead. **Make this repository primary** is refused while GitHub sync is connected.

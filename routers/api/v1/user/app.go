@@ -174,6 +174,15 @@ func CreateAccessToken(ctx *context.APIContext) {
 			ctx.APIErrorInternal(err)
 			return
 		}
+		if expires := user_model.GetDoerTokenExpiry(ctx.Doer); expires != 0 {
+			if t.ExpiresUnix > expires {
+				ctx.APIError(http.StatusForbidden, "cannot create an access token that outlives the authenticating token")
+				return
+			}
+			if t.ExpiresUnix == 0 {
+				t.ExpiresUnix = expires // a child of an expiring token expires with it
+			}
+		}
 	}
 
 	if err := branchroom_model.PrepareTokenIdentity(ctx, t.UID, t.AgentIdentity); err != nil {
@@ -296,6 +305,7 @@ func CreateOauth2Application(ctx *context.APIContext) {
 		RedirectURIs:               data.RedirectURIs,
 		ConfidentialClient:         data.ConfidentialClient,
 		SkipSecondaryAuthorization: data.SkipSecondaryAuthorization,
+		EnableDeviceFlow:           data.EnableDeviceFlow,
 	})
 	if err != nil {
 		ctx.APIError(http.StatusBadRequest, "error creating oauth2 application")
@@ -472,6 +482,7 @@ func UpdateOauth2Application(ctx *context.APIContext) {
 		ID:                         appID,
 		RedirectURIs:               data.RedirectURIs,
 		ConfidentialClient:         data.ConfidentialClient,
+		EnableDeviceFlow:           data.EnableDeviceFlow,
 		SkipSecondaryAuthorization: data.SkipSecondaryAuthorization,
 	})
 	if err != nil {

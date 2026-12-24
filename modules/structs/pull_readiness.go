@@ -6,6 +6,7 @@ package structs
 // PullRequestReadiness reports whether a pull request can merge and every reason it can't yet
 type PullRequestReadiness struct {
 	HeadSHA   string `json:"head_sha"`
+	Base      string `json:"base"`
 	Draft     bool   `json:"draft"`
 	Mergeable bool   `json:"mergeable"`
 	// empty when no review is required or given
@@ -22,6 +23,6 @@ type PullRequestReadiness struct {
 	Blockers []string `json:"blockers"`
 	// true when nothing blocks the merge. merge permission is checked separately when merging
 	Ready bool `json:"ready"`
-	// changes whenever the head, a check, a review or the conversation does. also sent as the ETag
+	// changes whenever the head, target branch, a check, a review or the conversation does. also sent as the ETag
 	Fingerprint string `json:"fingerprint"`
 }

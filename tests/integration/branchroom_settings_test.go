@@ -511,7 +511,7 @@ func TestBranchroomWorkspaceRetentionRequiresPhysicalPurgeAfterTransfer(t *testi
 	require.NotNil(t, redirect)
 	assert.Equal(t, branchroomURL, *redirect)
 	page = owner.MakeRequest(t, NewRequest(t, http.MethodGet, branchroomURL), http.StatusOK)
-	assert.Contains(t, page.Body.String(), "Purge the restricted workspaces in Branchroom settings")
+	assert.Contains(t, page.Body.String(), "Purge the restricted workspaces in the repository settings")
 	unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: repository.ID})
 	issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 3})
 	assert.False(t, issue.IsClosed)
@@ -524,7 +524,7 @@ func TestBranchroomWorkspaceRetentionRequiresPhysicalPurgeAfterTransfer(t *testi
 	require.NotNil(t, redirect)
 	assert.Equal(t, settingsURL, *redirect)
 	page = owner.MakeRequest(t, NewRequest(t, http.MethodGet, settingsURL), http.StatusOK)
-	assert.Contains(t, page.Body.String(), "Enable Branchroom and purge them")
+	assert.Contains(t, page.Body.String(), "Turn restricted workspaces on and purge them")
 	setting.Branchroom.Enabled = true
 	owner.MakeRequest(t, NewRequest(t, http.MethodPost, branchroomURL+"/scopes/"+scopeID+"/workspaces/purge"), http.StatusSeeOther)
 	require.NoDirExists(t, store)

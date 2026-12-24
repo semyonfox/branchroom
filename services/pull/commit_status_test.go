@@ -90,6 +90,14 @@ func TestMergeRequiredContextsCommitStatus(t *testing.T) {
 			requiredContexts: []string{"Build*", "Build *", "Build 2t*", "Build 1*"},
 			expected:         commitstatus.CommitStatusSuccess,
 		},
+		{
+			commitStatuses: []*git_model.CommitStatus{
+				{Context: "Build 1", State: commitstatus.CommitStatusSuccess},
+				{Context: "Build [node-20]", State: commitstatus.CommitStatusFailure},
+			},
+			requiredContexts: []string{"Build 1", "Build [node-20]"}, // an invalid glob still gates
+			expected:         commitstatus.CommitStatusFailure,
+		},
 	}
 	for i, c := range cases {
 		assert.Equal(t, c.expected, MergeRequiredContextsCommitStatus(c.commitStatuses, c.requiredContexts), "case %d", i)

@@ -1,3 +1,24 @@
+.file-actions .file-tools {
+  gap: 4px;
+}
+
+@media (width <= 767px) {
+  .file-header .file-header-left,
+  .file-header .file-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .non-diff-file-content .file-header .ui.button {
+    padding-block: 9px;
+  }
+}
+
+.non-diff-file-content .file-header .file-info {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
 .file-view-container {
   padding: 0 !important; /* the file-view itself provides padding */
 }

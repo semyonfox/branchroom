@@ -1,8 +1,8 @@
-# Branchroom implementation plan
+# Cearta implementation plan
 
 - Status: November 2026 review implemented from `fb30e24774`, see `review-2026-11.md`. M0–M1 foundations, M4a–M4h.2a isolated-workspace storage, source policy, restricted Git HTTP read/write, clone handoff/locator rotation, and sealed source-write receive sessions. The M2a–M2c development-only environment plumbing was removed. V1 restricted workspaces not complete
-- Working name: Branchroom
-- Fork status: maintained on this fork only; no Branchroom upstream submission or architecture discussion is planned; a read-only Gitea remote is maintenance reference only
+- Working name: Cearta
+- Fork status: maintained on this fork only; no Cearta upstream submission or architecture discussion is planned; a read-only Gitea remote is maintenance reference only
 - Baseline inspected: `main` at `35786a6ca11c3b9bc5ea852e4aeab42a37fb6d1b` on 19 August 2026
 - Last updated: 8 September 2026
 
@@ -12,7 +12,7 @@ document describes intended behaviour, not a feature that is available.
 
 ## This fork today
 
-Branchroom starts as a clean Gitea fork, not as a partially implemented security
+Cearta starts as a clean Gitea fork, not as a partially implemented security
 product. The inspected baseline has normal Gitea repository hosting, pull requests,
 Actions, Git HTTP and SSH, repository-scoped permissions, and a single configured
 repository root.
@@ -30,7 +30,7 @@ resolution all stay in the public repository.
 
 M1 adds ordered migration 352 and persisted scope, grant, decision, and hash-linked
 audit-event records. A single server-internal evaluator composes an ordinary Gitea
-code-read ceiling with an explicit Branchroom discovery grant. It has no allow cache:
+code-read ceiling with an explicit Cearta discovery grant. It has no allow cache:
 the next evaluation rereads the database, so a committed grant revocation applies to
 the next protected request. The first protected operation, `GetScopeMetadata`, returns
 only safe metadata and turns a denial or unknown scope into the same not-found result.
@@ -91,9 +91,9 @@ M2a–M2c built a sealed development-only encrypted-environment store, an
 environment-reference resolver and a disconnected public-content preflight scanner.
 Nothing outside their own tests called them, so they were removed in November 2026.
 Migration 354 and its two tables stay because migrations cannot be removed, and
-repository deletion clears any rows left in them. Environments now ship in a simpler
-form built on the Actions secret encryption, with revisions, approvals, branch rules,
-read records and environment tokens, see [environments.md](environments.md). The
+repository deletion clears any rows left in them. [Deployment environments](environments.md)
+use the site key to encrypt values and keep revisions, approvals, branch rules,
+read records and environment tokens. The
 separate key management and one-use leases of the M2 design remain future work.
 
 Repository transfer retires every affected scope, revokes its active grants, and
@@ -118,7 +118,7 @@ accepts a ref. The transport accepts only `refs/heads/branchroom/*`, rejects tag
 deletes, and non-fast-forward updates, limits each request to 1 MiB and 45 seconds,
 and has no SSH or LFS equivalent. Revocation blocks a new receive session. A session
 already claimed by the server may finish.
-There is still no SSH, LFS, public Branchroom API, production KMS,
+There is still no SSH, LFS, public Cearta API, production KMS,
 environment-reference integration, materialization CLI, Actions integration, cache
 isolation, or backup enforcement. This is not an end-to-end collaboration boundary.
 
@@ -129,7 +129,7 @@ handlers, and `modules/setting/` for configuration. Build and test guidance live
 in `docs/development.md` and `docs/testing.md`.
 
 This fork is maintained on this fork only. A read-only reference to upstream Gitea
-may help with maintenance releases; no Branchroom upstream submission or
+may help with maintenance releases; no Cearta upstream submission or
 architecture discussion is planned, and a read-only Gitea remote is maintenance
 reference only.
 
@@ -137,7 +137,7 @@ reference only.
 
 Do not change Git itself in v1.
 
-Branchroom keeps ordinary Git repositories ordinary. It adds real access boundaries around work that must stay private:
+Cearta keeps ordinary Git repositories ordinary. It adds real access boundaries around work that must stay private:
 
 - Public code and normal private repositories stay close to upstream Gitea.
 - Restricted source work lives in separate bare Git repositories with separate object stores.
@@ -149,7 +149,7 @@ The product can look like one project to a team. It must not use one shared Git 
 
 ## What we are building
 
-Branchroom is a Git host for teams that need ordinary collaboration most of the time and hard boundaries some of the time.
+Cearta is a Git host for teams that need ordinary collaboration most of the time and hard boundaries some of the time.
 
 It should support:
 
@@ -165,7 +165,7 @@ The first useful story is simple:
 1. A maintainer creates a restricted security branch from public main.
 2. The security group reviews it and runs private CI.
 3. A release manager checks what will become public.
-4. Branchroom publishes only the approved patch, notes, and advisory.
+4. Cearta publishes only the approved patch, notes, and advisory.
 
 ### A restricted branch is a workspace, not a ref
 
@@ -225,13 +225,13 @@ The encrypted environment store holds revision 42. A policy decision controls wh
 
 ### What this does not solve
 
-An authorized person can copy plaintext after receiving it. A malicious workflow can try to send a secret over the network. Branchroom stops new access after a grant is revoked and reduces accidental leaks. It cannot take back copied data.
+An authorized person can copy plaintext after receiving it. A malicious workflow can try to send a secret over the network. Cearta stops new access after a grant is revoked and reduces accidental leaks. It cannot take back copied data.
 
 Arbitrary private directories inside an ordinary public clone also stay out of v1. That needs a different Git view for each reader, which means rewritten history or a hardened custom Git gateway. Start with a restricted branch or an explicit private overlay.
 
 ## Threat model and failure behaviour
 
-Branchroom protects restricted work from public users, ordinary repository
+Cearta protects restricted work from public users, ordinary repository
 collaborators, organization members without a grant, API tokens and deploy keys
 without a grant, Actions jobs outside the scope, and every secondary read surface
 that Gitea exposes.
@@ -286,13 +286,13 @@ A team name such as "core team" is not a permission by itself. The policy must s
 | Publish          | Move selected restricted work into public history.          | A release manager publishes a security patch. |
 | Manage policy    | Create scopes, grants, revocations, and retention rules.    | A project owner adds a reviewer.              |
 
-Branchroom starts with deny by default. A scope grant can only narrow ordinary Gitea repository access. It never gives someone broader repository access than Gitea already allows.
+Cearta starts with deny by default. A scope grant can only narrow ordinary Gitea repository access. It never gives someone broader repository access than Gitea already allows.
 
 ### Policy evaluator contract
 
 Handlers should ask one server-internal evaluator instead of reading grants
 themselves. Its input must include the authenticated identity, the ordinary Gitea
-repository permission, the requested Branchroom action, resource and scope IDs,
+repository permission, the requested Cearta action, resource and scope IDs,
 protocol or UI surface, and relevant conditions such as workflow, ref, runner,
 environment revision, and expiry.
 
@@ -309,7 +309,7 @@ values. If it cannot record a protected decision, it denies it.
 1. An owner creates a restricted workspace from a chosen public main SHA.
 2. Only approved users, teams, and jobs can find it, clone it, read its PRs, or see its checks.
 3. The release role freezes the chosen restricted head.
-4. Branchroom produces a publication preview.
+4. Cearta produces a publication preview.
 5. An approved release action applies the chosen patch to public main or a release branch.
 6. The product keeps or removes the restricted workspace under its retention policy.
 
@@ -329,9 +329,9 @@ A deployment job gets a one-use lease. It can materialize a named revision only 
 
 ## Architecture
 
-Gitea remains the host for normal repository work. Branchroom adds a policy layer and routes every protected operation through it.
+Gitea remains the host for normal repository work. Cearta adds a policy layer and routes every protected operation through it.
 
-    Gitea web and API                 Branchroom policy service
+    Gitea web and API                 Cearta policy service
     Gitea Git HTTP and SSH       <->  scopes, grants, decisions, leases,
     Gitea Actions scheduler            revocations, audit events
 
@@ -349,10 +349,10 @@ Both Git smart HTTP and SSH must ask the same policy code before Git advertises 
 
 The plan builds on the existing permission calculation. It does not replace it.
 `GetDoerRepoPermission` already handles ordinary users and task-specific Actions
-identities. A Branchroom allow must be an additional, narrower decision after the
+identities. A Cearta allow must be an additional, narrower decision after the
 existing Gitea permission ceiling.
 
-| Concern                | Current seam in this checkout                                                                                             | Required Branchroom work                                                                                                                    |
+| Concern                | Current seam in this checkout                                                                                             | Required Cearta work                                                                                                                    |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | Repository permissions | `models/perm/access/repo_permission.go`, especially `GetDoerRepoPermission`                                               | Compose a scope decision with existing user, organization-team, deploy-key, Actions-user, repository-unit, and token rules.                 |
 | Git over smart HTTP    | `routers/web/repo/githttp.go`, especially `httpBase`                                                                      | Decide and route the workspace before ref advertisement or RPC. Test upload-pack, receive-pack, archive, and anonymous paths.               |
@@ -369,7 +369,7 @@ The feature must use a single policy interface in server code. Page handlers,
 transport handlers, background jobs, and storage adapters may call it, but none may
 reimplement grant matching locally.
 
-### New Branchroom services
+### New Cearta services
 
 - Policy evaluator for scopes, grants, conditions, leases, and revocation.
 - Restricted store manager for creation, public-base import, promotion, and retention.
@@ -437,8 +437,8 @@ A runner that can read production data is part of the production boundary.
 ### Avoid an existing naming collision
 
 Gitea already has an Actions feature named "scoped workflows." It controls where
-workflow definitions come from. It is not a confidentiality boundary. Branchroom
-must use a distinct model, route, configuration, and UI name such as "Branchroom
+workflow definitions come from. It is not a confidentiality boundary. Cearta
+must use a distinct model, route, configuration, and UI name such as "Cearta
 scope" or "restricted workspace" so a reviewer cannot mistake one for the other.
 
 | Job type          | Allowed access                                                                  | Default safety rule                                 |
@@ -494,7 +494,7 @@ then removes the clone remote. The test checks bare repositories, matching copie
 refs, separate object directories, no alternates, no remote, no shared object files,
 and a new restricted commit/tree/blob that the public store cannot read. M0b.2 adds
 the meaningful route-level regression tests before a logical workspace exists. It
-does not test Branchroom authorization: there is no workspace URL, mapping, or
+does not test Cearta authorization: there is no workspace URL, mapping, or
 policy decision yet.
 
 Work:
@@ -560,7 +560,7 @@ API after the server policy API exists.
 
 The M1 exit gate remains open: current policy coverage is limited to discovery
 metadata and a deliberately narrow owner grant-management path. There is no public
-Branchroom API, and no restricted workspace transport has been wired to the evaluator.
+Cearta API, and no restricted workspace transport has been wired to the evaluator.
 Before any Actions, API, or Git surface uses task grants, it must resolve the actor,
 ordinary permission ceiling, and workflow facts from Gitea's authenticated context
 rather than accepting caller-supplied values.
@@ -844,7 +844,7 @@ OAuth2 JWTs in either Basic credential position and Actions tokens are refused.
   lookup or ordinary hook dispatch. SSH and LFS have no write route.
 - Claim is the receive authorization boundary. Revoking a grant, changing ordinary
   permission, retiring a workspace, or transferring the repository blocks a new
-  receive session. One already claimed session may finish, but disabling Branchroom
+  receive session. One already claimed session may finish, but disabling Cearta
   rejects it in the hook. Interrupted claimed sessions are reconciled as failed.
 
 #### Remaining V1 receive work
@@ -872,7 +872,7 @@ Work:
   attachments. Unsupported operations must reject a restricted workspace clearly.
 - Restricted reviews use the workspace's public base and a pinned source
   revision. Clone access gates reading, and a direct review grant gates writing.
-  Review history stays on Branchroom's scoped pages.
+  Review history stays on Cearta's scoped pages.
 - Test direct storage URLs, cache keys, index queries, and backup jobs as
   authorization boundaries, not only web pages.
 
@@ -893,11 +893,11 @@ grant, source read access and repository code write access gate preview,
 approval and publishing. The approver can publish their own approval.
 
 - The preview freezes the restricted head and public target. The target must
-  already be an ancestor of the restricted head. Branchroom renders the whole
+  already be an ancestor of the restricted head. Cearta renders the whole
   proposed diff and refuses oversized diffs and Git LFS pointers.
 - Approval pins both heads and the proposed commit SHA. A branch-head change
   or a revoked or expired approving grant requires a new approval.
-- Branchroom constructs a single unsigned commit in a disposable repository
+- Cearta constructs a single unsigned commit in a disposable repository
   from the public target and the approved tree. It pushes as the publisher
   through the normal public hooks with a lease on the target. A retry records
   a candidate already on the branch without pushing again.
@@ -919,7 +919,7 @@ Work:
 - Add task grants that name exact repository, scope, environment, tools, network
   rights, and expiry. Agents begin with no restricted access.
 - Keep GitX preflight separate from authorization. Record its declared tool
-  permissions and the Branchroom decision in the audit trail.
+  permissions and the Cearta decision in the audit trail.
 - Define scope-separated backup, restore, key recovery, and deletion procedures.
   Restore drills must show that public and restricted stores do not become joined.
 - Add redacted metrics, operational alerts, a rebase and upgrade runbook, and an
@@ -936,6 +936,311 @@ Verification:
 
 Exit gate: restricted agents cannot leave their task scope. Recovery restores each
 store without widening access. An independent review closes the major findings.
+
+### M6 delivery plan for Cearta as the primary forge
+
+Proposed 24 December 2026. Start with one writable forge per repository.
+People and agents should be able to go from a task to a reviewed, tested
+commit even when GitHub is unavailable. GitHub can remain the upstream during
+migration or receive a copy after cutover. Leave unrestricted two-way editing
+out of the primary path.
+
+**Source boundary.** The checkout at `334b69946e` contains the merge queue,
+Actions and [forge import](forge-import.md). The rc.13 patch adds GitHub sync,
+task agents, runner setup, the issue table and native CLI work against a
+different tree. It does not apply cleanly here. Paths below for those features
+refer to the patch. The rehearsal used an rc.14 server and rc.12 CLI. First
+locate the matching release revisions, compare the affected functions and
+reproduce each failure there. Repeat client failures with a matched CLI.
+Do not apply the release patch wholesale or assume a patch omission survived
+into rc.14.
+
+#### Evidence and limits
+
+- Nine isolated runs landed 243 changes with one successful PR check per
+  head (242 opens and one synchronisation) and 243 successful `merge_group`
+  runs matching the landed commits. PR runs record the head but may execute
+  a temporary merge. A separate incompatible pair passed individually. The
+  queue landed the first and rejected the second.
+- On SQLite in memory-backed storage with one account, one repository and
+  one three-slot runner, eight short checks took 36.83 s to queue and land
+  serially, 16.95 s at depth four and 11.85 s grouped by four. Enqueue p95
+  rose from 1.12 s to 9.52 s at depth four without grouping. These small
+  samples motivate tracing lock contention.
+- With forge and runner capped at 0.65 and 0.35 CPU respectively, depth and
+  minimum group eight, the 100-change queue took 432.42 s including admission.
+  From resume it took 416.80 s and consumed 266.25 forge and 13.36 runner
+  CPU seconds. At least 768 preview refs were rewritten. Observation began
+  after 21 landings. Four target updates rewrote 75, 71, 66 and 63 previews.
+- With a 15-minute instead of one-minute minimum-group timeout, 96 changes
+  drained in 344.84 s after admission, using 219.94 and 12.32 CPU seconds.
+  Twelve pushes landed eight each with 528 preview writes. Run order, load
+  and divisibility changed too. Neither comparison isolates the timer or
+  attributes CPU to previews. Neither tests concurrent identities.
+- All 23 MCP tools were exercised. Keep the existing Git and jj submission,
+  concurrent push rejection, owner checks, push options, agent audit and
+  revocation, gated deployments, restricted review and publication, and
+  release-only reads. The rehearsal covered selected paths with synthetic
+  jobs. It did not establish tenant isolation, audit integrity, model
+  behaviour, SSH, Sapling, encrypted environment handling or production scale.
+
+#### 1. Pin the reviewed change first (P0)
+
+Start in the release tree with `tests/integration/github_fake_test.go` and
+`tests/integration/github_sync_test.go`. Map a same-repository child PR at A,
+squash its parent, retarget and restack the child to B, then deliver the old
+GitHub payload twice. Assert the branch, pull head, API and diff remain at B.
+Try direct merge, automatic merge and queue admission with the old review.
+All must refuse. This is the first slice, before optimising any worker.
+
+In `services/githubsync/import.go`, both creation and refresh call
+`updatePullHead`. The patch writes the remote SHA to a non-mirror pull ref
+without an expected old value, then computes the merge base. The fast-forward
+policy in `refs.go` does not protect this separate write.
+
+1. Resolve the mapped source repository, branch and base before applying
+   metadata. Compare the last reconciled head, current source tip, pull ref
+   and incoming SHA. Defer missing objects. For a local branch require the
+   incoming head to match the current tip. Preserve fork identity and the
+   mirror-owned fetch path. Never match a fork by branch name alone.
+2. On divergence preserve both versions, expose a conflict with both SHAs
+   and block publication. For an agreed update verify the base and use a
+   conditional ref update. Re-read after a race or crash before advancing
+   the mapping in `models/repo/github_sync.go`. A repeat must converge or
+   remain blocked. Never repair by force.
+3. Recheck the source, diff head, expected head and base at merge and in
+   `services/mergequeue/service.go` and `services/pull/merge_queue.go`.
+   Invalidate obsolete approvals and candidates. Require fresh review where
+   policy demands it and checks on the exact new candidate. Test a push
+   during import, a changed base, a fork, an absent object and a clean
+   fast-forward. Exit when a reconciled B can land once and A cannot.
+
+#### 2. Establish ownership and reconcile GitHub (after 1)
+
+Use the existing modes in `services/githubsync/sync.go` and the settings
+preflight in `routers/web/repo/setting/github_sync.go`.
+
+| Operating state | Ref and discussion ownership | CI and landing |
+| --- | --- | --- |
+| Follow | GitHub owns both. Local issues and PRs are refused | GitHub only |
+| Code both ways | Ref exchange, discussions still upstream | Keep GitHub in charge during transition |
+| Full sync rehearsal | Both accept edits, reconcile mapped objects only in a fixture | Pick one CI owner and one merge endpoint |
+| Cearta primary (proposed) | Cearta owns refs, tasks, reviews and merges. Optional outbound projection | Cearta checks and queue only |
+
+A disconnected native repository is the first primary mode. Add outbound
+projection only once it can refuse upstream drift. Full sync exported edits
+but a local squash appeared closed and unmerged, and the child retained its
+old base. A regular local merge and an upstream squash were recognised.
+
+- In `import.go`, `export.go` and `services/pull/stack_rebase.go`, persist
+  source IDs, last agreed base and head, merge method and landed SHA. Compare
+  both sides against the last agreement. Retarget children in stack order,
+  read back each change and stop on conflicting edits. Distinguish closed,
+  provider-confirmed merged and landed elsewhere. Link the actual commit
+  when GitHub cannot represent a squash. Never issue a second merge.
+- Extend the existing markers and hashes in `text.go`. Allocate mappings
+  before rendering references. Translate local issue and PR references in
+  descriptions and comments both ways using parsed Markdown. Preserve code,
+  URLs and qualified references. Keep unresolved links pointed at their
+  source where visible. Test simultaneous allocation of the same number,
+  reruns with no echo, partial export and edits on both sides.
+- Preflight visibility, workflow write scope, labels, review identity,
+  status provider and unsupported fields. Retain private-to-public refusal
+  and divergent tag protection. Show imported reviews as unofficial and
+  checks with origin and SHA. Never treat a matching name as local approval.
+  Report missing labels or map them explicitly. Reject a connection that
+  cannot enforce its selected ownership.
+- In `routers/api/v1/github_webhook.go` and `services/githubsync/{sync,client}.go`,
+  keep signature verification and the per-repository lock. Deduplicate
+  deliveries, coalesce object IDs, fetch current state and checkpoint pages.
+  Give deltas priority over periodic repair, with a fair turn for each
+  repository sharing a provider budget. Skip unchanged review and comment
+  pages using validators. The patch stops below a fifth of quota. All 91
+  connections in one observation paused together. Respect reset and retry
+  headers, stagger resumption and expose last success, lag, next attempt,
+  reserve pause and errors separately. Replay duplicates, reordered and
+  missed deliveries, secondary limits and a noisy neighbour. No calls
+  during enforced backoff and no starved repository after recovery.
+
+#### 3. Wire one trusted check path and recover lost work (after 1, use 2 for connected repositories)
+
+1. Enable Actions, review [workflow compatibility](github-actions-compatibility.md)
+   and register an isolated repository runner. Verify heartbeat, labels,
+   available slots and a real checkout. Use separate pools for untrusted PRs,
+   trusted builds and approved deployments. No deploy credentials in PR jobs.
+   Keep the release runner matching in `services/actions/runner_match.go`.
+   Distinguish no matching runner, offline, busy and awaiting approval in
+   authorised PR and job views.
+2. Run the same required job on `pull_request` and `merge_group`. Verify
+   both reported contexts before enabling protection and **Require merge
+   queue**. `MergeQueueRequiredContexts` maps e.g. `test (pull_request)` to
+   `test (merge_group)`. Check out the event SHA. Keep deployment on the
+   protected landed ref behind [environment approval](environments.md).
+   Reserve push jobs for distinct work. Warn about overlapping trigger
+   filters and workflows on both providers. Outbound pushes and PRs ran
+   twice in rehearsal. Inbound pushes suppressed local CI. Ignore echoes
+   and untrusted imports, require explicit local admission for imported
+   work and prove one run per intended event at the chosen provider.
+3. Trace `NewPullRequest` in `services/pull/pull.go` through the post-transaction
+   notification to `services/actions/notifier.go` and `services/actions/notifier_helper.go`.
+   SIGTERM left one of 97 saved PRs without a run until an empty commit.
+   The exact loss point is unknown. Persist event intent with the PR and
+   reconcile incomplete intents at startup and periodically. Reuse workflow
+   filtering, fork approval and permission checks. Deduplicate run creation
+   by repository, event occurrence, PR or ref, workflow revision and SHA.
+   Record intentional skips separately and preserve explicit reruns.
+4. Inject stops before and after commit, notification, run insertion and
+   acknowledgement. Replay concurrently. Require one eligible run without
+   another push, zero unauthorised runs and no missing check counted green.
+   Exercise queue publication interrupted after Git succeeds using existing
+   `RestoreInterruptedMerge`. Reconcile against the actual target before retry.
+
+#### 4. Connect people, agents and clients (after 3)
+
+- **Solo.** Start with a native repo, a passing workflow, minimum group one
+  and no artificial wait. Offer the queue when protection needs it. Keep
+  ordinary reviewed-head PR merge available where policy allows.
+- **Team.** Require owners and fresh approvals on protected paths. Test
+  unmatched owners and changed heads. Keep restricted work in its separate
+  workspace through private review and explicit publication. Verify the
+  published tree and new commit, unchanged main, grant revocation and
+  release-only access without source or archive access.
+- **Agents.** Reuse `services/taskagent/{notifier,run}.go` and
+  `routers/api/v1/repo/issue_agent_run.go`. A writer assigns a configured bot
+  to an issue. Dispatch a trusted workflow with issue and run IDs only.
+  Its job claims the sponsored, expiring repository token once. Read task
+  data as untrusted input, push a topic branch, link a PR, wait through
+  [MCP](mcp.md) or REST and report the outcome. Task completion grants no
+  merge authority. Narrow the existing repository grant to the required
+  ref and tools before unattended scale. Share quotas across transports.
+  Verify duplicate assignment, retry with a new attempt, cancellation,
+  expiry, cross-repository denial, no bot recursion and retained attribution.
+- **Client contracts.** In `web_src/js/components/IssueTable.vue` serialise
+  numeric edits for `routers/web/repo/issue_table_edit.go`. A number returned
+  400 while a string persisted. Extend `tests/e2e/issue-table.test.ts` for
+  zero, decimals, clearing, reload and stale 409. In `routers/api/mcp/tasks.go`
+  document and validate REST integer priorities alongside existing names
+  and numeric strings. Reject invalid values with a field error.
+- **CLI.** Check `cli/stack/stack.go` against `routers/api/v1/repo/pull_stack.go`.
+  Empty layers refused the last Git PR. Permit a singleton only after
+  verifying its identity, reviewed head and target, with normal merge gates.
+  Test concurrent pushes, squash, rebase and cleanup only of unchanged,
+  landed local branches. In `cli/release.go` create a missing destination
+  before temporary files or report an actionable error. Verify archive
+  integrity and refusal for an unwritable destination.
+
+#### 5. Reduce queue work before increasing depth (after 3)
+
+Instrument each change separately. Keep [FIFO and exact prefix checks](merge-queue.md)
+throughout. Compare [GitHub merge groups](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue)
+and [GitLab merge trains](https://docs.gitlab.com/ci/pipelines/merge_trains/)
+for event handling and invalidation.
+
+1. **Admission.** In `routers/api/v1/repo/{pull,pull_merge_queue}.go` distinguish
+   recalculation from permanent rejection. Replace the transient 405 with
+   a documented pending code and retry hint. Preserve expected-head checks
+   and return the existing entry for an identical retry without changing
+   its position. Reject a different head. Race retries
+   with a rule edit and a new head. Only one entry may survive.
+2. **Refresh.** Trace the immediate and post-receive paths at
+   `services/pull/merge.go:204` and the base scan at `services/pull/pull.go:586`.
+   Count distinct generations separately from duplicate notifications.
+   Coalesce by repository, base generation, PR and head. Supersede obsolete
+   previews, prioritise active reviews and the next queue window, and age
+   remaining work into service. Expose stale previews and refresh on demand.
+   Preserve head synchronisation, conflict detection and review invalidation.
+3. **Locking.** `handleBranch` in `services/mergequeue/mergequeue.go` holds
+   the same branch lock as `Enqueue` through `processQueue`. Measure wait
+   and hold separately. Reserve an ordered prefix under lock, prepare Git
+   objects outside it, then re-lock before exposing refs or starting jobs.
+   Validate reservation, order, base, heads, permissions and rule revision
+   again at publication. Allow tail appends. Expire abandoned reservations.
+   Race two workers, dequeue, retarget, revoke, restart and direct target
+   push. Discard invalid suffixes and cancel their jobs via
+   `services/actions/cancel.go`. Late results must have no effect.
+4. **Batching.** `mergeReadyEntries` times from `CreatedUnix`. Old entries
+   flushed groups of 4, 4, 5 and 3 despite a large backlog. Trial a two-second
+   window from the first green prefix while more checks are in flight.
+   Flush immediately when full, alone or out of possible followers. Bound
+   extra delay per ready prefix even after restart. Never reset the deadline
+   on arrivals. Compare against fixed grouping with sparse and failing tails.
+5. **Depth and fairness.** `buildEntries` uses `MaxEntriesToBuild`.
+   [ADR 0002](../adr/0002-simulate-adaptive-merge-queue-depth.md) keeps
+   `Estimate.Depth` in simulation. Replay observed durations and failures
+   first, then log shadow decisions. Cap speculation by the configured
+   limit, compatible free slots and wasted runner minutes. Reduce it after
+   invalidations. Keep fixed depth as fallback. Schedule fairly across
+   tenants and repositories at `CreateTaskForRunner` in `models/actions/task.go`.
+   Keep the pick limiter in `services/actions/task.go`, reserve
+   interactive capacity and cap active attempts per sponsor. Preserve FIFO
+   within each branch.
+6. **Build reuse.** A separate GCC replay compiled 36 instead of 228 objects
+   with identical executable hashes, averaging 1.52 versus 5.41 CPU seconds.
+   Trial immutable outputs keyed by trust domain, source, dependencies,
+   toolchain, platform and flags. Reject untrusted writers and mismatched
+   digests. Compare cold and warm outputs. Always run candidate integration
+   checks and never copy a green verdict.
+7. **Readers.** Two hundred empty queue reads at eight in flight took 3.20 s
+   and 0.79 forge CPU seconds. Start with conditional snapshots in
+   `routers/api/v1/repo/pull_merge_queue.go` invalidated by queue transitions and
+   `services/mergequeue/notify.go`. Share computation per branch and visibility,
+   reauthorise each read and mutation, and sequence updates. Add streaming
+   only if needed. Test reconnect gaps, revoked readers and slow consumers
+   against fresh snapshots. Never cache permission to merge.
+
+#### 6. Prove capacity and rehearse cutover (after 2 to 5)
+
+These are proposed release gates, not measured capacity. Run at least five
+interleaved baseline and candidate trials with identical limits, host load
+recorded and ref monitoring from before admission. Report p50 and p95 for
+PR creation, enqueue, lock wait and hold, dispatch, first green, landing and
+preview age. Separate preparation, admission and drain. Count Git processes,
+ref writes, SQL time, queue age, throttling, duplicate and missing runs,
+cancel latency, invalidated minutes, cache hits, sync lag and quota by pool.
+Use bounded metric labels and correlate redacted traces by event and run.
+
+| Fixture | Initial budget |
+| --- | --- |
+| Same 100 short jobs per stage, capped as above | Median drain at most 360 s, at most 2.3 forge and 0.15 runner CPU seconds per landing during drain, at most 550 preview writes |
+| Eight concurrent admissions and sparse arrivals | Enqueue p95 below 2 s, lock hold p95 below 250 ms, no batching wait for one, inactive previews current within 60 s of quiescence |
+| 200 authorised observers of one stable branch | Below 0.4 forge CPU seconds per update including delivery, p95 freshness below 2 s |
+| Restart and provider outage | Recover eligible intents within 60 s of readiness, no duplicate side effects, local landing independent of upstream availability |
+
+Repeat on persistent PostgreSQL with 1, 10, 50, 100, 200 and 400 distinct
+sponsored clients across one hot branch, many branches and multiple tenants.
+Run sustained arrivals for 30 minutes per level with mixed reads, writes,
+real builds, 0%, 5% and 20% failures, runner loss and cancellation. Measure
+arrival versus completion rate, per-tenant p95 and recovery after overload.
+At the advertised tier require stable backlog, no starvation, interactive
+p95 below twice the unloaded baseline and zero incorrect landings or access
+leaks. Bound excess admission with retry hints. Publish only tested capacity.
+
+1. Inventory mirror, external synchroniser, webhook, CI and merge writers
+   per ref. An external synchroniser can propagate branches, tags and
+   deletions in both directions. Actual overlap needs an operator check.
+   Exclude the pilot from competing writers before promotion. Preserve
+   backups independently of replication.
+2. Rehearse [migration](forge-import.md) in isolation. Compare ref tips,
+   LFS hashes, wiki, releases, issue and PR mappings, teams, branch rules
+   and the migration report. Keep imported hooks disabled. Recreate required
+   integrations deliberately. Test a restore and record the last agreed tips.
+3. With owner approval, freeze writes, drain jobs, take a final delta,
+   verify parity and switch remotes, CI, hooks and protections together.
+   Canary one solo repository, then a team, then bounded agent cohorts.
+   Enable optimisations independently after a clean observation period.
+4. On drift, duplicate CI, missing checks, isolation failure or sustained
+   budget breach, stop expansion. Disable the offending optimisation first.
+   For ownership rollback freeze both sides, preserve new commits and
+   discussion deltas, reconcile against the checkpoint and verify parity
+   before restoring the former writer and CI. Keep conflicts read-only for
+   explicit resolution. Never force-push, replay deployments or bypass gates.
+
+**Decisions before rollout.** Choose the pilot and cutover owner, whether
+GitHub needs an outbound copy or continued upstream collaboration, who may
+approve protected changes and deployments, and the runner spend and latency
+target for the first supported agent tier. Default to disconnected primary,
+human approval for protected team changes and fixed depth until the trials
+justify more.
 
 ## Security gates
 
@@ -965,10 +1270,10 @@ must be added to this inventory before it is enabled.
 | Web and API                      | `routers/web/` and `routers/api/`                                                  | Lists, counters, pages, raw files, archives, diffs, blame, autocomplete, and pagination hide inaccessible work before response construction.                                                       |
 | Search, feeds, and notifications | Search models, `services/feed/`, and notification handlers                         | An inaccessible workspace contributes no name, count, ID, link, payload, or timing clue.                                                                                                           |
 | Webhooks                         | `services/webhook/`                                                                | Creation, delivery, replay, payload persistence, retry, and diagnostics inherit the scope.                                                                                                         |
-| Restricted review routes         | `routers/web/repo/branchroom_review.go`                                           | A revoked or ungranted reader, impersonated session, or anonymous caller gets the same 404. Creating reviews, adding revisions and submitting responses also require a live direct review grant. |
-| Restricted review secondary views | Branchroom-owned review, revision and response tables                             | The full review cycle leaves ordinary issue, comment, notification, feed and webhook-task rows unchanged. |
-| Publication preview and approval | `TestBranchroomPublication` | Restricted routes show the proposed diff and live review status. Changes to either head or revocation of the approving grant make the approval stale. |
-| Publication isolation and retry | `TestBranchroomPublication` | The public branch gets the approved tree without restricted commits or omitted blobs. A duplicate request and a retry after the ref moves do not push again. The public secret scanner can reject the candidate. |
+| Restricted review routes         | `routers/web/repo/branchroom_review.go`                                            | A revoked or ungranted reader, impersonated session, or anonymous caller gets the same 404. Creating reviews, adding revisions and submitting responses also require a live direct review grant.   |
+| Other restricted review views    | Cearta-owned review, revision and response tables                              | The full review cycle leaves ordinary issue, comment, notification, feed and webhook-task rows unchanged.                                                                                          |
+| Publication preview and approval | `TestBranchroomPublication`                                                        | Restricted routes show the proposed diff and live review status. Changes to either head or revocation of the approving grant make the approval stale.                                              |
+| Publication isolation and retry  | `TestBranchroomPublication`                                                        | The public branch gets the approved tree without restricted commits or omitted blobs. Duplicates and retries after a ref move do not push again. The public secret scanner can reject the tree.    |
 | Actions                          | Actions models, services, and storage                                              | Logs, artifacts, caches, coverage, statuses, runner diagnostics, and job tokens cannot cross the scope.                                                                                            |
 | Object storage and backups       | Storage adapters and deployment jobs                                               | A signed or direct object URL, backup, restore, garbage collector, or cache key cannot bypass the policy or combine stores.                                                                        |
 
@@ -981,20 +1286,20 @@ must be added to this inventory before it is enabled.
 | GitLab   | Short-lived job tokens, environment-scoped file variables, project allowlists.                  | A protected branch is not an isolated confidential object store.                             |
 | Forgejo  | Runner scoping and the clear warning that host runners are not a security boundary.             | Exact GitHub Actions behavior should not become a product promise.                           |
 | Gerrit   | Separate rights for access, review, approval, and submit.                                       | Private changes are unsafe for embargoed fixes when commits share a repository object store. |
-| OneDev   | First-class job configuration and private build inputs.                                         | It is not the starting base. Branchroom stays Go and Gitea-based.                            |
+| OneDev   | First-class job configuration and private build inputs.                                         | It is not the starting base. Cearta stays Go and Gitea-based.                            |
 
 ## Where GitX fits
 
 GitX stays standalone at first.
 
-GitX helps people inspect and pin developer tools before they run. Branchroom controls source, reviews, environment files, and workload access. They solve different problems.
+GitX helps people inspect and pin developer tools before they run. Cearta controls source, reviews, environment files, and workload access. They solve different problems.
 
 The first integration can be small:
 
-1. A scoped Branchroom job runs GitX preflight before it runs a repository tool.
+1. A scoped Cearta job runs GitX preflight before it runs a repository tool.
 2. The job audit records the pinned source, declared tool permissions, policy decision, and task identity.
 
-GitX is not the secret boundary. Its current permission declarations warn people, but they do not sandbox code. Branchroom still needs isolated runners and narrow leases.
+GitX is not the secret boundary. Its current permission declarations warn people, but they do not sandbox code. Cearta still needs isolated runners and narrow leases.
 
 ## Not in v1
 
@@ -1013,7 +1318,7 @@ Research later:
 Restricted stores must not overlap public repositories, local storage, CustomPath or
 StaticRootPath. Local imports cannot read from the restricted root. `gitea dump`
 excludes restricted stores, which need a separate backup. MSSQL is unsupported when
-Branchroom is enabled.
+Cearta is enabled.
 
 Server-side hooks and runners on the same host can read restricted stores as the service
 account. Moving the executable, configuration or restricted root requires regenerating
@@ -1021,7 +1326,7 @@ the installed receive hooks.
 
 - Track Gitea releases closely in this fork. Keep the fork delta small, package the
   changes cleanly, and test every rebase before shipping. A read-only upstream remote
-  is a maintenance choice only. Branchroom changes stay in this fork.
+  is a maintenance choice only. Cearta changes stay in this fork.
 - Start self-hosted or single-tenant. Do not add hosted multi-tenant work until storage, tenancy, keys, audit retention, and abuse controls each have an owner.
 - Test backups and recovery for public repositories, restricted repositories, encrypted environment revisions, policy data, and key recovery separately.
 - Threat model every new scoped service. Pay for an external review before an internet-facing beta exposes restricted Git transport.
@@ -1041,7 +1346,7 @@ These choices do not change the v1 design. They set the first deployment shape.
 | Deployment                 | Self-hosted or single-tenant.                                                                                                   |
 | Identity                   | Native Gitea users and organization teams. Add SSO and SCIM after scope rules settle.                                           |
 | Key provider               | Deferred: no provider for self-hosted Git-only V1; decide only if environment materialization returns to scope.                 |
-| Naming                     | Keep Branchroom as a working name. Keep code and protocol names easy to rename later.                                           |
+| Naming                     | Keep Cearta as a working name. Keep code and protocol names easy to rename later.                                           |
 | Restricted source identity | A user-facing restricted workspace backed by a new physical bare repository. It is never a hidden ref in the public repository. |
 | Public-base import         | Copy into the restricted store without Git alternates, hard links, shared packs, shared indexes, or shared LFS storage.         |
 | Promotion                  | Freeze both SHAs and apply one server-controlled patch or cherry-pick to the public target. Do not promote a ref.               |

@@ -26,11 +26,7 @@ import type EasyMDE from 'easymde';
 import type Dropzone from '@deltablot/dropzone';
 import {localUserSettings} from '../../modules/user-settings.ts';
 
-/**
- * validate if the given textarea is non-empty.
- * @param {HTMLTextAreaElement} textarea - The textarea element to be validated.
- * @returns {boolean} returns true if validation succeeded.
- */
+/** validate if the given textarea is non-empty. */
 export function validateTextareaNonEmpty(textarea: HTMLTextAreaElement) {
   // When using EasyMDE, the original edit area HTML element is hidden, breaking HTML5 input validation.
   // The workaround (https://github.com/sparksuite/simplemde-markdown-editor/issues/324) doesn't work with contenteditable, so we just show an alert.
@@ -48,14 +44,7 @@ export function validateTextareaNonEmpty(textarea: HTMLTextAreaElement) {
   return true;
 }
 
-type Heights = {
-  minHeight?: string,
-  height?: string,
-  maxHeight?: string,
-};
-
 type ComboMarkdownEditorOptions = {
-  editorHeights?: Heights,
   easyMDEOptions?: Omit<EasyMDE.Options, 'toolbar'> & {toolbar?: ReadonlyArray<string>},
 };
 
@@ -114,13 +103,6 @@ export class ComboMarkdownEditor {
     await this.switchToUserPreference();
   }
 
-  applyEditorHeights(el: HTMLElement, heights: Heights | undefined) {
-    if (!heights) return;
-    if (heights.minHeight) el.style.minHeight = heights.minHeight;
-    if (heights.height) el.style.height = heights.height;
-    if (heights.maxHeight) el.style.maxHeight = heights.maxHeight;
-  }
-
   updateEditorContainerTabPage(page: 'writer' | 'previewer') {
     this.dropzoneParentContainer?.classList.add('combo-editor-container');
     this.dropzoneParentContainer?.setAttribute('data-combo-editor-page', page);
@@ -144,7 +126,6 @@ export class ComboMarkdownEditor {
     this.textarea._giteaComboMarkdownEditor = this;
     this.textarea.id = generateElemId(`_combo_markdown_editor_`);
     this.textarea.addEventListener('input', () => triggerEditorContentChanged(this.container));
-    this.applyEditorHeights(this.textarea, this.options.editorHeights);
 
     if (this.textarea.getAttribute('data-disable-autosize') !== 'true') {
       this.textareaAutosize = autosize(this.textarea, {viewportMarginBottom: 130});
@@ -154,7 +135,7 @@ export class ComboMarkdownEditor {
     this.textareaMarkdownToolbar.setAttribute('for', this.textarea.id);
     for (const el of this.textareaMarkdownToolbar.querySelectorAll('.markdown-toolbar-button')) {
       // upstream bug: The role code is never executed in base MarkdownButtonElement https://github.com/github/markdown-toolbar-element/issues/70
-      el.setAttribute('role', 'button');
+      if (el.nodeName !== 'BUTTON' && !el.hasAttribute('role')) el.setAttribute('role', 'button');
       // the editor usually is in a form, so the buttons should have "type=button", avoiding conflicting with the form's submit.
       if (el.nodeName === 'BUTTON' && !el.getAttribute('type')) el.setAttribute('type', 'button');
     }
@@ -436,7 +417,6 @@ export class ComboMarkdownEditor {
         }
       },
     });
-    this.applyEditorHeights(this.container.querySelector('.CodeMirror-scroll')!, this.options.editorHeights);
     attachTribute(this.easyMDE.codemirror.getInputField());
     if (this.dropzone) {
       initEasyMDEPaste(this.easyMDE, this.dropzone);

@@ -3,7 +3,7 @@
   font-size: 12px;
   color: var(--color-text-light);
   display: flex;
-  white-space: pre;
+  white-space: nowrap;
 }
 
 .ui.repository.branches .info .commit-message {

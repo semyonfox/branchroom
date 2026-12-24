@@ -22,6 +22,7 @@
 }
 
 .runner-container .task-status-cancelled,
+.runner-container .task-status-cancelling,
 .runner-container .task-status-blocked {
   background-color: var(--color-yellow);
   color: var(--color-white);
@@ -164,4 +165,34 @@
 
 .ui.vertical.menu .artifact-preview-item {
   padding-left: calc(1em + var(--depth, 0) * 1.25em);
+}
+
+.runner-add-command {
+  position: relative;
+}
+
+.runner-add-command pre {
+  overflow-x: auto;
+  padding: 12px;
+  padding-right: 48px;
+  border-radius: var(--border-radius);
+  background: var(--color-code-bg);
+  border: 1px solid var(--color-secondary);
+  font-size: 12px;
+}
+
+.runner-add-command pre > code {
+  padding: 0;
+  background: none;
+}
+
+.runner-add-command .ui.button {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+}
+
+.actions-starter-workflow {
+  max-width: 640px;
+  margin: 24px auto 0;
 }

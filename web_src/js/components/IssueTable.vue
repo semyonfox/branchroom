@@ -1,0 +1,302 @@
+<script lang="ts" setup>
+import {computed, nextTick, reactive, ref, shallowRef} from 'vue';
+import SvgIcon from './SvgIcon.vue';
+import {POST} from '../modules/fetch.ts';
+import {editTargets, moveColumn, moveFocus, withColumns, type GridPos} from '../features/issue-table-grid.ts';
+
+export type IssueTableColumn = {key: string, name: string, kind: string, options?: string[]};
+export type IssueTableChoice = {value: string, name: string, color?: string, image?: string};
+export type IssueTableRow = {index: number, url: string, cells: Record<string, string>};
+export type IssueTableProps = {
+  rows: IssueTableRow[] | null,
+  columns: string[],
+  available: IssueTableColumn[],
+  choices: Record<string, IssueTableChoice[]>,
+  canWrite: boolean,
+  editUrl: string,
+  locale: Record<string, string>,
+};
+type EditResult = {index: number, conflict?: boolean, error?: string, cells?: Record<string, string>};
+
+const props = defineProps<{data: IssueTableProps}>();
+const t = (key: string) => props.data.locale[key] ?? key;
+
+const rows = reactive<IssueTableRow[]>(props.data.rows ?? []);
+const columns = ref<string[]>(props.data.columns);
+const byKey = new Map(props.data.available.map((c) => [c.key, c]));
+const shown = computed(() => columns.value.flatMap((k) => byKey.get(k) ?? []));
+const selected = reactive(new Set<number>());
+const focus = ref<GridPos>({row: 0, col: 1});
+const editing = shallowRef<GridPos | null>(null);
+const draftText = ref('');
+const draftList = ref<string[]>([]);
+const busy = ref(false);
+const status = ref('');
+const cellErrors = reactive(new Map<string, string>());
+
+const multiKinds = new Set(['labels', 'users']);
+const toggleKinds = new Set(['checkbox']);
+
+function choicesFor(col: IssueTableColumn): IssueTableChoice[] {
+  if (col.kind === 'select') return [{value: '', name: t('none')}, ...(col.options ?? []).map((o) => ({value: o, name: o}))];
+  return props.data.choices[col.key] ?? [];
+}
+
+function choiceName(col: IssueTableColumn, value: string): string {
+  return choicesFor(col).find((c) => c.value === value)?.name ?? value;
+}
+
+function listValue(value: string): string[] {
+  return value ? value.split(',') : [];
+}
+
+function cellId(r: number, c: number) {
+  return `issue-table-cell-${r}-${c}`;
+}
+
+function focusCell(pos: GridPos) {
+  focus.value = pos;
+  nextTick(() => document.querySelector<HTMLElement>(`#${cellId(pos.row, pos.col)}`)?.focus());
+}
+
+function startEdit(pos: GridPos) {
+  const col = shown.value[pos.col - 1];
+  if (!props.data.canWrite || !col || busy.value) return;
+  const value = rows[pos.row].cells[col.key];
+  if (toggleKinds.has(col.kind)) {
+    commit(pos, value ? 'false' : 'true');
+    return;
+  }
+  draftText.value = value;
+  draftList.value = listValue(value);
+  editing.value = pos;
+  nextTick(() => document.querySelector<HTMLElement>(`#${cellId(pos.row, pos.col)} [data-editor-focus]`)?.focus());
+}
+
+function cancelEdit() {
+  const pos = editing.value;
+  editing.value = null;
+  if (pos) focusCell(pos);
+}
+
+async function commit(pos: GridPos, value: string) {
+  const col = shown.value[pos.col - 1];
+  const row = rows[pos.row];
+  editing.value = null;
+  if (value === row.cells[col.key]) {
+    focusCell(pos);
+    return;
+  }
+  const targets = editTargets(row.index, selected);
+  const sent = targets.map((index) => ({index, expected: rows.find((r) => r.index === index)!.cells[col.key]}));
+  busy.value = true;
+  try {
+    const resp = await POST(props.data.editUrl, {data: {column: col.key, value, rows: sent}});
+    const body = await resp.json();
+    if (!resp.ok) throw new Error(body.errorMessage ?? `HTTP ${resp.status}`);
+    let conflicts = 0;
+    for (const res of body.results as EditResult[]) {
+      const target = rows.find((r) => r.index === res.index);
+      if (!target) continue;
+      if (res.cells) target.cells = res.cells;
+      const key = `${res.index}:${col.key}`;
+      if (res.conflict) {
+        conflicts++;
+        cellErrors.set(key, t('conflict'));
+      } else if (res.error) {
+        cellErrors.set(key, res.error);
+      } else {
+        cellErrors.delete(key);
+      }
+    }
+    status.value = conflicts ? t('conflict') : t('saved');
+  } catch (err) {
+    status.value = String(err);
+  } finally {
+    busy.value = false;
+    focusCell(pos);
+  }
+}
+
+function isEditing(pos: GridPos) {
+  return editing.value?.row === pos.row && editing.value.col === pos.col;
+}
+
+// editors save on Enter or when focus leaves them, so moving through a closed select never saves early
+function commitDraft(pos: GridPos) {
+  if (!isEditing(pos)) return;
+  const col = shown.value[pos.col - 1];
+  commit(pos, multiKinds.has(col.kind) ? [...draftList.value].sort().join(',') : draftText.value);
+}
+
+function onEditorFocusout(e: FocusEvent, pos: GridPos) {
+  if (e.currentTarget instanceof HTMLElement && e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+  commitDraft(pos);
+}
+
+function toggleRow(index: number) {
+  if (selected.has(index)) selected.delete(index);
+  else selected.add(index);
+}
+
+const allSelected = computed(() => rows.length > 0 && selected.size === rows.length);
+function toggleAll() {
+  if (allSelected.value) selected.clear();
+  else for (const r of rows) selected.add(r.index);
+}
+
+function onGridKeydown(e: KeyboardEvent, pos: GridPos) {
+  if (editing.value) return;
+  const next = moveFocus(pos, e.key, rows.length, shown.value.length + 1, e.ctrlKey || e.metaKey);
+  if (next) {
+    e.preventDefault();
+    e.stopPropagation();
+    focusCell(next);
+    return;
+  }
+  if (e.key === ' ' && pos.col === 0) {
+    e.preventDefault();
+    toggleRow(rows[pos.row].index);
+  } else if ((e.key === 'Enter' || e.key === 'F2' || e.key === ' ') && pos.col > 0) {
+    e.preventDefault();
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) window.location.assign(rows[pos.row].url);
+    else startEdit(pos);
+  } else if (e.key === 'x') {
+    e.preventDefault();
+    toggleRow(rows[pos.row].index);
+  } else {
+    return;
+  }
+  e.stopPropagation();
+}
+
+function onEditorKeydown(e: KeyboardEvent, pos: GridPos) {
+  e.stopPropagation();
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    cancelEdit();
+  } else if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    commitDraft(pos);
+  }
+}
+
+function setColumns(next: string[]) {
+  columns.value = next;
+  const query = withColumns(window.location.search, next);
+  window.history.replaceState(null, '', `?${query}`);
+  for (const input of document.querySelectorAll<HTMLInputElement>('.js-saved-view-query')) input.value = query;
+  for (const link of document.querySelectorAll<HTMLAnchorElement>('.pagination a[href]')) {
+    const url = new URL(link.href);
+    url.searchParams.set('columns', next.join(','));
+    link.href = url.href;
+  }
+}
+
+function toggleColumn(key: string) {
+  setColumns(columns.value.includes(key) ? columns.value.filter((k) => k !== key) : [...columns.value, key]);
+}
+
+function inputType(kind: string) {
+  return kind === 'number' ? 'number' : kind === 'date' ? 'date' : 'text';
+}
+</script>
+
+<template>
+  <div class="issue-table" :aria-busy="busy">
+    <div class="issue-table-toolbar flex-text-block tw-flex-wrap">
+      <details class="issue-table-columns">
+        <summary class="ui mini basic button"><SvgIcon name="octicon-columns" :size="14"/> {{ t('columns') }}</summary>
+        <ul class="issue-table-column-list">
+          <li v-for="col in data.available" :key="col.key" class="flex-text-block">
+            <label class="flex-text-inline tw-flex-1">
+              <input type="checkbox" :checked="columns.includes(col.key)" :disabled="col.key === 'title'" @change="toggleColumn(col.key)">
+              {{ col.name }}
+            </label>
+            <template v-if="columns.includes(col.key) && col.key !== 'title'">
+              <button type="button" class="btn interact-fg" :aria-label="`${t('move_up')}: ${col.name}`" @click="setColumns(moveColumn(columns, col.key, -1))">↑</button>
+              <button type="button" class="btn interact-fg" :aria-label="`${t('move_down')}: ${col.name}`" @click="setColumns(moveColumn(columns, col.key, 1))">↓</button>
+            </template>
+          </li>
+        </ul>
+      </details>
+      <span v-if="selected.size" class="tw-text-12">{{ selected.size }} {{ t('selected') }} · {{ t('edit_selected') }}</span>
+      <span class="tw-text-12 tw-text-text-light issue-table-help">{{ t('help') }}</span>
+    </div>
+    <p class="tw-sr-only" role="status" aria-live="polite">{{ status }}</p>
+    <div class="issue-table-scroll">
+      <table class="issue-table-grid" role="grid" :aria-rowcount="rows.length + 1" :aria-colcount="shown.length + 1">
+        <thead>
+          <tr>
+            <th scope="col" class="issue-table-select">
+              <input type="checkbox" :checked="allSelected" :aria-label="t('select_all')" @change="toggleAll">
+            </th>
+            <th v-for="col in shown" :key="col.key" scope="col">{{ col.name }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="(row, r) in rows" :key="row.index" :class="{'is-selected': selected.has(row.index)}" :aria-selected="selected.has(row.index)">
+            <td
+              :id="cellId(r, 0)" class="issue-table-select" role="gridcell"
+              :tabindex="focus.row === r && focus.col === 0 ? 0 : -1"
+              @keydown="onGridKeydown($event, {row: r, col: 0})" @focus="focus = {row: r, col: 0}"
+            >
+              <input type="checkbox" tabindex="-1" :checked="selected.has(row.index)" :aria-label="`${t('select_row')} #${row.index}`" @change="toggleRow(row.index)">
+            </td>
+            <td
+              v-for="(col, ci) in shown" :id="cellId(r, ci + 1)" :key="col.key" role="gridcell"
+              :data-label="col.name" :class="['issue-table-cell', `issue-table-kind-${col.kind}`, {'has-error': cellErrors.has(`${row.index}:${col.key}`)}]"
+              :tabindex="focus.row === r && focus.col === ci + 1 ? 0 : -1"
+              :aria-readonly="!data.canWrite"
+              @keydown="onGridKeydown($event, {row: r, col: ci + 1})" @focus="focus = {row: r, col: ci + 1}"
+              @dblclick="startEdit({row: r, col: ci + 1})"
+            >
+              <div
+                v-if="isEditing({row: r, col: ci + 1})" class="issue-table-editor"
+                @keydown="onEditorKeydown($event, {row: r, col: ci + 1})" @focusout="onEditorFocusout($event, {row: r, col: ci + 1})"
+              >
+                <fieldset v-if="multiKinds.has(col.kind)" class="issue-table-multi">
+                  <legend class="tw-sr-only">{{ col.name }}</legend>
+                  <label v-for="(c, i) in choicesFor(col)" :key="c.value" class="flex-text-inline">
+                    <input v-model="draftList" type="checkbox" :value="c.value" :data-editor-focus="i === 0 ? '' : undefined"> {{ c.name }}
+                  </label>
+                </fieldset>
+                <select v-else-if="choicesFor(col).length" v-model="draftText" data-editor-focus :aria-label="col.name">
+                  <option v-for="c in choicesFor(col)" :key="c.value" :value="c.value">{{ c.name }}</option>
+                </select>
+                <input
+                  v-else v-model="draftText" data-editor-focus :type="inputType(col.kind)" :aria-label="col.name"
+                  :step="col.kind === 'number' ? 'any' : undefined" :maxlength="col.kind === 'text' ? 255 : undefined"
+                >
+              </div>
+              <div v-else class="issue-table-value">
+                <template v-if="col.key === 'title'">
+                  <a :href="row.url" tabindex="-1">#{{ row.index }}</a> {{ row.cells.title }}
+                </template>
+                <template v-else-if="col.kind === 'state'">
+                  <span class="flex-text-inline"><SvgIcon :name="row.cells.state === 'open' ? 'octicon-issue-opened' : 'octicon-issue-closed'" :class="row.cells.state === 'open' ? 'tw-text-green' : 'tw-text-red'"/> {{ choiceName(col, row.cells.state) }}</span>
+                </template>
+                <template v-else-if="col.kind === 'labels'">
+                  <span v-for="id in listValue(row.cells.labels)" :key="id" class="ui label issue-table-label" :style="{'--label-color': choicesFor(col).find((c) => c.value === id)?.color}">{{ choiceName(col, id) }}</span>
+                </template>
+                <template v-else-if="col.kind === 'users'">
+                  <span v-for="name in listValue(row.cells.assignees)" :key="name" class="flex-text-inline tw-mr-2">
+                    <img v-if="choicesFor(col).find((c) => c.value === name)?.image" class="ui avatar" width="16" height="16" alt="" :src="choicesFor(col).find((c) => c.value === name)!.image">{{ name }}
+                  </span>
+                </template>
+                <template v-else-if="col.kind === 'checkbox'">
+                  <SvgIcon v-if="row.cells[col.key]" name="octicon-check" :aria-label="col.name"/>
+                </template>
+                <template v-else-if="col.kind === 'priority' || col.kind === 'milestone'">
+                  <span v-if="row.cells[col.key] !== '0'">{{ choiceName(col, row.cells[col.key]) }}</span>
+                </template>
+                <template v-else>{{ row.cells[col.key] }}</template>
+                <span v-if="cellErrors.has(`${row.index}:${col.key}`)" class="issue-table-error" role="alert">{{ cellErrors.get(`${row.index}:${col.key}`) }}</span>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</template>

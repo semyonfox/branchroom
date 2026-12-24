@@ -78,7 +78,7 @@ func CanTransitionPublication(from, to PublicationPhase) bool {
 // The publisher who already claimed it may retry. Another publisher may not.
 func ClaimPublicationPush(ctx context.Context, publicationID, publisherID int64) (bool, error) {
 	if publicationID <= 0 || publisherID <= 0 {
-		return false, util.NewInvalidArgumentErrorf("invalid Branchroom publication push")
+		return false, util.NewInvalidArgumentErrorf("invalid Cearta publication push")
 	}
 	affected, err := db.GetEngine(ctx).ID(publicationID).
 		Where("published_unix = 0 AND approved_unix > 0 AND publisher_id = 0").
@@ -96,12 +96,12 @@ func ClaimPublicationPush(ctx context.Context, publicationID, publisherID int64)
 // The caller chooses the resulting publisher. An unapproved draft is left unchanged.
 func FinishPublication(ctx context.Context, publication *Publication) (bool, error) {
 	if publication == nil || publication.ID <= 0 || publication.PublishedUnix <= 0 {
-		return false, util.NewInvalidArgumentErrorf("invalid Branchroom publication finish")
+		return false, util.NewInvalidArgumentErrorf("invalid Cearta publication finish")
 	}
 	switch publication.Phase() {
 	case PublicationPhasePublished, PublicationPhaseLandedElsewhere:
 	default:
-		return false, util.NewInvalidArgumentErrorf("invalid Branchroom publication finish")
+		return false, util.NewInvalidArgumentErrorf("invalid Cearta publication finish")
 	}
 	affected, err := db.GetEngine(ctx).ID(publication.ID).
 		Where("published_unix = 0 AND approved_unix > 0").
@@ -117,7 +117,7 @@ func GetPublication(ctx context.Context, revisionID, publicationID int64) (*Publ
 		return nil, err
 	}
 	if !found {
-		return nil, util.NewNotExistErrorf("Branchroom publication does not exist")
+		return nil, util.NewNotExistErrorf("Cearta publication does not exist")
 	}
 	return publication, nil
 }

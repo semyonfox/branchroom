@@ -6,7 +6,6 @@ package repo
 import (
 	"cmp"
 	"fmt"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,7 +14,6 @@ import (
 	"gitea.dev/models/db"
 	perm_model "gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
-	repo_model "gitea.dev/models/repo"
 	unit_model "gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git/gitcmd"
@@ -93,62 +91,6 @@ func prepareRepoOverviewFacts(ctx *context.Context) {
 type overviewMaintainer struct {
 	User *user_model.User
 	Role string
-}
-
-type overviewDownload struct {
-	Attachment *repo_model.Attachment
-	Platform   string
-	Label      string
-	Arch       string
-}
-
-var overviewAssetToken = regexp.MustCompile(`[^a-z0-9]+`)
-
-func overviewAssetPlatform(name string) (platform, arch string) {
-	tokens := overviewAssetToken.Split(strings.ToLower(name), -1)
-	for i, token := range tokens {
-		switch token {
-		case "sha256", "sha512", "checksums", "checksum", "sig", "asc":
-			return "", ""
-		case "linux":
-			platform = "Linux"
-		case "windows", "win":
-			platform = "Windows"
-		case "darwin", "macos", "mac":
-			platform = "macOS"
-		case "amd64":
-			arch = "x86-64"
-		case "x86":
-			if i+1 < len(tokens) && tokens[i+1] == "64" {
-				arch = "x86-64"
-			}
-		case "arm64", "aarch64":
-			arch = "ARM64"
-		}
-	}
-	return platform, arch
-}
-
-func prepareOverviewDownloads(ctx *context.Context, release *repo_model.Release) error {
-	if err := repo_model.GetReleaseAttachments(ctx, release); err != nil {
-		return err
-	}
-	var downloads []overviewDownload
-	platforms := map[string]bool{}
-	for _, attachment := range release.Attachments {
-		platform, arch := overviewAssetPlatform(attachment.Name)
-		if platform != "" && !platforms[platform] {
-			platforms[platform] = true
-			downloads = append(downloads, overviewDownload{attachment, platform, platform, arch})
-		}
-	}
-	if len(downloads) == 0 {
-		for _, attachment := range release.Attachments[:min(3, len(release.Attachments))] {
-			downloads = append(downloads, overviewDownload{Attachment: attachment, Label: attachment.Name, Platform: attachment.Name})
-		}
-	}
-	ctx.Data["OverviewDownloads"] = downloads
-	return nil
 }
 
 type overviewContributor struct {

@@ -52,7 +52,7 @@ func TestBranchroomDoctorCheck(t *testing.T) {
 
 	t.Run("hook after an executable move", func(t *testing.T) {
 		defer test.MockVariableValue(&setting.AppPath, "/opt/moved/gitea")()
-		require.ErrorContains(t, run(false), "found 1 Branchroom problems")
+		require.ErrorContains(t, run(false), "found 1 Cearta problems")
 		require.NoError(t, run(true))
 		hook, err := os.ReadFile(filepath.Join(setting.Branchroom.RestrictedRepoRootPath, ".branchroom-hooks", workspace.StoreID, "pre-receive"))
 		require.NoError(t, err)
@@ -65,13 +65,13 @@ func TestBranchroomDoctorCheck(t *testing.T) {
 		orphan := filepath.Join(setting.Branchroom.RestrictedRepoRootPath, "0f0e0d0c-0b0a-4908-8706-050403020100.git")
 		require.NoError(t, os.Mkdir(orphan, 0o700))
 		defer os.Remove(orphan)
-		require.ErrorContains(t, run(true), "found 1 Branchroom problems")
+		require.ErrorContains(t, run(true), "found 1 Cearta problems")
 		assert.DirExists(t, orphan)
 	})
 
 	t.Run("rewritten audit event", func(t *testing.T) {
 		_, err := db.GetEngine(ctx).Where("scope_id = ? AND sequence = 1", scope.ID).Cols("reason_code").Update(&branchroom_model.AuditEvent{ReasonCode: "rewritten"})
 		require.NoError(t, err)
-		require.ErrorContains(t, run(true), "found 1 Branchroom problems")
+		require.ErrorContains(t, run(true), "found 1 Cearta problems")
 	})
 }

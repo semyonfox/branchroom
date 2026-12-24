@@ -1,9 +1,10 @@
+import {env} from 'node:process';
 import {test, expect} from '@playwright/test';
-import {loginUser, baseUrl, apiUserHeaders, apiCreateUser, apiCreateRepo, apiCreateIssue, apiStartStopwatch, apiCloseIssue, randomString} from './utils.ts';
+import {
+  login, loginUser, baseUrl, apiUserHeaders, apiCreateUser, apiCreateRepo, apiCreateIssue, apiStartStopwatch,
+  apiCloseIssue, apiCreateFiles, apiCreatePR, navbarSignIn, randomString,
+} from './utils.ts';
 
-// The /-/ws WebSocket pipeline is push-only: every event is fired by the server
-// immediately on the DB write. These tests exercise that each event type
-// (notification-count, stopwatches, logout) reaches a connected tab.
 test.describe('events', () => {
   test('notification count increases on new notification', async ({page, request}) => {
     const owner = `ev-notif-owner-${randomString(8)}`;
@@ -113,6 +114,23 @@ test.describe('events', () => {
     await expect(page.getByTitle('Active Time Tracker')).toBeVisible();
   });
 
+  test('pull request diff offers a refresh after a push', async ({page, request}) => {
+    const repoName = `ev-pull-head-${randomString(8)}`;
+    const owner = env.GITEA_TEST_E2E_USER;
+    const [index] = await Promise.all([
+      (async () => {
+        await apiCreateRepo(request, {name: repoName});
+        await apiCreateFiles(request, owner, repoName, [{path: 'first.txt', content: 'first\n'}], {newBranch: 'feature'});
+        return apiCreatePR(request, owner, repoName, 'feature', 'main', repoName);
+      })(),
+      login(page),
+    ]);
+    await page.goto(`/${owner}/${repoName}/pulls/${index}/files`);
+    await apiCreateFiles(request, owner, repoName, [{path: 'second.txt', content: 'second\n'}], {branch: 'feature'});
+    await page.getByRole('link', {name: 'Refresh', exact: true}).click();
+    await expect(page.getByText(/2 changed files/)).toBeVisible();
+  });
+
   test('logout propagation', async ({browser, request}) => {
     const name = `ev-logout-${randomString(8)}`;
 
@@ -129,7 +147,7 @@ test.describe('events', () => {
     await page2.goto('/');
 
     // Verify page2 is logged in
-    await expect(page2.getByRole('link', {name: 'Sign In'})).toBeHidden();
+    await expect(navbarSignIn(page2)).toBeHidden();
     // Wait until page2's event stream is connected, otherwise the logout event
     // can race the connection and be silently dropped.
     await expect(page2.locator('html[data-user-events-connected]')).toBeAttached();
@@ -138,7 +156,7 @@ test.describe('events', () => {
     await page1.goto('/user/logout');
 
     // page2 should be redirected via the logout event
-    await expect(page2.getByRole('link', {name: 'Sign In'})).toBeVisible();
+    await expect(navbarSignIn(page2)).toBeVisible();
 
     await context.close();
   });

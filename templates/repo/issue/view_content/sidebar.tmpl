@@ -15,7 +15,87 @@
 		<div class="divider"></div>
 	{{end}}
 
-	{{if .Conversation.Linked}}<section class="forge-linked-list"><strong>{{ctx.Locale.Tr "repo.conversation.linked"}}</strong>{{range .Conversation.Linked}}<a class="tw-block tw-py-2" href="{{.Link}}">#{{.Index}} {{.Title}}</a>{{end}}</section>{{end}}
+	{{if or .Conversation.Branches .CanCreateTaskBranch}}
+		<section class="forge-linked-branches">
+			<div class="flex-left-right tw-flex-wrap">
+				<strong>{{ctx.Locale.Tr "repo.issues.task_branches"}}</strong>
+				{{if .CanCreateTaskBranch}}
+					<button class="interact-link flex-text-inline show-modal" type="button" data-modal="#task-branch" data-palette-action="{{ctx.Locale.Tr "repo.branch.confirm_create_branch"}}">
+						{{svg "octicon-plus" 14}} {{ctx.Locale.Tr "repo.branch.confirm_create_branch"}}
+					</button>
+				{{end}}
+			</div>
+			{{range $i, $branch := .Conversation.Branches}}
+				<div class="flex-text-block tw-py-2">
+					<a class="flex-text-inline tw-flex-1 tw-min-w-0 tw-break-anywhere" href="{{$.RepoLink}}/src/branch/{{PathEscapeSegments $branch}}">{{svg "octicon-git-branch"}} <code>{{$branch}}</code></a>
+					{{with index $.Conversation.CompareLinks $branch}}
+						{{$review := ctx.Locale.Tr "repo.issues.task_branch_compare" $branch}}
+						{{if $.Conversation.CompareTargets}}
+							<button type="button" class="btn interact-fg show-modal" data-modal="#task-compare-{{$i}}" aria-label="{{$review}}" data-tooltip-content="{{ctx.Locale.Tr "repo.pulls.compare_changes"}}">{{svg "octicon-git-compare"}}</button>
+							<dialog class="modal-dialog" id="task-compare-{{$i}}">
+								<div class="header tw-break-anywhere">{{$review}}</div>
+								<div class="content tw-break-anywhere">
+									<strong>{{ctx.Locale.Tr "repo.pulls.merge_target"}}</strong>
+									<a class="flex-text-block tw-py-2" href="{{.}}">{{svg "octicon-git-branch"}} <code>{{$.PullRequestCtx.DefaultTargetBranch}}</code></a>
+									<strong class="tw-block tw-mt-3">{{ctx.Locale.Tr "repo.issues.task_branch_stack"}}</strong>
+									{{range $.Conversation.CompareTargets}}
+										<a class="flex-text-block tw-items-start tw-py-2" href="{{$.Repository.ComposeBranchCompareURL $.Repository .PullRequest.HeadBranch $branch}}?expand=1">
+											{{template "shared/issueicon" (dict "Issue" .)}}
+											<span>#{{.Index}} {{.Title}}<br><code>{{.PullRequest.HeadBranch}}</code></span>
+										</a>
+									{{end}}
+								</div>
+								<div class="actions"><button type="button" class="ui cancel button">{{ctx.Locale.Tr "cancel"}}</button></div>
+							</dialog>
+						{{else}}
+							<a class="muted" href="{{.}}" aria-label="{{$review}}" data-tooltip-content="{{ctx.Locale.Tr "repo.pulls.compare_changes"}}">{{svg "octicon-git-compare"}}</a>
+						{{end}}
+					{{end}}
+					{{template "repo/branch/copy" dict "Repo" $.Repository "Name" $branch}}
+				</div>
+			{{end}}
+			{{if .CanCreateTaskBranch}}
+				{{$prefix := "issue"}}
+				{{if and .IssueTaskMeta .IssueTaskMeta.IssueType}}{{$prefix = .IssueTaskMeta.IssueType}}{{end}}
+				{{$key := printf "%s/%d" $prefix .Issue.Index}}
+				{{$action := printf "%s/branches/_new/branch/" .RepoLink}}
+				<dialog class="modal-dialog" id="task-branch">
+					<div class="header">{{svg "octicon-git-branch"}} {{ctx.Locale.Tr "repo.branch.new_branch"}}</div>
+					<form class="ui form" method="post" action="{{$action}}{{PathEscapeSegments .Repository.DefaultBranch}}" data-base-action="{{$action}}">
+						<div class="content">
+							{{if .Repository.IsPrivate}}<p>{{ctx.Locale.Tr "repo.branch.private_access"}}</p>{{end}}
+							<div class="field">
+								<label for="task-branch-source">{{ctx.Locale.Tr "repo.issues.branch_source"}}</label>
+								<select class="tw-w-full" id="task-branch-source" {{if not .Conversation.Branches}}disabled{{end}}>
+									<option value="{{PathEscapeSegments .Repository.DefaultBranch}}">{{.Repository.DefaultBranch}}</option>
+									{{range $branch := .Conversation.Branches}}
+										{{if ne $branch $.Repository.DefaultBranch}}<option value="{{PathEscapeSegments $branch}}">{{$branch}}</option>{{end}}
+									{{end}}
+								</select>
+							</div>
+							<div class="required field">
+								<label for="task-branch-name">{{ctx.Locale.Tr "repo.branch.name"}}</label>
+								<input id="task-branch-name" name="new_branch_name" value="{{$key}}" pattern="{{$key}}(-.*)?" maxlength="100" aria-describedby="task-branch-hint" autofocus required>
+								<p class="help" id="task-branch-hint">{{ctx.Locale.Tr "repo.issues.branch_hint" $key .Issue.Index}}</p>
+							</div>
+						</div>
+						{{template "base/modal_actions_confirm" (dict "ModalButtonTypes" "confirm" "ModalButtonOkText" (ctx.Locale.Tr "repo.branch.confirm_create_branch"))}}
+					</form>
+				</dialog>
+			{{end}}
+		</section>
+	{{end}}
+	{{if .Conversation.Linked}}
+		<section class="forge-linked-list">
+			<strong>{{ctx.Locale.Tr "repo.conversation.linked"}}</strong>
+			{{range .Conversation.Linked}}
+				<a class="flex-text-block tw-items-start tw-py-2 tw-break-anywhere" href="{{.Link}}">
+					{{if or (not .IsPull) .PullRequest}}{{template "shared/issueicon" (dict "Issue" .)}}{{end}}
+					<span>#{{.Index}} {{.Title}}</span>
+				</a>
+			{{end}}
+		</section>
+	{{end}}
 	{{if or $canEdit (gt .Issue.Priority 0)}}
 		<div class="task-sidebar-priority">
 			<span class="text"><strong>{{ctx.Locale.Tr "repo.issues.priority"}}</strong></span>
@@ -70,6 +150,8 @@
 		{{end}}
 		<div class="divider"></div>
 	{{end}}
+	{{if not .Issue.IsPull}}{{template "repo/issue/sidebar/fields" dict "Cells" .IssueFieldCells "CanEdit" $canEdit "Link" (print $.RepoLink "/issues/" .Issue.Index)}}{{end}}
+	{{if .AgentRuns}}{{template "repo/issue/sidebar/agent_runs" dict "Runs" .AgentRuns "CanEdit" $canEdit "Link" (print $.RepoLink "/issues/" .Issue.Index) "RepoLink" $.RepoLink}}{{end}}
 	{{if or $canEdit .Issue.Labels}}
 		{{template "repo/issue/sidebar/label_list" $meta}}
 	{{end}}

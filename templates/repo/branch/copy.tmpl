@@ -1,0 +1,5 @@
+{{if not .LinkOnly}}
+	<button type="button" class="btn interact-fg tw-p-2" data-clipboard-text="{{.Name}}" aria-label="{{ctx.Locale.Tr "copy_branch"}} {{.Name}}" data-tooltip-content="{{ctx.Locale.Tr "copy_branch"}}">{{svg "octicon-copy" 14}}</button>
+{{end}}
+{{$label := ctx.Locale.Tr "repo.branch.copy_link" .Name}}
+<button type="button" class="btn interact-fg tw-p-2" data-clipboard-text="{{.Repo.HTMLURL ctx}}/src/branch/{{PathEscapeSegments .Name}}" aria-label="{{$label}}" data-tooltip-content="{{$label}}">{{svg "octicon-link" 14}}</button>

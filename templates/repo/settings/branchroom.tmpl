@@ -5,6 +5,9 @@
 		</h4>
 		<div class="ui attached segment">
 			<p class="help tw-mb-0">{{ctx.Locale.Tr "repo.settings.branchroom.not_workspace"}}</p>
+			{{if .BranchroomScopes}}
+				<div class="tw-mt-3">{{template "repo/branchroom/share" .Repository}}</div>
+			{{end}}
 		</div>
 		{{range .BranchroomScopes}}
 			{{$scope := .}}
@@ -110,9 +113,9 @@
 								<div class="required five wide field">
 									<label for="branchroom-access-level-{{.ID}}">{{ctx.Locale.Tr "repo.settings.branchroom.team_grant_access"}}</label>
 									<select id="branchroom-access-level-{{.ID}}" name="access">
-										{{if .CanGrantSourceWrite}}<option value="write_source">{{ctx.Locale.Tr "repo.settings.branchroom.access_write"}}</option>{{end}}
-										{{if .CanGrantSourceRead}}<option value="read_source">{{ctx.Locale.Tr "repo.settings.branchroom.access_read"}}</option>{{end}}
 										<option value="discover">{{ctx.Locale.Tr "repo.settings.branchroom.access_discover"}}</option>
+										{{if .CanGrantSourceRead}}<option value="read_source">{{ctx.Locale.Tr "repo.settings.branchroom.access_read"}}</option>{{end}}
+										{{if .CanGrantSourceWrite}}<option value="write_source">{{ctx.Locale.Tr "repo.settings.branchroom.access_write"}}</option>{{end}}
 									</select>
 								</div>
 								<div class="three wide field branchroom-access-submit">
@@ -150,8 +153,8 @@
 									<div class="required five wide field">
 										<label for="branchroom-team-grant-action-{{.ID}}">{{ctx.Locale.Tr "repo.settings.branchroom.team_grant_access"}}</label>
 										<select id="branchroom-team-grant-action-{{.ID}}" name="action">
-											{{if .CanGrantSourceRead}}<option value="read_source">{{ctx.Locale.Tr "repo.settings.branchroom.access_read"}}</option>{{end}}
 											<option value="discover">{{ctx.Locale.Tr "repo.settings.branchroom.access_discover"}}</option>
+											{{if .CanGrantSourceRead}}<option value="read_source">{{ctx.Locale.Tr "repo.settings.branchroom.access_read"}}</option>{{end}}
 										</select>
 									</div>
 									<div class="three wide field branchroom-access-submit">

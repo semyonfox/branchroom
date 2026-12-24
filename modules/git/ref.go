@@ -21,11 +21,20 @@ const (
 	pullSuffix = "/head"
 
 	hiddenRefPrefix = "refs/gitea"
+
+	// GitHubSyncRefPrefix holds what GitHub sync fetched before it is checked, it is never served
+	GitHubSyncRefPrefix = "refs/branchroom-github"
 )
 
 // IsValidRefPattern ensures that the provided string could be a valid reference
 func IsValidRefPattern(name string) bool {
 	return !globalVars().refNamePatternInvalid.MatchString(name)
+}
+
+// IsValidRevision accepts ref names and object IDs with optional ancestry suffixes.
+func IsValidRevision(rev string) bool {
+	refName, refSuffix := ParseRefSuffix(rev)
+	return !strings.HasPrefix(refName, "-") && IsValidRefPattern(refName) && strings.TrimLeft(refSuffix, "^~0123456789") == ""
 }
 
 func SanitizeRefPattern(name string) string {

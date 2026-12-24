@@ -8,7 +8,7 @@
   border-radius: 10px;
   background: var(--color-box-body);
   color: var(--color-text);
-  box-shadow: 0 20px 60px #0004; /* stylelint-disable-line color-no-hex -- the Branchroom themes have no shadow token and the palette floats */
+  box-shadow: 0 20px 60px #0004; /* stylelint-disable-line color-no-hex -- the Cearta themes have no shadow token and the palette floats */
   overflow: hidden;
 }
 

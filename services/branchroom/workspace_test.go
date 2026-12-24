@@ -71,7 +71,7 @@ func TestCreateRepositoryWorkspaceImportsPublicBase(t *testing.T) {
 	assert.Equal(t, os.FileMode(0o700), preReceiveInfo.Mode().Perm())
 	assert.Zero(t, preReceiveInfo.Mode()&(os.ModeSetuid|os.ModeSetgid))
 
-	require.NoError(t, git.ForceFastImport(t.Context(), restricted, []git.FastImportCommit{{
+	require.NoError(t, git.ForceFastImport(t.Context(), restricted, []git.FastImportCommand{{
 		Ref:     "refs/heads/restricted",
 		Message: "restricted change",
 		Files:   []git.FastImportFile{{Path: "restricted.txt", Content: "restricted only\n"}},
@@ -574,7 +574,7 @@ func prepareWorkspaceSourceRepository(t *testing.T) (gitrepo.RepositoryFacade, *
 	repository := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
 	public := repository.CodeStorageRepo()
 	require.NoError(t, git.InitRepository(t.Context(), public, repository.ObjectFormatName, ""))
-	require.NoError(t, git.ForceFastImport(t.Context(), public, []git.FastImportCommit{{
+	require.NoError(t, git.ForceFastImport(t.Context(), public, []git.FastImportCommand{{
 		Ref:     "refs/heads/main",
 		Message: "public main",
 		Files:   []git.FastImportFile{{Path: "README.md", Content: "public base\n"}},

@@ -31,7 +31,6 @@ import (
 	"gitea.dev/modules/markup/markdown"
 	"gitea.dev/modules/references"
 	"gitea.dev/modules/setting"
-	"gitea.dev/modules/templates/vars"
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/web/middleware"
 	asymkey_service "gitea.dev/services/asymkey"
@@ -275,11 +274,10 @@ func handleViewIssueRedirectExternal(ctx *context.Context) {
 		extIssueUnit, err := ctx.Repo.Repository.GetUnit(ctx, unit.TypeExternalTracker)
 		if err == nil && extIssueUnit != nil {
 			if extIssueUnit.ExternalTrackerConfig().ExternalTrackerStyle == markup.IssueNameStyleNumeric || extIssueUnit.ExternalTrackerConfig().ExternalTrackerStyle == "" {
-				metas := ctx.Repo.Repository.ComposeCommentMetas(ctx)
-				metas["index"] = ctx.PathParam("index")
-				res, err := vars.ExpandCurlyBrace(extIssueUnit.ExternalTrackerConfig().ExternalTrackerFormat, metas)
+				index := ctx.PathParam("index")
+				res, err := markup.ExpandExternalTrackerLinkFormat(extIssueUnit.ExternalTrackerConfig().ExternalTrackerFormat, ctx.Repo.Repository.OwnerName, ctx.Repo.Repository.Name, index)
 				if err != nil {
-					log.Error("unable to expand template vars for issue url. issue: %s, err: %v", metas["index"], err)
+					log.Error("unable to expand template vars for issue url. issue: %s, err: %v", index, err)
 					ctx.ServerErrorAuto(err)
 					return
 				}
@@ -328,6 +326,7 @@ func ViewIssue(ctx *context.Context) {
 			return
 		}
 		ctx.Data["PageIsIssueList"] = true
+		ctx.Data["CanCreateTaskBranch"] = !issue.IsClosed && !issue.Repo.IsEmpty && ctx.Repo.CanCreateBranch()
 		ctx.Data["NewIssueChooseTemplate"] = issue_service.HasTemplatesOrContactLinks(ctx, ctx.Repo.Repository, ctx.Repo.GitRepo)
 	}
 
@@ -375,7 +374,7 @@ func ViewIssue(ctx *context.Context) {
 	if issue.IsPull {
 		prepareFuncs = append(prepareFuncs,
 			preparePullCheck,
-			prViewInfo.prepareViewInfo,
+			prViewInfo.preparePage,
 			prViewInfo.prepareMergeBox,
 		)
 	}
@@ -404,12 +403,14 @@ func ViewIssue(ctx *context.Context) {
 	ctx.Data["LockReasons"] = setting.Repository.Issue.LockReasons
 	ctx.Data["RefEndName"] = git.RefName(issue.Ref).ShortName()
 
-	tags, err := repo_model.GetTagNamesByRepoID(ctx, ctx.Repo.Repository.ID)
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
+	if ctx.Repo.Permission.CanRead(unit.TypeCode) {
+		tags, err := repo_model.GetTagNamesByRepoID(ctx, ctx.Repo.Repository.ID)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		ctx.Data["Tags"] = tags
 	}
-	ctx.Data["Tags"] = tags
 
 	ctx.Data["CanBlockUser"] = func(blocker, blockee *user_model.User) bool {
 		return user_service.CanBlockUser(ctx, ctx.Doer, blocker, blockee)
@@ -526,6 +527,7 @@ func prepareIssueViewSidebarDependency(ctx *context.Context, issue *issues_model
 			return
 		}
 		ctx.Data["IssueTaskMeta"] = taskMeta
+		prepareIssueFieldsAndAgents(ctx, issue)
 	}
 }
 
@@ -610,6 +612,14 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxDeleteBranch(ctx *context.Cont
 		}
 
 		isPullBranchDeletable = !exist
+	}
+	if isPullBranchDeletable {
+		consequence, err := branchDeletionConsequence(ctx, pull.HeadRepo, pull.HeadBranch)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		prInfo.MergeBoxData.DeleteBranchConsequence = consequence
 	}
 	prInfo.MergeBoxData.IsPullBranchDeletable = isPullBranchDeletable
 }
@@ -948,6 +958,9 @@ func (prInfo *pullRequestViewInfo) prepareMergeBox(ctx *context.Context, issue *
 	}
 	prInfo.prepareMergeBoxStatusCheckData(ctx)
 	prInfo.prepareMergeBoxProtectedRules(ctx)
+	if ctx.Written() {
+		return
+	}
 	prInfo.prepareMergeBoxCommitSigning(ctx)
 
 	prConfig := issue.Repo.MustGetUnit(ctx, unit.TypePullRequests).PullRequestsConfig()
@@ -1049,6 +1062,7 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxProtectedRules(ctx *context.Co
 
 	pull := prInfo.issue.PullRequest
 	data := prInfo.MergeBoxData
+	headCommitID := prInfo.CompareInfo.HeadCommitID
 
 	var reviewBlockers []template.HTML
 
@@ -1059,8 +1073,18 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxProtectedRules(ctx *context.Co
 	if issues_model.MergeBlockedByOfficialReviewRequests(ctx, pb, pull) {
 		reviewBlockers = append(reviewBlockers, ctx.Locale.Tr("repo.pulls.blocked_by_official_review_requests"))
 	}
-	if !issue_service.HasAllRequiredCodeownerReviews(ctx, pb, pull) {
+	if !issue_service.HasAllRequiredCodeownerReviews(ctx, pb, pull, headCommitID) {
 		reviewBlockers = append(reviewBlockers, ctx.Locale.Tr("repo.pulls.blocked_by_codeowners"))
+	}
+	if !prInfo.IsPullRequestBroken && !pull.IsChecking() {
+		approved, err := pull_service.HasRequiredPathReviews(ctx, pb, pull, headCommitID)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		if !approved {
+			reviewBlockers = append(reviewBlockers, ctx.Locale.Tr("repo.pulls.blocked_by_path_reviews"))
+		}
 	}
 	if issues_model.MergeBlockedByOutdatedBranch(pb, pull) {
 		data.addOverridableBlocker(ctx.Locale.Tr("repo.pulls.blocked_by_outdated_branch"))
@@ -1072,7 +1096,7 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxProtectedRules(ctx *context.Co
 	if len(reviewBlockers) == 0 && pb.RequiredApprovals == 0 {
 		return
 	}
-	approvals := issues_model.GetGrantedApprovalsCount(ctx, pb, pull)
+	approvals := issues_model.GetGrantedApprovalsCount(ctx, pb, pull, headCommitID)
 	requiredKey1, requiredKeyN := "repo.pulls.approvals_required_1", "repo.pulls.approvals_required_n"
 	grantedKey1, grantedKeyN := "repo.pulls.approvals_granted_1", "repo.pulls.approvals_granted_n"
 	if pb.EnableApprovalsWhitelist {
@@ -1087,6 +1111,7 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxProtectedRules(ctx *context.Co
 		review.SectionDetails = append(review.SectionDetails, ctx.Locale.TrN(approvals, grantedKey1, grantedKeyN, approvals))
 	}
 	if len(reviewBlockers) > 0 {
+		data.reviewRequired = true
 		data.hasOverridableBlockers = true
 		review.StatusIcon, review.StatusIconClass = util.Iif(isBlockedByRejection, "octicon-file-diff", "octicon-x"), "tw-bg-red"
 		review.SectionTitle = ctx.Locale.Tr(util.Iif(isBlockedByRejection, "repo.issues.review.rejected", "repo.pulls.review_required"))

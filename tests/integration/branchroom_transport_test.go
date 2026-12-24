@@ -59,7 +59,7 @@ func TestBranchroomUnregisteredStoreDoesNotLeakThroughPublicGitHTTP(t *testing.T
 		restricted, err := branchroom.RestrictedRepository("a13e2a27-167d-4586-a511-42910dc3a955")
 		require.NoError(t, err)
 		require.NoError(t, git.InitRepository(t.Context(), restricted, git.Sha1ObjectFormat.Name(), ""))
-		require.NoError(t, git.ForceFastImport(t.Context(), restricted, []git.FastImportCommit{{
+		require.NoError(t, git.ForceFastImport(t.Context(), restricted, []git.FastImportCommand{{
 			Ref:     "refs/heads/restricted",
 			Message: "restricted commit",
 			Files: []git.FastImportFile{
@@ -73,6 +73,7 @@ func TestBranchroomUnregisteredStoreDoesNotLeakThroughPublicGitHTTP(t *testing.T
 		for _, path := range []string{
 			"/user2/repo1/raw/commit/" + restrictedCommit + "/restricted.txt",
 			"/user2/repo1/src/commit/" + restrictedCommit + "/restricted.txt",
+			"/user2/repo1/src.md/commit/" + restrictedCommit + "/restricted.txt",
 			"/user2/repo1/blame/commit/" + restrictedCommit + "/restricted.txt",
 			"/user2/repo1/commit/" + restrictedCommit,
 			"/user2/repo1/commit/" + restrictedCommit + ".diff",
@@ -178,7 +179,7 @@ func TestBranchroomSmartHTTPReadGateway(t *testing.T) {
 		require.NoError(t, err)
 		restricted, err := branchroom.RestrictedRepository(workspace.StoreID)
 		require.NoError(t, err)
-		require.NoError(t, git.ForceFastImport(t.Context(), restricted, []git.FastImportCommit{{
+		require.NoError(t, git.ForceFastImport(t.Context(), restricted, []git.FastImportCommand{{
 			Ref:     "refs/heads/restricted",
 			Message: "restricted commit",
 			Files: []git.FastImportFile{
@@ -256,9 +257,9 @@ func TestBranchroomSmartHTTPReadGateway(t *testing.T) {
 		})
 
 		t.Run("gzip clone receives all distinct refs", func(t *testing.T) {
-			commits := make([]git.FastImportCommit, 150)
+			commits := make([]git.FastImportCommand, 150)
 			for i := range commits {
-				commits[i] = git.FastImportCommit{Ref: fmt.Sprintf("refs/heads/gzip-%03d", i), Message: fmt.Sprintf("gzip commit %d", i)}
+				commits[i] = git.FastImportCommand{Ref: fmt.Sprintf("refs/heads/gzip-%03d", i), Message: fmt.Sprintf("gzip commit %d", i)}
 			}
 			require.NoError(t, git.ForceFastImport(t.Context(), restricted, commits))
 			cloneURL := *gatewayURL
@@ -722,7 +723,7 @@ func TestBranchroomSmartHTTPWriteGateway(t *testing.T) {
 				_, stderr, err := gitcmd.NewCommand("push", "-o", "secret_scanning.allow=true", "origin").
 					AddDynamicArguments("HEAD:"+firstRef, "HEAD:"+secondRef).WithDir(secretClone).RunStdString(t.Context())
 				require.Error(t, err)
-				assert.Contains(t, stderr, "Branchroom receive denied")
+				assert.Contains(t, stderr, "Cearta receive denied")
 				assert.False(t, git.IsReferenceExist(t.Context(), restricted, firstRef))
 				assert.False(t, git.IsReferenceExist(t.Context(), restricted, secondRef))
 			})

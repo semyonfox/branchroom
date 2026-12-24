@@ -69,7 +69,6 @@ var (
 	ReverseProxyLogoutRedirect         string
 	ReverseProxyTrustedProxies         []string
 	MinPasswordLength                  int
-	ImportLocalPaths                   bool
 	DisableGitHooks                    = true
 	DisableWebhooks                    bool
 	OnlyAllowPushIfGiteaEnvironmentSet bool
@@ -142,6 +141,12 @@ func generateSaveInternalToken(rootCfg ConfigProvider) {
 	}
 }
 
+const legacySecretKey = "!#@FDEWREWR&*("
+
+func HasSecretKey() bool {
+	return strings.TrimSpace(SecretKey) != "" && SecretKey != legacySecretKey
+}
+
 func loadSecurityFrom(rootCfg ConfigProvider) {
 	sec := rootCfg.Section("security")
 	var err error
@@ -153,7 +158,7 @@ func loadSecurityFrom(rootCfg ConfigProvider) {
 	if SecretKey == "" {
 		// FIXME: https://github.com/go-gitea/gitea/issues/16832
 		// Until it supports rotating an existing secret key, we shouldn't move users off of the widely used default value
-		SecretKey = "!#@FDEWREWR&*("
+		SecretKey = legacySecretKey
 	}
 
 	CookieRememberName = sec.Key("COOKIE_REMEMBER_NAME").MustString("gitea_remember")
@@ -170,7 +175,6 @@ func loadSecurityFrom(rootCfg ConfigProvider) {
 	}
 
 	MinPasswordLength = sec.Key("MIN_PASSWORD_LENGTH").MustInt(8)
-	ImportLocalPaths = sec.Key("IMPORT_LOCAL_PATHS").MustBool(false)
 	DisableGitHooks = sec.Key("DISABLE_GIT_HOOKS").MustBool(true)
 	DisableWebhooks = sec.Key("DISABLE_WEBHOOKS").MustBool(false)
 	OnlyAllowPushIfGiteaEnvironmentSet = sec.Key("ONLY_ALLOW_PUSH_IF_GITEA_ENVIRONMENT_SET").MustBool(true)

@@ -33,6 +33,15 @@
   padding: 8px 10px;
 }
 
+#repo-files-table .repo-file-cell {
+  padding-block: 7px;
+  line-height: 24px;
+}
+
+#repo-files-table .repo-file-cell.message a.title-full-link {
+  padding-block: 4px;
+}
+
 #repo-files-table .repo-file-line:first-child {
   border-top: none;
   border-radius: var(--border-radius) var(--border-radius) 0 0;

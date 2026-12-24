@@ -13,6 +13,8 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/util"
+
+	"xorm.io/builder"
 )
 
 func ParseIssueFilterStateIsClosed(state string) optional.Option[bool] {
@@ -62,6 +64,7 @@ type SearchIssuesRepoIDsOptions struct {
 	Doer      *user_model.User
 	OwnerName string
 	TeamName  string
+	IsPull    optional.Option[bool]
 }
 
 // SearchIssuesRepoIDs resolves the repository filter of an issue search. allPublic makes the indexer
@@ -94,6 +97,22 @@ func SearchIssuesRepoIDs(ctx context.Context, opts SearchIssuesRepoIDsOptions) (
 	// SearchRepoOptions.AllPublic and AllLimited only apply under an owner filter, so the indexer covers them
 	allPublic = opts.OwnerName == "" && len(user_model.GetDoerRepositoryIDs(opts.Doer)) == 0
 	cond := repo_model.SearchRepositoryCondition(searchOpts)
+	if opts.Doer != nil && !opts.Doer.IsAdmin {
+		// repository access doesn't imply issue or pull request access, a team can be limited to releases
+		readable := func(unitType unit.Type) builder.Cond {
+			cond := repo_model.UnitReadableRepositoryCondition(opts.Doer, unitType)
+			if opts.IsPull.Has() {
+				return cond
+			}
+			return builder.Or(cond, builder.Not{repo_model.HasAnyEnabledUnit(unitType)}) // searching both types needs every enabled one
+		}
+		if !opts.IsPull.ValueOrDefault(false) {
+			cond = cond.And(readable(unit.TypeIssues))
+		}
+		if opts.IsPull.ValueOrDefault(true) {
+			cond = cond.And(readable(unit.TypePullRequests))
+		}
+	}
 	if allPublic {
 		if !user_model.DoerCanViewPrivate(opts.Doer) {
 			return []int64{0}, allPublic, nil // sees nothing beyond is_public, so skip the query

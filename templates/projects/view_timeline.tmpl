@@ -33,7 +33,7 @@
 			<ul class="task-sub-list tw-mt-2">
 				{{range $iss := $tl.Unscheduled}}
 					<li class="task-sub-row">
-						{{template "shared/issueicon" $iss}}
+						{{template "shared/issueicon" (dict "Issue" $iss)}}
 						<a class="task-sub-link muted" href="{{$iss.Link}}">#{{$iss.Index}} {{$iss.Title}}</a>
 						{{template "repo/issue/priority_badge" $iss.Priority}}
 					</li>

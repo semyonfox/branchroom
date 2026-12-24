@@ -82,5 +82,11 @@
 			{{svg "octicon-list-ordered"}}
 			<span class="gt-ellipsis">{{ctx.Locale.Tr "actions.job_queue.title"}}</span>
 		</a>
+		{{if $.Permission.IsAdmin}}
+		<a class="item {{if $.PageIsActionsCompatibility}}active{{end}}" href="{{$.RepoLink}}/actions/compatibility">
+			{{svg "octicon-checklist"}}
+			<span class="gt-ellipsis">{{ctx.Locale.Tr "actions.compat.title"}}</span>
+		</a>
+		{{end}}
 	</div>
 </div>

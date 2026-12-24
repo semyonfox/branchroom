@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"reflect"
 	"runtime"
+	"time"
 
 	"gitea.dev/models"
 	authmodel "gitea.dev/models/auth"
@@ -38,6 +39,7 @@ import (
 	"gitea.dev/services/automerge"
 	"gitea.dev/services/cron"
 	feed_service "gitea.dev/services/feed"
+	githubsync_service "gitea.dev/services/githubsync"
 	gitproxy_service "gitea.dev/services/gitproxy"
 	indexer_service "gitea.dev/services/indexer"
 	"gitea.dev/services/mailer"
@@ -50,7 +52,6 @@ import (
 	pull_service "gitea.dev/services/pull"
 	release_service "gitea.dev/services/release"
 	repo_service "gitea.dev/services/repository"
-	"gitea.dev/services/repository/archiver"
 	"gitea.dev/services/task"
 	"gitea.dev/services/uinotification"
 	user_service "gitea.dev/services/user"
@@ -116,9 +117,6 @@ func InitWebInstallPage(ctx context.Context) {
 func InitWebInstalled(ctx context.Context) {
 	mustInit(git.InitFull)
 	log.Info("Git version: %s (home: %s)", git.DefaultFeatures().VersionInfo(), gitcmd.HomeDir())
-	if !git.DefaultFeatures().SupportHashSha256 {
-		log.Warn("sha256 hash support is disabled - requires Git >= 2.42.")
-	}
 
 	// Setup i18n
 	translation.InitLocales(ctx)
@@ -130,7 +128,6 @@ func InitWebInstalled(ctx context.Context) {
 	mustInit(cache.Init)
 	mustInit(feed_service.Init)
 	mustInit(uinotification.Init)
-	mustInitCtx(ctx, archiver.Init)
 
 	external.RegisterRenderers()
 	markup.Init(markup_service.FormalRenderHelperFuncs())
@@ -152,6 +149,7 @@ func InitWebInstalled(ctx context.Context) {
 	mustInit(indexer_service.Init)
 
 	mirror_service.InitSyncMirrors()
+	mustInitCtx(ctx, githubsync_service.Init)
 	mustInit(webhook.Init)
 	mustInit(pull_service.Init)
 	mustInitCtx(ctx, automerge.Init)
@@ -183,11 +181,16 @@ func NormalRoutes() *web.Router {
 
 	r.AfterRouting(common.MaintenanceModeHandler())
 
-	r.Mount("/", web_routers.Routes())
-	apiRoutes, mcpRoutes := apiv1.Routes()
+	var limiter *common.RateLimiter
+	if setting.API.RateLimitPerHour > 0 {
+		limiter = common.NewRateLimiter(setting.API.RateLimitPerHour, time.Hour)
+	}
+	r.Mount("/", web_routers.Routes(limiter))
+	apiRoutes, mcpRoutes := apiv1.Routes(limiter)
 	r.Mount("/api/v1", apiRoutes)
 	r.Mount("/api/mcp", mcpRoutes)
 	r.Mount("/api/env", apiv1.EnvironmentTokenRoutes())
+	r.Mount("/api/github", apiv1.GitHubWebhookRoutes())
 	r.Mount("/api/internal", private.Routes())
 
 	r.Post("/-/fetch-redirect", common.FetchRedirectDelegate)

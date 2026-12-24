@@ -2,16 +2,16 @@
 
 This document describes the release cycle, backports, versioning, and the release manager checklist. For everyday contribution workflow, see [CONTRIBUTING.md](../CONTRIBUTING.md).
 
-## Releasing a Branchroom preview
+## Releasing a Cearta preview
 
-On GitHub Actions, run **Branchroom preview release** on `main` with
+On GitHub Actions, run **Cearta preview release** on `main` with
 **Build and smoke-test without publishing** selected. Once the dry run passes,
 copy its commit SHA and use it below. Use the next `branchroom-vX.Y.Z` version.
 
 ```sh
 git fetch origin main
 commit=PASTE_DRY_RUN_COMMIT_SHA
-git tag -a branchroom-v0.1.0 "$commit" -m "Branchroom preview 0.1.0"
+git tag -a branchroom-v0.1.0 "$commit" -m "Cearta preview 0.1.0"
 git push origin refs/tags/branchroom-v0.1.0
 ```
 

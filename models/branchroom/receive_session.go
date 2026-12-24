@@ -86,22 +86,22 @@ func (ReceiveSession) TableName() string { return "branchroom_receive_session" }
 // Validate checks that a session contains only opaque credentials and safe lifecycle metadata.
 func (session *ReceiveSession) Validate() error {
 	if !IsCanonicalUUID(session.SessionKey) || !isSHA256Hex(session.BearerSecretHash) || session.ScopeID <= 0 || session.WorkspaceID <= 0 || session.RepoID <= 0 || session.ActorType != ActorTypeUser || session.ActorID <= 0 {
-		return util.NewInvalidArgumentErrorf("invalid Branchroom receive session identity")
+		return util.NewInvalidArgumentErrorf("invalid Cearta receive session identity")
 	}
 	if session.IssuedUnix <= 0 || session.ExpiresUnix <= session.IssuedUnix || session.ClaimedUnix < 0 || !IsReceiveSessionStateValid(session.State) || !IsReceiveSessionOutcomeValid(session.Outcome) {
-		return util.NewInvalidArgumentErrorf("invalid Branchroom receive session lifecycle")
+		return util.NewInvalidArgumentErrorf("invalid Cearta receive session lifecycle")
 	}
 	if session.ClaimedUnix != 0 && (session.ClaimedUnix < session.IssuedUnix || session.ClaimedUnix >= session.ExpiresUnix) {
-		return util.NewInvalidArgumentErrorf("invalid Branchroom receive session claim")
+		return util.NewInvalidArgumentErrorf("invalid Cearta receive session claim")
 	}
 	switch session.State {
 	case ReceiveSessionStateIssued, ReceiveSessionStateExpired, ReceiveSessionStateRevoked:
 		if session.ClaimedUnix != 0 {
-			return util.NewInvalidArgumentErrorf("invalid unclaimed Branchroom receive session")
+			return util.NewInvalidArgumentErrorf("invalid unclaimed Cearta receive session")
 		}
 	case ReceiveSessionStateClaimed, ReceiveSessionStateCompleted:
 		if session.ClaimedUnix == 0 {
-			return util.NewInvalidArgumentErrorf("invalid claimed Branchroom receive session")
+			return util.NewInvalidArgumentErrorf("invalid claimed Cearta receive session")
 		}
 	}
 	// issued and claimed stay pending; completed only records denied, failed, admitted, or pre-outcome legacy.
@@ -120,7 +120,7 @@ func (session *ReceiveSession) Validate() error {
 		outcomeValid = session.Outcome == ReceiveSessionOutcomeRevoked
 	}
 	if !outcomeValid {
-		return util.NewInvalidArgumentErrorf("invalid Branchroom receive session outcome")
+		return util.NewInvalidArgumentErrorf("invalid Cearta receive session outcome")
 	}
 	return nil
 }
@@ -128,7 +128,7 @@ func (session *ReceiveSession) Validate() error {
 // InsertReceiveSession validates and inserts a one-use receive session through the caller's transaction context.
 func InsertReceiveSession(ctx context.Context, session *ReceiveSession) error {
 	if session == nil {
-		return util.NewInvalidArgumentErrorf("Branchroom receive session is required")
+		return util.NewInvalidArgumentErrorf("Cearta receive session is required")
 	}
 	if err := session.Validate(); err != nil {
 		return err
@@ -147,7 +147,7 @@ func GetReceiveSessionByIDForUpdate(ctx context.Context, id int64) (*ReceiveSess
 
 func getReceiveSessionByID(ctx context.Context, id int64, forUpdate bool) (*ReceiveSession, error) {
 	if id <= 0 {
-		return nil, util.NewInvalidArgumentErrorf("invalid Branchroom receive session ID")
+		return nil, util.NewInvalidArgumentErrorf("invalid Cearta receive session ID")
 	}
 	session := new(ReceiveSession)
 	engine := db.GetEngine(ctx).ID(id)
@@ -159,7 +159,7 @@ func getReceiveSessionByID(ctx context.Context, id int64, forUpdate bool) (*Rece
 		return nil, err
 	}
 	if !has {
-		return nil, util.NewNotExistErrorf("Branchroom receive session %d does not exist", id)
+		return nil, util.NewNotExistErrorf("Cearta receive session %d does not exist", id)
 	}
 	return session, nil
 }
@@ -167,7 +167,7 @@ func getReceiveSessionByID(ctx context.Context, id int64, forUpdate bool) (*Rece
 // GetReceiveSessionByKey returns a receive session by its opaque UUID key.
 func GetReceiveSessionByKey(ctx context.Context, sessionKey string) (*ReceiveSession, error) {
 	if !IsCanonicalUUID(sessionKey) {
-		return nil, util.NewInvalidArgumentErrorf("invalid Branchroom receive session key")
+		return nil, util.NewInvalidArgumentErrorf("invalid Cearta receive session key")
 	}
 	session := new(ReceiveSession)
 	has, err := db.GetEngine(ctx).Where("session_key = ?", sessionKey).Get(session)
@@ -175,7 +175,7 @@ func GetReceiveSessionByKey(ctx context.Context, sessionKey string) (*ReceiveSes
 		return nil, err
 	}
 	if !has {
-		return nil, util.NewNotExistErrorf("Branchroom receive session does not exist")
+		return nil, util.NewNotExistErrorf("Cearta receive session does not exist")
 	}
 	return session, nil
 }
@@ -191,7 +191,7 @@ func FindReceiveSessionsByRepoIDForUpdate(ctx context.Context, repoID int64) ([]
 
 func findReceiveSessionsByRepoID(ctx context.Context, repoID int64, forUpdate bool) ([]*ReceiveSession, error) {
 	if repoID <= 0 {
-		return nil, util.NewInvalidArgumentErrorf("invalid Branchroom repository ID")
+		return nil, util.NewInvalidArgumentErrorf("invalid Cearta repository ID")
 	}
 	sessions := make([]*ReceiveSession, 0)
 	engine := db.GetEngine(ctx).Where("repo_id = ?", repoID).Asc("id")
@@ -206,7 +206,7 @@ func findReceiveSessionsByRepoID(ctx context.Context, repoID int64, forUpdate bo
 // Claim is the irrevocable authorization boundary: later revocation cannot recall a push already in progress.
 func ClaimReceiveSession(ctx context.Context, sessionID int64, claimedUnix timeutil.TimeStamp) (bool, error) {
 	if sessionID <= 0 || claimedUnix <= 0 {
-		return false, util.NewInvalidArgumentErrorf("invalid Branchroom receive session claim")
+		return false, util.NewInvalidArgumentErrorf("invalid Cearta receive session claim")
 	}
 	affected, err := db.GetEngine(ctx).ID(sessionID).
 		Where("state = ? AND outcome = ? AND claimed_unix = 0 AND issued_unix <= ? AND expires_unix > ?", ReceiveSessionStateIssued, ReceiveSessionOutcomePending, claimedUnix, claimedUnix).
@@ -221,7 +221,7 @@ func ClaimReceiveSession(ctx context.Context, sessionID int64, claimedUnix timeu
 // admission gate accepted an update, not that Git committed refs.
 func CompleteReceiveSession(ctx context.Context, sessionID int64, outcome ReceiveSessionOutcome) (bool, error) {
 	if sessionID <= 0 || outcome != ReceiveSessionOutcomeDenied && outcome != ReceiveSessionOutcomeFailed && outcome != ReceiveSessionOutcomeAdmitted {
-		return false, util.NewInvalidArgumentErrorf("invalid Branchroom receive session completion")
+		return false, util.NewInvalidArgumentErrorf("invalid Cearta receive session completion")
 	}
 	affected, err := db.GetEngine(ctx).ID(sessionID).
 		Where("state = ? AND outcome = ? AND claimed_unix > 0", ReceiveSessionStateClaimed, ReceiveSessionOutcomePending).
@@ -235,7 +235,7 @@ func CompleteReceiveSession(ctx context.Context, sessionID int64, outcome Receiv
 // completion: a completed session can never be overwritten.
 func FailStaleClaimedReceiveSessions(ctx context.Context, staleBefore timeutil.TimeStamp) (int64, error) {
 	if staleBefore <= 0 {
-		return 0, util.NewInvalidArgumentErrorf("invalid Branchroom receive session stale cutoff")
+		return 0, util.NewInvalidArgumentErrorf("invalid Cearta receive session stale cutoff")
 	}
 	return db.GetEngine(ctx).
 		Where("state = ? AND outcome = ? AND claimed_unix > 0 AND claimed_unix <= ?", ReceiveSessionStateClaimed, ReceiveSessionOutcomePending, staleBefore).

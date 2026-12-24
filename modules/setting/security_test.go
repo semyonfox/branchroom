@@ -13,6 +13,7 @@ import (
 
 func TestLoadSecurityFrom(t *testing.T) {
 	defer test.MockVariableValue(&Security)()
+	defer test.MockVariableValue(&SecretKey)()
 
 	assert.Equal(t, "SAMEORIGIN", Security.XFrameOptions)
 	assert.Equal(t, "nosniff", Security.XContentTypeOptions)
@@ -28,6 +29,7 @@ CONTENT_SECURITY_POLICY_GENERAL = "script-src *; foo"
 `)
 	assert.NoError(t, err)
 	loadSecurityFrom(cfg)
+	assert.False(t, HasSecretKey(), "the legacy fallback is shared across installations")
 	assert.Equal(t, "DENY", Security.XFrameOptions)
 	assert.Equal(t, "unset", Security.XContentTypeOptions)
 	assert.Equal(t, "strict", Security.EgressMode)

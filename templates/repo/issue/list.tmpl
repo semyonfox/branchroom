@@ -16,16 +16,32 @@
 		</div>
 	{{end}}
 
+		{{$empty := not (or .HasIssueFilters .OpenCount .ClosedCount .IssueIndexerUnavailable)}}
 		<div class="list-header flex-text-block">
-			{{template "repo/issue/search" .}}
-			<a class="ui small button" href="{{.RepoLink}}/labels">{{ctx.Locale.Tr "repo.labels"}}</a>
-			<a class="ui small button" href="{{.RepoLink}}/milestones">{{ctx.Locale.Tr "repo.milestones"}}</a>
+			{{if not $empty}}{{template "repo/issue/search" .}}{{end}}
+			<div class="flex-text-block issue-list-links tw-flex-wrap">
+				<a class="muted" href="{{.RepoLink}}/labels">{{ctx.Locale.Tr "repo.labels"}}</a>
+				<a class="muted" href="{{.RepoLink}}/milestones">{{ctx.Locale.Tr "repo.milestones"}}</a>
+				{{if not .PageIsPullList}}
+					<a class="muted" href="{{.RepoLink}}/issues/fields">{{ctx.Locale.Tr "repo.issues.fields"}}</a>
+					{{if not $empty}}
+						<div class="ui tiny compact menu issue-layout-switch" role="group" aria-label="{{ctx.Locale.Tr "repo.issues.layout"}}">
+							<a class="{{if not .IsTableLayout}}active {{end}}item" href="{{QueryBuild (print "?" .CurrentQuery) "layout" NIL "columns" NIL "page" NIL}}" {{if not .IsTableLayout}}aria-current="page"{{end}}>{{svg "octicon-list-unordered" 14}} {{ctx.Locale.Tr "repo.issues.layout_list"}}</a>
+							<a class="{{if .IsTableLayout}}active {{end}}item" href="{{QueryBuild (print "?" .CurrentQuery) "layout" "table" "page" NIL}}" {{if .IsTableLayout}}aria-current="page"{{end}}>{{svg "octicon-table" 14}} {{ctx.Locale.Tr "repo.issues.layout_table"}}</a>
+						</div>
+					{{end}}
+				{{end}}
+			</div>
 
 			{{if $.ShowNewIssueButton}}
-				<button type="button" class="ui small button js-task-quick-add-trigger" data-quick-add-url="{{.RepoLink}}/issues/quick" data-palette-action="{{ctx.Locale.Tr "repo.issues.quick_add"}}" data-palette-key="c">
-					{{svg "octicon-zap" 14}} {{ctx.Locale.Tr "repo.issues.quick_add"}} <kbd>c</kbd>
-				</button>
-				<a class="ui small primary button issue-list-new" href="{{.RepoLink}}/issues/new{{if .NewIssueChooseTemplate}}/choose{{end}}">{{ctx.Locale.Tr "repo.issues.new"}}</a>
+				<div class="issue-list-create flex-text-block tw-flex-wrap">
+					{{if .IsSigned}}
+						<button type="button" class="ui small button js-task-quick-add-trigger" data-quick-add-url="{{.RepoLink}}/issues/quick" data-palette-action="{{ctx.Locale.Tr "repo.issues.quick_add"}}" data-palette-key="c">
+							{{svg "octicon-zap" 14}} {{ctx.Locale.Tr "repo.issues.quick_add"}} <kbd>c</kbd>
+						</button>
+					{{end}}
+					<a class="ui small primary button issue-list-new" href="{{.RepoLink}}/issues/new{{if .NewIssueChooseTemplate}}/choose{{end}}">{{ctx.Locale.Tr "repo.issues.new"}}</a>
+				</div>
 			{{else if $.ShowNewPullButton}}
 				<a class="ui small primary button new-pr-button issue-list-new" href="{{.PullRequestCtx.MakeDefaultCompareLink .Repository.DefaultBranch}}">{{ctx.Locale.Tr "repo.pulls.new"}}</a>
 			{{else if $.ShowCompareBranchButton}}
@@ -33,12 +49,12 @@
 			{{end}}
 		</div>
 
-		{{if not .PageIsPullList}}
-			<p class="task-list-shortcuts">{{ctx.Locale.Tr "repo.issues.list_shortcuts"}}</p>
+		{{if and .Issues (not .PageIsPullList)}}
+			<p class="task-list-shortcuts">{{ctx.Locale.Tr "repo.issues.list_shortcuts"}}{{if .CanWriteIssuesOrPulls}} · {{ctx.Locale.Tr "repo.issues.write_shortcuts"}}{{end}}</p>
 		{{end}}
 
-		{{if and (not .PageIsPullList) (or .SavedViews .IsSigned)}}
-		<div class="task-saved-views-bar flex-text-block tw-mb-3">
+		{{if and (not .PageIsPullList) (or .SavedViews (and .IsSigned (not $empty)))}}
+		<div class="task-saved-views-bar flex-text-block tw-mt-2 tw-mb-3">
 			{{range $view := .SavedViews}}
 				<span class="task-saved-view-pill{{if and $view.Query (eq $.CurrentQuery $view.Query)}} is-active{{end}}">
 					<a href="{{$.RepoLink}}/issues{{if $view.Query}}?{{$view.Query}}{{end}}" class="muted" data-palette-action="{{ctx.Locale.Tr "repo.issues.saved_views"}}: {{$view.Name}}">{{$view.Name}}</a>
@@ -53,7 +69,8 @@
 				<details class="task-save-view-details">
 					<summary class="ui mini basic button">{{svg "octicon-bookmark" 12}} {{ctx.Locale.Tr "repo.issues.save_view"}}</summary>
 					<form method="post" action="{{$.RepoLink}}/issues/views" class="task-save-view-form ui form">
-						<input type="hidden" name="query" value="{{.CurrentQuery}}">
+						<input type="hidden" name="query" value="{{.CurrentQuery}}" class="js-saved-view-query">
+						<input type="hidden" name="view_type" value="{{if .IsTableLayout}}table{{else}}list{{end}}">
 						<input type="hidden" name="sort_type" value="{{.SortType}}">
 						<input type="text" name="name" required maxlength="80" placeholder="{{ctx.Locale.Tr "repo.issues.save_view_name"}}">
 						{{if .CanWriteIssuesOrPulls}}
@@ -66,7 +83,17 @@
 		</div>
 		{{end}}
 
-		{{template "repo/issue/filters" .}}
+		{{if not $empty}}{{template "repo/issue/filters" .}}{{end}}
+		{{if and (not $empty) (not .PageIsPullList) .IssueFields}}{{template "repo/issue/filter_fields" .}}{{end}}
+		{{if .HasIssueFilters}}
+			<div class="flex-text-block tw-flex-wrap tw-my-2">
+				{{range .SelectedPriorities}}{{if .}}{{template "repo/issue/priority_badge" .}}{{else}}{{ctx.Locale.Tr "repo.issues.priority_none"}}{{end}}{{end}}
+				{{if .ChecksFilter}}<span>{{ctx.Locale.Tr (printf "repo.pulls.filter_checks_%s" .ChecksFilter)}}</span>{{end}}
+				{{range .FieldFilterViews}}<span class="ui small basic label">{{.Field.Name}}: {{.Raw}}</span>{{end}}
+				{{if .ReviewFilter}}<span>{{ctx.Locale.Tr (printf "repo.pulls.filter_review_%s" (Iif (eq .ReviewFilter "review_required") "none" .ReviewFilter))}}</span>{{end}}
+				<a class="issue-clear-filters flex-text-inline" href="{{.Link}}">{{svg "octicon-x" 14}} {{ctx.Locale.Tr "repo.issues.clear_filters"}}</a>
+			</div>
+		{{end}}
 
 		<div id="issue-actions" class="issue-list-toolbar tw-hidden">
 			<div class="issue-list-toolbar-left">
@@ -85,7 +112,12 @@
 				{{template "repo/issue/filter_actions" .}}
 			</div>
 		</div>
-		{{template "shared/issuelist" dict "listType" "repo"}}
+		{{if .IsTableLayout}}
+			<div id="issue-table" class="issue-table-root" data-global-init="initIssueTable" data-props="{{JsonUtils.EncodeToString .IssueTableProps}}"></div>
+			{{template "base/paginate" .}}
+		{{else}}
+			{{template "shared/issuelist" dict "listType" "repo" "empty" $empty}}
+		{{end}}
 	</div>
 </div>
 {{template "base/footer" .}}

@@ -21,54 +21,52 @@ import (
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/glob"
-	"gitea.dev/modules/log"
 )
+
+// RequiredContextMatcher matches check names against a required status check pattern.
+// The branch protection API also takes plain check names, one like "test [node-20]" is no valid glob and only matches itself
+func RequiredContextMatcher(requiredContext string) func(string) bool {
+	if gp, err := glob.Compile(requiredContext); err == nil {
+		return gp.Match
+	}
+	return func(name string) bool { return name == requiredContext }
+}
+
+// matchRequiredContexts returns the statuses that decide the merge, all of them when nothing is required,
+// and the required patterns no status matches
+func matchRequiredContexts(commitStatuses []*git_model.CommitStatus, requiredContexts []string) (deciding []*git_model.CommitStatus, missing []string) {
+	if len(requiredContexts) == 0 {
+		return commitStatuses, nil
+	}
+	for _, requiredContext := range requiredContexts {
+		matches := RequiredContextMatcher(requiredContext)
+		matched := false
+		for _, status := range commitStatuses {
+			if matches(status.Context) {
+				matched = true
+				if !slices.Contains(deciding, status) {
+					deciding = append(deciding, status)
+				}
+			}
+		}
+		if !matched {
+			missing = append(missing, requiredContext)
+		}
+	}
+	return deciding, missing
+}
 
 // MergeRequiredContextsCommitStatus returns a commit status state for given required contexts
 func MergeRequiredContextsCommitStatus(commitStatuses []*git_model.CommitStatus, requiredContexts []string) commitstatus.CommitStatusState {
-	if len(commitStatuses) == 0 {
+	deciding, missing := matchRequiredContexts(commitStatuses, requiredContexts)
+	if len(deciding) == 0 {
 		return commitstatus.CommitStatusPending
 	}
-
-	if len(requiredContexts) == 0 {
-		return git_model.CalcCommitStatus(commitStatuses).State
+	state := git_model.CalcCommitStatus(deciding).State
+	if len(missing) > 0 && state != commitstatus.CommitStatusFailure {
+		return commitstatus.CommitStatusPending // even if part of success
 	}
-
-	requiredContextsGlob := make(map[string]glob.Glob, len(requiredContexts))
-	for _, ctx := range requiredContexts {
-		if gp, err := glob.Compile(ctx); err != nil {
-			log.Error("glob.Compile %s failed. Error: %v", ctx, err)
-		} else {
-			requiredContextsGlob[ctx] = gp
-		}
-	}
-
-	requiredCommitStatuses := make([]*git_model.CommitStatus, 0, len(commitStatuses))
-	allRequiredContextsMatched := true
-	for _, gp := range requiredContextsGlob {
-		requiredContextMatched := false
-		for _, commitStatus := range commitStatuses {
-			if gp.Match(commitStatus.Context) {
-				requiredCommitStatuses = append(requiredCommitStatuses, commitStatus)
-				requiredContextMatched = true
-			}
-		}
-		allRequiredContextsMatched = allRequiredContextsMatched && requiredContextMatched
-	}
-	if len(requiredCommitStatuses) == 0 {
-		return commitstatus.CommitStatusPending
-	}
-
-	returnedStatus := git_model.CalcCommitStatus(requiredCommitStatuses).State
-	if allRequiredContextsMatched {
-		return returnedStatus
-	}
-
-	if returnedStatus == commitstatus.CommitStatusFailure {
-		return commitstatus.CommitStatusFailure
-	}
-	// even if part of success, return pending
-	return commitstatus.CommitStatusPending
+	return state
 }
 
 // IsPullCommitStatusPass returns if all required status checks PASS
@@ -110,11 +108,11 @@ func GetPullRequestCommitStatusState(ctx context.Context, pr *issues_model.PullR
 	}
 
 	// check if all required status checks are successful
-	headGitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, pr.HeadRepo)
+	headGitRepo, err := git.OpenRepositoryFromContext(ctx, pr.HeadRepo)
 	if err != nil {
 		return "", fmt.Errorf("OpenRepository: %w", err)
 	}
-	defer closer.Close()
+	defer headGitRepo.Close()
 
 	if pr.Flow == issues_model.PullRequestFlowGithub {
 		if exist, err := git_model.IsBranchExist(ctx, pr.HeadRepo.ID, pr.HeadBranch); err != nil {

@@ -51,11 +51,11 @@ func SubIssuesVisibleTo(ctx context.Context, issue *issues_model.Issue, doer *us
 		return perm.CanReadIssuesOrPulls(false), nil
 	}
 
-	parent, err := issues_model.GetParentIssue(ctx, issue.ID)
+	parent, hasParent, err := issues_model.GetParentIssue(ctx, issue.ID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("SubIssuesVisibleTo: %w", err)
 	}
-	if parent != nil {
+	if hasParent {
 		if ok, err := canRead(parent); err != nil {
 			return nil, nil, fmt.Errorf("SubIssuesVisibleTo: %w", err)
 		} else if !ok {

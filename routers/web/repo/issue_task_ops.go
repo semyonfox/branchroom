@@ -4,6 +4,7 @@
 package repo
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/markup/markdown"
 	"gitea.dev/modules/timeutil"
+	"gitea.dev/modules/util"
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
 	issue_service "gitea.dev/services/issue"
@@ -63,6 +65,16 @@ func UpdateIssuePriority(ctx *context.Context) {
 	})
 }
 
+func applyTaskForm(ctx *context.Context, meta *issues_model.IssueTaskMeta) error {
+	field := func(name string) *string {
+		if !ctx.Req.PostForm.Has(name) {
+			return nil
+		}
+		return new(ctx.Req.PostForm.Get(name))
+	}
+	return meta.SetFields(field("issue_type"), field("recur_rule"), field("start_date"))
+}
+
 func QuickCreateIssue(ctx *context.Context) {
 	if !ctx.IsSigned || ctx.Repo.Repository.IsArchived || !ctx.Repo.Permission.CanRead(unit.TypeIssues) {
 		ctx.HTTPError(http.StatusForbidden)
@@ -82,21 +94,28 @@ func QuickCreateIssue(ctx *context.Context) {
 		Poster:   ctx.Doer,
 	}
 
-	var labelIDs []int64
-	var assigneeIDs []int64
-	var projectIDs []int64
+	var opts issue_service.NewIssueOptions
 	canWrite := ctx.Repo.Permission.CanWrite(unit.TypeIssues)
 
 	if canWrite {
-		if rawPriority := ctx.FormString("priority"); rawPriority != "" {
-			if p, ok := issues_model.ParsePriority(rawPriority); ok {
-				issue.Priority = p
-			}
+		opts.ParentIndex = ctx.FormInt64("parent_index")
+		if err := applyTaskForm(ctx, &opts.TaskMeta); err != nil {
+			ctx.JSONError(err.Error())
+			return
 		}
+		priority, ok := issues_model.ParsePriority(ctx.FormString("priority"))
+		if !ok {
+			ctx.JSONError("invalid priority")
+			return
+		}
+		issue.Priority = priority
 		if due := strings.TrimSpace(ctx.FormString("due_date")); due != "" {
-			if t, err := time.Parse("2006-01-02", due); err == nil {
-				issue.DeadlineUnix = timeutil.TimeStamp(t.Add(24*time.Hour - time.Second).Unix())
+			t, err := time.Parse(time.DateOnly, due)
+			if err != nil {
+				ctx.JSONError("invalid due date")
+				return
 			}
+			issue.DeadlineUnix = timeutil.TimeStamp(t.Add(24*time.Hour - time.Second).Unix())
 		}
 		if rawLabels := strings.TrimSpace(ctx.FormString("labels")); rawLabels != "" {
 			var names []string
@@ -107,7 +126,7 @@ func QuickCreateIssue(ctx *context.Context) {
 			}
 			if len(names) > 0 {
 				if ids, err := issues_model.GetLabelIDsInRepoByNames(ctx, ctx.Repo.Repository.ID, names); err == nil {
-					labelIDs = ids
+					opts.LabelIDs = ids
 				}
 			}
 		}
@@ -121,18 +140,18 @@ func QuickCreateIssue(ctx *context.Context) {
 			if users, err := user_model.GetRealDoerUsersByNames(ctx, names); err == nil {
 				for _, u := range users {
 					if ok, err := access_model.CanBeAssigned(ctx, u, ctx.Repo.Repository); err == nil && ok {
-						assigneeIDs = append(assigneeIDs, u.ID)
+						opts.AssigneeIDs = append(opts.AssigneeIDs, u.ID)
 					}
 				}
 			}
 		}
 		if pid := ctx.FormInt64("project_id"); pid > 0 {
-			projectIDs = []int64{pid}
+			opts.ProjectIDs = []int64{pid}
 		}
 	}
 
-	if err := issue_service.NewIssue(ctx, ctx.Repo.Repository, ctx.Repo.Permission, issue, labelIDs, nil, assigneeIDs, projectIDs); err != nil {
-		ctx.ServerErrorAuto(err)
+	if err := issue_service.NewIssue(ctx, ctx.Repo.Repository, ctx.Repo.Permission, issue, opts); err != nil {
+		ctx.JSONErrorAuto(err)
 		return
 	}
 
@@ -141,23 +160,6 @@ func QuickCreateIssue(ctx *context.Context) {
 			if col, err := project_model.GetColumn(ctx, colID); err == nil && col != nil {
 				_, _ = db.GetEngine(ctx).Where("project_id = ? AND issue_id = ?", col.ProjectID, issue.ID).Cols("project_board_id").Update(&project_model.ProjectIssue{ProjectColumnID: col.ID})
 			}
-		}
-		if parentIdx := ctx.FormInt64("parent_index"); parentIdx > 0 {
-			if parent, err := issues_model.GetIssueByIndex(ctx, ctx.Repo.Repository.ID, parentIdx); err == nil {
-				_ = issue_service.AddSubIssue(ctx, parent, issue, ctx.Doer)
-			}
-		}
-		issueType := ctx.FormString("issue_type")
-		recurRule := ctx.FormString("recur_rule")
-		startRaw := strings.TrimSpace(ctx.FormString("start_date"))
-		if issueType != "" || recurRule != "" || startRaw != "" {
-			meta := &issues_model.IssueTaskMeta{IssueID: issue.ID, IssueType: issueType, RecurRule: recurRule}
-			if startRaw != "" {
-				if t, err := time.Parse("2006-01-02", startRaw); err == nil {
-					meta.StartUnix = timeutil.TimeStamp(t.Unix())
-				}
-			}
-			_ = issues_model.UpsertIssueTaskMeta(ctx, meta)
 		}
 	}
 
@@ -198,6 +200,9 @@ func AddSubIssueWeb(ctx *context.Context) {
 			ctx.Redirect(parent.Link())
 			return
 		}
+		if err := issue_service.AddSubIssue(ctx, parent, child, ctx.Doer); err != nil {
+			ctx.Flash.Error(err.Error())
+		}
 	} else if title != "" {
 		child = &issues_model.Issue{
 			RepoID:   ctx.Repo.Repository.ID,
@@ -211,7 +216,12 @@ func AddSubIssueWeb(ctx *context.Context) {
 				child.Priority = p
 			}
 		}
-		if err = issue_service.NewIssue(ctx, ctx.Repo.Repository, ctx.Repo.Permission, child, nil, nil, nil, nil); err != nil {
+		if err = issue_service.NewIssue(ctx, ctx.Repo.Repository, ctx.Repo.Permission, child, issue_service.NewIssueOptions{ParentIndex: parent.Index}); err != nil {
+			if errors.Is(err, util.ErrInvalidArgument) {
+				ctx.Flash.Error(err.Error())
+				ctx.Redirect(parent.Link())
+				return
+			}
 			ctx.ServerErrorAuto(err)
 			return
 		}
@@ -219,10 +229,6 @@ func AddSubIssueWeb(ctx *context.Context) {
 		ctx.Flash.Error(ctx.Tr("repo.issues.sub_issue_required"))
 		ctx.Redirect(parent.Link())
 		return
-	}
-
-	if err := issue_service.AddSubIssue(ctx, parent, child, ctx.Doer); err != nil {
-		ctx.Flash.Error(err.Error())
 	}
 	ctx.Redirect(parent.Link())
 }
@@ -345,22 +351,12 @@ func UpdateIssueTaskMeta(ctx *context.Context) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	if _, has := ctx.Req.PostForm["issue_type"]; has {
-		meta.IssueType = ctx.FormString("issue_type")
-	}
-	if _, has := ctx.Req.PostForm["recur_rule"]; has {
-		meta.RecurRule = ctx.FormString("recur_rule")
-	}
-	if _, has := ctx.Req.PostForm["start_date"]; has {
-		raw := strings.TrimSpace(ctx.FormString("start_date"))
-		if raw == "" {
-			meta.StartUnix = 0
-		} else if t, parseErr := time.Parse("2006-01-02", raw); parseErr == nil {
-			meta.StartUnix = timeutil.TimeStamp(t.Unix())
-		}
+	if err := applyTaskForm(ctx, meta); err != nil {
+		ctx.JSONError(err.Error())
+		return
 	}
 	if err := issues_model.UpsertIssueTaskMeta(ctx, meta); err != nil {
-		ctx.JSONError(err.Error())
+		ctx.JSONErrorAuto(err)
 		return
 	}
 	ctx.JSON(http.StatusOK, map[string]any{

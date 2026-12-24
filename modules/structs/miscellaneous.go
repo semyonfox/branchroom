@@ -78,8 +78,10 @@ type MarkdownRender string
 
 // ServerVersion wraps the version of the server
 type ServerVersion struct {
-	// Version is the server version string
+	// Version is the Gitea version the server is compatible with, with the product version as build metadata
 	Version string `json:"version"`
+	// ProductVersion is the version people see in the web interface
+	ProductVersion string `json:"product_version"`
 }
 
 // GitignoreTemplateInfo name and text of a gitignore template

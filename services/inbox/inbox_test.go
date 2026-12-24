@@ -21,11 +21,21 @@ import (
 )
 
 func TestBlockedReason(t *testing.T) {
-	r := &pull_service.Readiness{ChecksState: commitstatus.CommitStatusFailure, ReviewDecision: issues_model.PullReviewChangesRequested, Blockers: []pull_service.ReadinessBlocker{pull_service.BlockerChecksFailing, pull_service.BlockerChangesRequested, pull_service.BlockerConflict}, Statuses: []*git_model.CommitStatus{{Context: "test / test (pull_request)", State: commitstatus.CommitStatusFailure, TargetURL: "https://example.org/log"}}}
+	r := &pull_service.Readiness{ChecksState: commitstatus.CommitStatusFailure, ReviewDecision: issues_model.PullReviewChangesRequested, Blockers: []pull_service.ReadinessBlocker{pull_service.BlockerChecksFailing, pull_service.BlockerChangesRequested, pull_service.BlockerConflict}, Deciding: []*git_model.CommitStatus{{Context: "test / test (pull_request)", State: commitstatus.CommitStatusFailure, TargetURL: "https://example.org/log"}}}
 	reason, action := blockedReason(r, "https://example.org/pull")
 	assert.Equal(t, "Checks failing: test / test (pull_request). Changes requested. Merge conflict", reason)
 	assert.Equal(t, "Open log", action.Label)
 	assert.Equal(t, "https://example.org/log", action.URL)
+	reason, action = blockedReason(&pull_service.Readiness{
+		ChecksState: commitstatus.CommitStatusPending, Blockers: []pull_service.ReadinessBlocker{pull_service.BlockerChecksPending},
+		Deciding: []*git_model.CommitStatus{
+			{Context: "lint", State: commitstatus.CommitStatusSuccess},
+			{Context: "build", State: commitstatus.CommitStatusPending},
+		},
+		MissingChecks: []string{"e2e 1", "e2e 2", "e2e 3", "e2e 4", "e2e 5"},
+	}, "https://example.org/pull")
+	assert.Equal(t, "Checks pending: build. No result yet from e2e 1, e2e 2, e2e 3 and 2 more", reason)
+	assert.Equal(t, "https://example.org/pull", action.URL)
 	reason, _ = blockedReason(&pull_service.Readiness{}, "")
 	assert.Empty(t, reason)
 }

@@ -72,7 +72,7 @@ func GetRemoteVersion(ctx context.Context) string {
 
 // GetNeedUpdate returns true whether a newer version of Gitea is available
 func GetNeedUpdate(ctx context.Context) bool {
-	curVer, err := version.NewVersion(setting.AppVer)
+	curVer, err := version.NewVersion(setting.UpstreamVersion) // the endpoint reports Gitea releases
 	if err != nil {
 		// return false to fail silently
 		return false

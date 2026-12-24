@@ -37,6 +37,9 @@
 		"ShowViewAllRefsEntry" true
 	}}
 
+	{{if and $isTreePathRoot (not .PageIsRepoOverview) .RefFullName.IsBranch}}
+		{{template "repo/branch/copy" dict "Repo" .Repository "Name" .BranchName "LinkOnly" true}}
+	{{end}}
 	{{if and (not .PageIsRepoOverview) .PullRequestCtx.CanCreateNewPull .RefFullName.IsBranch}}
 		{{$compareLink := .PullRequestCtx.MakeDefaultCompareLink .BranchName}}
 		<a id="new-pull-request" role="button" class="ui compact basic button" href="{{QueryBuild $compareLink "expand" 1}}"
@@ -67,6 +70,9 @@
 		</span>
 	{{end}}
 	{{if .PageIsRepoOverview}}
+		{{if and .ReadmeExist (or .RenderAsMarkup .IsPlainText)}}
+			<a class="ui compact basic button" href="#repo-files" aria-label="{{ctx.Locale.Tr "repo.overview.browse_files"}}" data-palette-action="{{ctx.Locale.Tr "repo.overview.browse_files"}}">{{svg "octicon-file-directory"}} {{ctx.Locale.Tr "repo.overview.files"}}</a>
+		{{end}}
 		<span class="repo-overview-refs muted-links">
 			<a href="{{.RepoLink}}/branches">{{.BranchesCount}} {{ctx.Locale.TrN .BranchesCount "repo.branch" "repo.branches"}}</a>
 			<span aria-hidden="true">·</span>
@@ -82,6 +88,8 @@
 				data-current-ref-name-sub-url="{{.RefTypeNameSubURL}}"
 				data-tree-list-url="{{.RepoLink}}/tree-list/{{.RefTypeNameSubURL}}"
 				data-no-results-text="{{ctx.Locale.Tr "repo.find_file.no_matching"}}"
+				data-error-text="{{ctx.Locale.Tr "repo.find_file.load_error"}}"
+				data-loading-text="{{ctx.Locale.Tr "loading"}}"
 				data-placeholder="{{ctx.Locale.Tr "repo.find_file.go_to_file"}}"
 		><div class="ui small input global-shortcut-wrapper"><input placeholder="{{ctx.Locale.Tr "repo.find_file.go_to_file"}}"><kbd>T</kbd></div></div>
 
@@ -95,8 +103,8 @@
 						{{$addFilePath = ""}}
 					{{end}}
 				{{end}}
-				<div class="ui dropdown basic compact jump button repo-add-file{{if not .Repository.CanContentChange}} disabled{{end}}"{{if not .Repository.CanContentChange}} tabindex="-1" aria-disabled="true"{{end}}>
-					{{ctx.Locale.Tr "repo.editor.add_file"}}
+				<div class="ui dropdown basic compact button repo-add-file{{if not .Repository.CanContentChange}} disabled{{end}}"{{if not .Repository.CanContentChange}} tabindex="-1" aria-disabled="true"{{end}}>
+					<button type="button" class="btn" {{if not .Repository.CanContentChange}}disabled{{end}}>{{ctx.Locale.Tr "repo.editor.add_file"}}</button>
 					{{svg "octicon-triangle-down" 14 "dropdown icon"}}
 					<div class="menu">
 						<a class="item" href="{{.RepoLink}}/_new/{{.BranchName | PathEscapeSegments}}/{{$addFilePath | PathEscapeSegments}}">
@@ -116,7 +124,7 @@
 			{{end}}
 
 			{{if and (not .IsViewFile) (not $isTreePathRoot)}}
-			<div class="ui dropdown basic compact jump button tw-px-3" data-tooltip-content="{{ctx.Locale.Tr "repo.more_operations"}}">
+			<div class="ui dropdown basic compact button tw-px-3" data-tooltip-content="{{ctx.Locale.Tr "repo.more_operations"}}">
 				{{svg "octicon-kebab-horizontal"}}
 				<div class="menu">
 					<a class="item" data-clipboard-text="{{.Repository.HTMLURL ctx}}/src/commit/{{.CommitID}}/{{PathEscapeSegments .TreePath}}">
@@ -124,8 +132,8 @@
 					</a>
 					{{if and (not $.DisableDownloadSourceArchives) $.RefFullName}}
 						<div class="divider"></div>
-						<a class="item muted archive-link" href="{{$.RepoLink}}/archive/{{PathEscapeSegments $.RefFullName.ShortName}}.zip?path={{.TreePath}}" rel="nofollow">{{svg "octicon-file-zip"}}{{ctx.Locale.Tr "repo.download_directory_as" "ZIP"}}</a>
-						<a class="item muted archive-link" href="{{$.RepoLink}}/archive/{{PathEscapeSegments $.RefFullName.ShortName}}.tar.gz?path={{.TreePath}}" rel="nofollow">{{svg "octicon-file-zip"}}{{ctx.Locale.Tr "repo.download_directory_as" "TAR.GZ"}}</a>
+						<a download class="item muted" href="{{$.RepoLink}}/archive/{{PathEscapeSegments $.RefFullName.ShortName}}.zip?path={{.TreePath}}" rel="nofollow">{{svg "octicon-file-zip"}}{{ctx.Locale.Tr "repo.download_directory_as" "ZIP"}}</a>
+						<a download class="item muted" href="{{$.RepoLink}}/archive/{{PathEscapeSegments $.RefFullName.ShortName}}.tar.gz?path={{.TreePath}}" rel="nofollow">{{svg "octicon-file-zip"}}{{ctx.Locale.Tr "repo.download_directory_as" "TAR.GZ"}}</a>
 					{{end}}
 					{{if and .IsSigned .Repository.CanContentChange (not $isTreePathRoot)}}
 						<div class="divider"></div>
@@ -141,6 +149,7 @@
 		{{if $isTreePathRoot}}
 			{{template "repo/clone_panel" (dict
 				"CloneButtonOriginLink" $.CloneButtonOriginLink
+				"HasDownloads" (and $.LatestRelease $.LatestRelease.Attachments)
 				"OpenWithEditorApps" $.OpenWithEditorApps
 				"DownloadArchiveLinkPrefix" $.DownloadArchiveLinkPrefix
 			)}}

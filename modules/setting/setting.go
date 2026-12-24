@@ -21,6 +21,8 @@ import (
 var (
 	// AppVer is the version of the current build of Gitea. It is set in main.go from main.Version.
 	AppVer string
+	// UpstreamVersion is the version the merged Gitea source reports, from the -dev tag of its main branch
+	UpstreamVersion = "29.0.0"
 	// AppBuiltWith represents a human-readable version go runtime build version and build tags. (See main.go formatBuiltWith().)
 	AppBuiltWith string
 	// AppStartTime store time gitea has started
@@ -43,6 +45,17 @@ func init() {
 	// FIXME: the logger shouldn't be initialized here, the app entry should initialize the logger
 	// By default set this logger at Info - we'll change it later, but we need to start with something.
 	log.SetupStderrLogger(log.DEFAULT, "console-stderr", log.INFO)
+}
+
+// APIVersion leads with UpstreamVersion because API clients like tea gate features on Gitea versions
+func APIVersion() string {
+	metadata := strings.Trim(strings.Map(func(r rune) rune {
+		if r == '-' || r == '.' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' {
+			return r
+		}
+		return '.'
+	}, AppVer), ".")
+	return UpstreamVersion + "+" + metadata
 }
 
 // IsRunUserMatchCurrentUser returns false if configured run user does not match
@@ -242,7 +255,8 @@ func LoadSettings() {
 	LoadQueueSettings()
 	loadProjectFrom(CfgProvider)
 	loadMimeTypeMapFrom(CfgProvider)
-	loadFederationFrom(CfgProvider)
+	removedSection(CfgProvider, "federation", "the unfinished federation feature has been removed")
+	loadTrustedX509From(CfgProvider)
 }
 
 // LoadSettingsForInstall initializes the settings for install

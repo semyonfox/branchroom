@@ -107,7 +107,7 @@ test -s preview.css
 echo "PASS: installer serves embedded CSS"
 
 post_form 200 / --data db_type=sqlite3 --data-urlencode "db_path=$smoke_dir/data/preview.db" \
-  --data app_name=Branchroom --data-urlencode "app_data_path=$smoke_dir/data" \
+  --data app_name=Cearta --data-urlencode "app_data_path=$smoke_dir/data" \
   --data-urlencode "run_user=$(id -un)" --data "http_port=$port" --data-urlencode "app_url=$base/" \
   --data "admin_name=$username" --data admin_email=preview@example.invalid \
   --data "admin_passwd=$password" --data "admin_confirm_passwd=$password"

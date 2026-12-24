@@ -221,7 +221,9 @@ func GetPullRequest(ctx *context.APIContext) {
 	// Consider API access a view for delayed checking.
 	pull_service.StartPullRequestCheckOnView(ctx, pr)
 
-	ctx.JSON(http.StatusOK, convert.ToAPIPullRequest(ctx, pr, ctx.Doer))
+	apiPullRequest := convert.ToAPIPullRequest(ctx, pr, ctx.Doer)
+	apiPullRequest.MergeableState = pull_service.MergeableState(ctx, pr)
+	ctx.JSON(http.StatusOK, apiPullRequest)
 }
 
 // GetPullRequest returns a single PR based on index
@@ -310,7 +312,9 @@ func GetPullRequestByBaseHead(ctx *context.APIContext) {
 	// Consider API access a view for delayed checking.
 	pull_service.StartPullRequestCheckOnView(ctx, pr)
 
-	ctx.JSON(http.StatusOK, convert.ToAPIPullRequest(ctx, pr, ctx.Doer))
+	apiPullRequest := convert.ToAPIPullRequest(ctx, pr, ctx.Doer)
+	apiPullRequest.MergeableState = pull_service.MergeableState(ctx, pr)
+	ctx.JSON(http.StatusOK, apiPullRequest)
 }
 
 // DownloadPullDiffOrPatch render a pull's raw diff or patch
@@ -619,7 +623,7 @@ func EditPullRequest(ctx *context.APIContext) {
 		return
 	}
 
-	if !issue.IsPoster(ctx.Doer.ID) && !ctx.Repo.Permission.CanWrite(unit.TypePullRequests) {
+	if !issue.CanActAsPoster(ctx.Doer, ctx.Repo.Permission) && !ctx.Repo.Permission.CanWrite(unit.TypePullRequests) {
 		ctx.Status(http.StatusForbidden)
 		return
 	}
@@ -640,7 +644,7 @@ func EditPullRequest(ctx *context.APIContext) {
 			return
 		}
 	}
-	if form.Body != nil {
+	if form.Body != nil && *form.Body != issue.Content {
 		contentVersion := issue.ContentVersion
 		if form.ContentVersion != nil {
 			contentVersion = *form.ContentVersion
@@ -716,7 +720,7 @@ func EditPullRequest(ctx *context.APIContext) {
 			labels = append(labels, orgLabels...)
 		}
 
-		if err = issues_model.ReplaceIssueLabels(ctx, issue, labels, ctx.Doer); err != nil {
+		if err = issue_service.ReplaceLabels(ctx, issue, ctx.Doer, labels); err != nil {
 			ctx.APIErrorInternal(err)
 			return
 		}
@@ -747,6 +751,10 @@ func EditPullRequest(ctx *context.APIContext) {
 			return
 		}
 		if err := pull_service.ChangeTargetBranch(ctx, pr, ctx.Doer, form.Base); err != nil {
+			if errors.Is(err, pull_service.ErrTargetChanged) || errors.Is(err, pull_service.ErrRetargetQueuedPull) {
+				ctx.APIErrorAuto(err)
+				return
+			}
 			if issues_model.IsErrPullRequestAlreadyExists(err) {
 				ctx.APIError(http.StatusConflict, err.Error())
 				return
@@ -831,6 +839,7 @@ func IsPullRequestMerged(ctx *context.APIContext) {
 
 	if pr.HasMerged {
 		ctx.Status(http.StatusNoContent)
+		return
 	}
 	ctx.APIErrorNotFound()
 }
@@ -909,6 +918,8 @@ func MergePullRequest(ctx *context.APIContext) {
 	//     "$ref": "#/responses/PullRequest"
 	//   "201":
 	//     description: Auto-merge scheduled or pull request added to the merge queue
+	//   "409":
+	//     description: Head or target changed, or a merge conflict occurred
 	//   default:
 	//     "$ref": "#/responses/error"
 
@@ -918,10 +929,18 @@ func MergePullRequest(ctx *context.APIContext) {
 	if pr == nil {
 		return
 	}
+	if form.ExpectedBase != "" && form.ExpectedBase != pr.BaseBranch {
+		ctx.APIErrorAuto(pull_service.ErrTargetChanged)
+		return
+	}
 
 	if err := pr.LoadHeadRepo(ctx); err != nil {
 		ctx.APIErrorInternal(err)
 		return
+	}
+
+	if form.Do == "" {
+		form.Do = string(util.IfZero(ctx.Repo.Repository.MustGetUnit(ctx, unit.TypePullRequests).PullRequestsConfig().DefaultMergeStyle, repo_model.MergeStyleMerge))
 	}
 
 	if ctx.IsSigned {
@@ -957,10 +976,6 @@ func MergePullRequest(ctx *context.APIContext) {
 		return
 	}
 
-	if len(form.Do) == 0 {
-		form.Do = string(repo_model.MergeStyleMerge)
-	}
-
 	message := strings.TrimSpace(form.MergeTitleField)
 	useDefaultSquashBody := !form.HasMergeMessageField && !ctx.Req.Form.Has("merge_message_field") && repo_model.MergeStyle(form.Do) == repo_model.MergeStyleSquash
 	if len(message) == 0 || useDefaultSquashBody {
@@ -991,26 +1006,15 @@ func MergePullRequest(ctx *context.APIContext) {
 	}
 
 	if form.MergeWhenChecksSucceed {
-		if form.HeadCommitID != "" {
-			headSHA, err := pull_service.GetHeadCommitID(ctx, pr)
-			if err != nil {
-				writeMergeError(ctx, err)
-				return
-			}
-			if headSHA != form.HeadCommitID {
-				ctx.APIError(http.StatusConflict, "head out of date")
-				return
-			}
-		}
-		if err := automerge.ScheduleAutoMerge(ctx, ctx.Doer, pr, repo_model.MergeStyle(form.Do), message, deleteBranchAfterMerge); err != nil {
-			ctx.APIErrorAuto(err)
+		if err := automerge.ScheduleAutoMerge(ctx, ctx.Doer, pr, repo_model.MergeStyle(form.Do), form.HeadCommitID, message, deleteBranchAfterMerge); err != nil {
+			writeMergeError(ctx, err)
 		} else {
 			ctx.Status(http.StatusCreated)
 		}
 		return
 	}
 
-	if queued, err := mergequeue.EnqueueIfRequired(ctx, ctx.Doer, pr, form.HeadCommitID, form.ForceMerge); err != nil {
+	if queued, err := mergequeue.EnqueueIfRequired(ctx, ctx.Doer, pr, form.HeadCommitID, form.ForceMerge, deleteBranchAfterMerge); err != nil {
 		writeMergeError(ctx, err)
 		return
 	} else if queued {
@@ -1018,10 +1022,8 @@ func MergePullRequest(ctx *context.APIContext) {
 		return
 	}
 
-	if err := pull_service.Merge(ctx, pr.ID, ctx.Doer, repo_model.MergeStyle(form.Do), form.HeadCommitID, message, false); err != nil {
-		if pull_service.IsErrInvalidMergeStyle(err) {
-			ctx.APIError(http.StatusMethodNotAllowed, fmt.Sprintf("%s is not allowed an allowed merge style for this repository", repo_model.MergeStyle(form.Do)))
-		} else if conflictError, ok := err.(pull_service.ErrMergeConflicts); ok {
+	if err := pull_service.Merge(ctx, pr, ctx.Doer, repo_model.MergeStyle(form.Do), form.HeadCommitID, message, false); err != nil {
+		if conflictError, ok := err.(pull_service.ErrMergeConflicts); ok {
 			ctx.JSON(http.StatusConflict, conflictError)
 		} else if conflictError, ok := err.(pull_service.ErrRebaseConflicts); ok {
 			ctx.JSON(http.StatusConflict, conflictError)
@@ -1355,12 +1357,12 @@ func GetPullRequestCommits(ctx *context.APIContext) {
 		return
 	}
 
-	baseGitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, pr.BaseRepo)
+	baseGitRepo, err := git.OpenRepositoryFromContext(ctx, pr.BaseRepo)
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
 	}
-	defer closer.Close()
+	defer baseGitRepo.Close()
 
 	baseRef := git.RefNameFromBranch(pr.BaseBranch)
 	if pr.HasMerged {

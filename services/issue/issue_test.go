@@ -4,6 +4,7 @@
 package issue
 
 import (
+	"strconv"
 	"testing"
 
 	issues_model "gitea.dev/models/issues"
@@ -75,6 +76,7 @@ func TestCanSelfChangeOrAccessContent(t *testing.T) {
 				{"anonymous", nil, 1, perm.AccessModeWrite, perm.AccessModeWrite, false, false},
 				{"author without read access", doer, 1, perm.AccessModeNone, perm.AccessModeWrite, false, false},
 				{"author with read access", doer, 1, perm.AccessModeRead, perm.AccessModeWrite, false, true},
+				{"actions user author needs write access", user_model.NewActionsUser(), user_model.ActionsUserID, perm.AccessModeRead, perm.AccessModeWrite, false, false},
 				{"reader cannot edit others", doer, 2, perm.AccessModeRead, perm.AccessModeWrite, false, false},
 				{"reader can access others", doer, 2, perm.AccessModeRead, perm.AccessModeRead, false, true},
 				{"writer can edit others", doer, 2, perm.AccessModeWrite, perm.AccessModeWrite, false, true},
@@ -161,4 +163,31 @@ func TestIssue_DeleteIssue(t *testing.T) {
 	left, err = issues_model.IssueNoDependenciesLeft(t.Context(), issue1)
 	assert.NoError(t, err)
 	assert.True(t, left)
+}
+
+func TestSetIssueFieldsConcurrentEdits(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+	issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 1})
+	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	field, err := issues_model.CreateIssueField(ctx, issue.RepoID, "Estimate", issues_model.IssueFieldNumber, nil)
+	require.NoError(t, err)
+
+	const editors = 8
+	errs := make(chan error, editors)
+	for i := range editors {
+		go func() {
+			errs <- SetIssueFields(ctx, issue, doer, []FieldInput{{Field: field, Value: strconv.Itoa(i + 1), Expected: new("")}})
+		}()
+	}
+	var won int
+	for range editors {
+		if err := <-errs; err == nil {
+			won++
+		} else {
+			assert.ErrorIs(t, err, ErrEditConflict)
+		}
+	}
+	assert.Equal(t, 1, won, "everyone saw an empty cell, so only the first edit may land")
+	unittest.AssertCount(t, &issues_model.Comment{IssueID: issue.ID, Type: issues_model.CommentTypeIssueField}, 1)
 }

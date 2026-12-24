@@ -1,4 +1,4 @@
-name: Branchroom PR
+name: Cearta PR
 
 on:
   pull_request:
@@ -22,12 +22,13 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: Test scanner and workspace packages
+      - name: Test workspaces, installer and encrypted environment history
         run: |
           go test ./modules/secretscan ./modules/branchroom ./models/branchroom ./services/branchroom
-          go test -run '^TestSecretScanningPatterns$' ./modules/setting
-      - name: Test workspace and push protection integration
-        run: make 'test-integration#^(TestBranchroom.*|TestGitPush)$'
+          go test -run '^(TestSecretScanningPatterns|TestLoadSecurityFrom|TestEnvironmentValueHistory|TestFillInstallConfig|TestAdminUserCreate)$' \
+            ./modules/setting ./models/actions ./routers/install ./cmd
+      - name: Test workspaces, reviews, agent access and deployments
+        run: make 'test-integration#^Test(Cearta.*|GitPush.*|MCP.*|APIRateLimit|APITokenRepositoryBoundaries|Pull(RetargetChildOnBranchDelete|MergeQueue|AutoMerge.*)|PathReviewers|ActionsEnvironmentDeploys|APIEnvironmentValues|Environment.*)$'
 
   rules:
     name: PR rules

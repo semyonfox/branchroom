@@ -126,6 +126,7 @@ func toIssue(ctx context.Context, doer *user_model.User, issue *issues_model.Iss
 			apiIssue.PullRequest = &api.PullRequestMeta{
 				HasMerged:        issue.PullRequest.HasMerged,
 				IsWorkInProgress: issue.PullRequest.IsWorkInProgress(ctx),
+				InMergeQueue:     !issue.IsClosed && issue.PullRequest.InMergeQueue(ctx),
 			}
 			if issue.PullRequest.HasMerged {
 				apiIssue.PullRequest.Merged = issue.PullRequest.MergedUnix.AsTimePtr()
@@ -223,6 +224,9 @@ func ToAPIIssueList(ctx context.Context, doer *user_model.User, il issues_model.
 				result[i].StartDate = meta.StartUnix.AsTimePtr()
 			}
 		}
+	}
+	if err := fillAPIIssueFields(ctx, il, result); err != nil {
+		log.Error("fillAPIIssueFields: %v", err)
 	}
 	return result
 }

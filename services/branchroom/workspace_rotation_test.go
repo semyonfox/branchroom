@@ -114,7 +114,7 @@ func TestRotateRepositoryWorkspaceRouteKeyFailsClosed(t *testing.T) {
 		t.Helper()
 		err := RotateRepositoryWorkspaceRouteKey(ctx, request)
 		assert.ErrorIs(t, err, util.ErrNotExist)
-		assert.Equal(t, "Branchroom workspace does not exist", err.Error())
+		assert.Equal(t, "Cearta workspace does not exist", err.Error())
 		stored, err := branchroom_model.GetWorkspaceByID(ctx, workspace.ID)
 		require.NoError(t, err)
 		assert.Equal(t, workspace.RouteKey, stored.RouteKey)

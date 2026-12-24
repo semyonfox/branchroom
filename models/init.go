@@ -8,7 +8,7 @@ import (
 
 	"gitea.dev/models/unit"
 
-	_ "gitea.dev/models/branchroom" // Register Branchroom model types.
+	_ "gitea.dev/models/branchroom" // Register Cearta model types.
 )
 
 // Init initialize model

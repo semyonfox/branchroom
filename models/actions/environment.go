@@ -17,8 +17,6 @@ import (
 	"gitea.dev/models/perm"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/glob"
-	secret_module "gitea.dev/modules/secret"
-	"gitea.dev/modules/setting"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 )
@@ -122,7 +120,6 @@ const (
 	EnvironmentTokenPrefix    = "bre_"
 )
 
-// ErrEnvironmentUndecryptable means the values were encrypted with another SECRET_KEY
 var ErrEnvironmentUndecryptable = errors.New("environment values can't be decrypted")
 
 var environmentNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
@@ -307,7 +304,7 @@ func EnvironmentValues(ctx context.Context, env *ActionEnvironment, revision int
 		if row.Removed {
 			continue
 		}
-		v, err := secret_module.DecryptSecret(setting.SecretKey, row.Data)
+		v, err := row.decrypt(env.RepoID)
 		if err != nil {
 			return nil, fmt.Errorf("EnvironmentValues: %w: %s in %s: %w", ErrEnvironmentUndecryptable, name, env.Name, err)
 		}
@@ -349,14 +346,14 @@ func ChangeEnvironmentValues(ctx context.Context, env *ActionEnvironment, doerID
 			if slices.Contains(remove, name) {
 				return util.NewInvalidArgumentErrorf("%s is both set and removed", name)
 			}
-			encrypted, err := secret_module.EncryptSecret(setting.SecretKey, value)
-			if err != nil {
+			row := &ActionEnvironmentValue{EnvironmentID: env.ID, Name: name, Revision: revision, CreatedByID: doerID}
+			if err := row.encrypt(env.RepoID, value); err != nil {
 				return err
 			}
 			if !present(name) {
 				count++
 			}
-			rows = append(rows, &ActionEnvironmentValue{EnvironmentID: env.ID, Name: name, Revision: revision, Data: encrypted, CreatedByID: doerID})
+			rows = append(rows, row)
 		}
 		for _, name := range remove {
 			if !present(name) {
@@ -401,9 +398,9 @@ func RollbackEnvironment(ctx context.Context, env *ActionEnvironment, doerID, re
 	}
 	for name, row := range target {
 		if !row.Removed && (current[name] == nil || current[name].Data != row.Data) {
-			v, err := secret_module.DecryptSecret(setting.SecretKey, row.Data)
+			v, err := row.decrypt(env.RepoID)
 			if err != nil {
-				return 0, fmt.Errorf("RollbackEnvironment: decrypt %s: %w", name, err)
+				return 0, fmt.Errorf("RollbackEnvironment: %w: %s in %s: %w", ErrEnvironmentUndecryptable, name, env.Name, err)
 			}
 			set[name] = v
 		}

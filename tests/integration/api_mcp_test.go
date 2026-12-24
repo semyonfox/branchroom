@@ -80,6 +80,22 @@ func TestMCPRepositoryToken(t *testing.T) {
 	assert.Contains(t, blocked, `"isError":true`)
 	assert.Contains(t, blocked, "REST returned 404")
 	assert.NotContains(t, blocked, "fingerprint")
+	args := map[string]any{"owner": "user2", "repo": "repo1", "index": 5, "stack_only": true}
+	text, failed := callMCPTool(t, allowedToken, "read_pr", args)
+	require.False(t, failed, text)
+	var stack api.PullRequestStack
+	require.NoError(t, json.Unmarshal([]byte(text), &stack))
+	require.Len(t, stack.Layers, 2)
+	assert.EqualValues(t, 3, stack.Layers[0].Index)
+	assert.EqualValues(t, 5, stack.Layers[1].Index)
+	assert.Equal(t, &api.PullRequestStackNext{Action: "review", Index: 3, Base: "master"}, stack.Next)
+	assert.EqualValues(t, 3, stack.Layers[1].DependsOn)
+	assert.NotEmpty(t, stack.Layers[0].HeadSHA)
+	text, failed = callMCPTool(t, otherToken, "read_pr", args)
+	assert.True(t, failed)
+	assert.Contains(t, text, "REST returned 404")
+	MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/pulls/3.md").AddTokenAuth(allowedToken), http.StatusOK)
+	MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/pulls/3.md").AddTokenAuth(otherToken), http.StatusNotFound)
 	req := NewRequestWithJSON(t, "POST", "/api/mcp", map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
 	MakeRequest(t, req, http.StatusForbidden)
 }
@@ -103,6 +119,14 @@ func TestAPIRateLimit(t *testing.T) {
 	MakeRequest(t, NewRequest(t, "GET", "/api/v1/user").AddTokenAuth(token), http.StatusOK)
 	resp = MakeRequest(t, NewRequest(t, "GET", "/api/v1/user").AddTokenAuth(token), http.StatusTooManyRequests)
 	assert.NotEmpty(t, resp.Header().Get("Retry-After"))
+	resp = MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/pulls/3/diff.md").AddTokenAuth(token), http.StatusTooManyRequests)
+	assert.NotEmpty(t, resp.Header().Get("Retry-After"))
+	reader := getUserToken(t, "user2", "all")
+	resp = MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/llms.txt").AddTokenAuth(reader), http.StatusOK)
+	assert.Equal(t, "1", resp.Header().Get("X-RateLimit-Remaining"))
+	resp = MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/pulls/3.md").AddTokenAuth(reader), http.StatusOK)
+	assert.Equal(t, "0", resp.Header().Get("X-RateLimit-Remaining"))
+	MakeRequest(t, NewRequest(t, "GET", "/api/v1/user").AddTokenAuth(reader), http.StatusTooManyRequests)
 	MakeRequest(t, NewRequest(t, "GET", "/api/v1/user").AddTokenAuth(getUserToken(t, "user2", "all")), http.StatusOK)
 }
 
@@ -232,6 +256,28 @@ func testMCPReadAndCommitWithoutClone(t *testing.T, _ *url.URL) {
 	call("commit_files", with(map[string]any{"new_branch": "agent/notes", "message": "add notes", "files": []map[string]any{{"operation": "create", "path": "docs/notes.md", "content": "written by an agent"}}}))
 	assert.Contains(t, call("read_path", with(map[string]any{"path": "docs/notes.md", "ref": "agent/notes"})), "written by an agent")
 	assert.Contains(t, call("compare", with(map[string]any{"base": "master", "head": "agent/notes"})), "+written by an agent")
+
+	args := with(map[string]any{"head": "agent/notes", "base": "master", "title": "Add notes", "body": "Describe the workflow"})
+	reader := getUserToken(t, "user2", auth_model.AccessTokenScopeReadRepository)
+	text, failed := callMCPTool(t, reader, "create_pr", args)
+	require.True(t, failed)
+	assert.Contains(t, text, "REST returned 403")
+	var parent, child api.PullRequest
+	require.NoError(t, json.Unmarshal([]byte(call("create_pr", args)), &parent))
+	assert.Equal(t, "Describe the workflow", parent.Body)
+	call("commit_files", with(map[string]any{
+		"branch": "agent/notes", "new_branch": "agent/example", "message": "add example",
+		"files": []map[string]any{{"operation": "create", "path": "docs/example.md", "content": "an example"}},
+	}))
+	require.NoError(t, json.Unmarshal([]byte(call("create_pr", with(map[string]any{
+		"head": "agent/example", "base": "agent/notes", "title": "Add example",
+	}))), &child))
+	var stack api.PullRequestStack
+	require.NoError(t, json.Unmarshal([]byte(call("read_pr", with(map[string]any{"index": child.Index, "stack_only": true}))), &stack))
+	require.Len(t, stack.Layers, 2)
+	assert.Equal(t, parent.Index, stack.Layers[1].DependsOn)
+	assert.Equal(t, "agent/notes", stack.Layers[1].Base)
+	assert.Equal(t, &api.PullRequestStackNext{Action: "review", Index: parent.Index, Base: "master"}, stack.Next)
 }
 
 func TestMCPMerge(t *testing.T) {
@@ -248,6 +294,7 @@ func TestMCPMerge(t *testing.T) {
 			t.Helper()
 			return callMCPTool(t, token.Token, "merge", map[string]any{
 				"owner": owner.Name, "repo": repo.Name, "index": pr.Index, "head_sha": headSHA,
+				"expected_base":       pr.Base.Ref,
 				"when_checks_succeed": whenChecksSucceed, "delete_branch": false,
 			})
 		}
@@ -271,12 +318,18 @@ func TestMCPMerge(t *testing.T) {
 			require.NoError(t, json.Unmarshal([]byte(body), &result))
 			assert.Equal(t, state, result.State)
 			assert.Equal(t, pr.Head.Sha, result.Readiness.HeadSHA)
+			assert.Equal(t, pr.Base.Ref, result.Readiness.Base)
 			assert.NotEmpty(t, result.Readiness.Fingerprint)
 			return result
 		}
 
 		pr := createPR("mcp-merge")
-		body, isError := call(pr, pr.Base.Sha, false)
+		pr.Base.Ref = "old-target"
+		body, isError := call(pr, pr.Head.Sha, false)
+		assert.True(t, isError, body)
+		assert.Contains(t, body, "REST returned 409")
+		pr.Base.Ref = repo.DefaultBranch
+		body, isError = call(pr, pr.Base.Sha, false)
 		assert.True(t, isError, body)
 		assert.Contains(t, body, "REST returned 409")
 		merged := expectState(pr, "merged")

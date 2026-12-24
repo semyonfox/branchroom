@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	branchroom_model "gitea.dev/models/branchroom"
 	"gitea.dev/models/db"
@@ -19,10 +20,13 @@ import (
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/container"
+	"gitea.dev/modules/git"
+	"gitea.dev/modules/log"
 	"gitea.dev/modules/structs"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 
+	lru "github.com/hashicorp/golang-lru/v2"
 	"xorm.io/builder"
 )
 
@@ -130,7 +134,7 @@ type Review struct {
 	// HINT: REVIEWER-ID-NEGATIVE: ReviewerID and ReviewerTeamID must be positive at the moment,
 	// because the current template uses a trick "ItemID < 0" means "team id"
 	ReviewerID     int64 `xorm:"index"`
-	ReviewerTeamID int64 `xorm:"NOT NULL DEFAULT 0"`
+	ReviewerTeamID int64 `xorm:"NOT NULL DEFAULT 0 INDEX"`
 
 	ReviewerTeam     *organization.Team `xorm:"-"`
 	OriginalAuthor   string
@@ -314,7 +318,7 @@ func IsOfficialReviewerTeam(ctx context.Context, issue *Issue, team *organizatio
 	return team.UnitAccessMode(ctx, unit.TypeCode) >= perm.AccessModeWrite, nil
 }
 
-// updateReviewerOfficial keeps the official flag only on the reviewer's latest approval, rejection or review request, and only if the reviewer is official
+// updateReviewerOfficial sets review flags and keeps rejections official across review requests.
 func updateReviewerOfficial(ctx context.Context, issueID, reviewerID int64, official bool) error {
 	if _, err := db.GetEngine(ctx).Where(builder.Eq{"issue_id": issueID, "reviewer_id": reviewerID}).
 		NoAutoTime().Cols("official").Update(&Review{}); err != nil {
@@ -329,7 +333,17 @@ func updateReviewerOfficial(ctx context.Context, issueID, reviewerID int64, offi
 	} else if err != nil {
 		return err
 	}
-	_, err = db.GetEngine(ctx).ID(latest.ID).NoAutoTime().Cols("official").Update(&Review{Official: true})
+	ids := []int64{latest.ID}
+	if latest.Type == ReviewTypeRequest {
+		verdict, err := getLatestUserReview(ctx, issueID, reviewerID, ReviewTypeApprove, ReviewTypeReject)
+		if err != nil && !IsErrReviewNotExist(err) {
+			return err
+		}
+		if verdict != nil && verdict.Type == ReviewTypeReject {
+			ids = append(ids, verdict.ID)
+		}
+	}
+	_, err = db.GetEngine(ctx).In("id", ids).NoAutoTime().Cols("official").Update(&Review{Official: true})
 	return err
 }
 
@@ -645,14 +659,13 @@ func AgentReviewIDs(ctx context.Context, reviewIDs []int64) (container.Set[int64
 
 // GetReviewByIssueIDAndUserID get the latest review of reviewer for a pull request
 func GetReviewByIssueIDAndUserID(ctx context.Context, issueID, userID int64) (*Review, error) {
-	review := new(Review)
+	return getLatestUserReview(ctx, issueID, userID, ReviewTypeApprove, ReviewTypeReject, ReviewTypeRequest)
+}
 
-	has, err := db.GetEngine(ctx).Where(
-		builder.In("type", ReviewTypeApprove, ReviewTypeReject, ReviewTypeRequest).
-			And(builder.Eq{"issue_id": issueID, "reviewer_id": userID, "original_author_id": 0}).
-			And(personsOwnReviewCond())).
-		Desc("id").
-		Get(review)
+func getLatestUserReview(ctx context.Context, issueID, reviewerID int64, types ...ReviewType) (*Review, error) {
+	review := new(Review)
+	has, err := db.GetEngine(ctx).Where(builder.Eq{"issue_id": issueID, "reviewer_id": reviewerID, "original_author_id": 0}).
+		And(personsOwnReviewCond()).In("type", types).Desc("id").Get(review)
 	if err != nil {
 		return nil, err
 	}
@@ -682,10 +695,10 @@ func GetTeamReviewerByIssueIDAndTeamID(ctx context.Context, issueID, teamID int6
 	return review, err
 }
 
-// MarkReviewsAsStale marks existing reviews as stale
-func MarkReviewsAsStale(ctx context.Context, issueID int64) (err error) {
-	_, err = db.GetEngine(ctx).Exec("UPDATE `review` SET stale=? WHERE issue_id=?", true, issueID)
-
+// MarkReviewsAsStale marks existing reviews of the given commits as stale
+func MarkReviewsAsStale(ctx context.Context, issueID int64, commitIDs []string) error {
+	_, err := db.GetEngine(ctx).Where(builder.Eq{"issue_id": issueID}).In("commit_id", commitIDs).
+		Cols("stale").NoAutoTime().Update(&Review{Stale: true})
 	return err
 }
 
@@ -694,6 +707,59 @@ func MarkReviewsAsNotStale(ctx context.Context, issueID int64, commitID string) 
 	_, err = db.GetEngine(ctx).Exec("UPDATE `review` SET stale=? WHERE issue_id=? AND commit_id=?", false, issueID, commitID)
 
 	return err
+}
+
+// keyed by the compared commits, so an entry never goes out of date
+var headContentChangedCache = sync.OnceValue(func() *lru.Cache[string, bool] {
+	cache, _ := lru.New[string, bool](1000)
+	return cache
+})
+
+// CountsForHead reports whether the rule accepts the approval for the head commit.
+// The stale and dismissed columns follow a push later, so they can't prove it
+func (r *Review) CountsForHead(ctx context.Context, pb *git_model.ProtectedBranch, pr *PullRequest, headCommitID string) bool {
+	switch {
+	case !pb.RejectsStaleApprovals():
+		return true
+	case pb.IgnoreStaleApprovals && r.Stale:
+		return false
+	}
+	return r.CoversHead(ctx, pr, headCommitID)
+}
+
+// CoversHead reports whether the reviewed commit has the same content as the head commit, undecidable cases don't count
+func (r *Review) CoversHead(ctx context.Context, pr *PullRequest, headCommitID string) bool {
+	switch {
+	case !git.IsStringValidObjectID(nil, r.CommitID) || headCommitID == "": // reviewers name the commit, a branch name would follow the head
+		return false
+	case r.CommitID == headCommitID:
+		return true
+	}
+	changed, err := isHeadContentChanged(ctx, pr, r.CommitID, headCommitID)
+	if err != nil { // the approved commit can be gone after a force push
+		log.Warn("Not counting a review of %-v for %s, unable to compare it with %s: %v", pr, r.CommitID, headCommitID, err)
+		return false
+	}
+	return !changed
+}
+
+func isHeadContentChanged(ctx context.Context, pr *PullRequest, oldCommitID, newCommitID string) (bool, error) {
+	if err := pr.LoadBaseRepo(ctx); err != nil {
+		return false, err
+	}
+	baseCommitID, err := git.GetBranchCommitID(ctx, pr.BaseRepo, pr.BaseBranch)
+	if err != nil {
+		return false, err
+	}
+	key := fmt.Sprintf("%d:%s:%s:%s", pr.BaseRepoID, baseCommitID, oldCommitID, newCommitID)
+	if changed, ok := headContentChangedCache().Get(key); ok {
+		return changed, nil
+	}
+	changed, err := git.IsHeadContentChanged(ctx, pr.BaseRepo, baseCommitID, oldCommitID, newCommitID)
+	if err == nil {
+		headContentChangedCache().Add(key, changed)
+	}
+	return changed, err
 }
 
 // DismissReview change the dismiss status of a review
@@ -981,7 +1047,7 @@ func CanMarkConversation(ctx context.Context, issue *Issue, doer *user_model.Use
 	if issue.Repo.IsArchived {
 		return false, nil
 	}
-	if doer.ID == issue.PosterID || doerPerm.CanWrite(unit.TypePullRequests) {
+	if doerPerm.CanActAsAuthorOf(doer, issue.PosterID, issue.IsPull) || doerPerm.CanWrite(unit.TypePullRequests) {
 		return true, nil
 	}
 	return IsOfficialReviewer(ctx, issue, doer)

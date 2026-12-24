@@ -9,7 +9,6 @@ import (
 	"net/mail"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -101,7 +100,7 @@ func Install(ctx *context.Context) {
 	}
 	form.RegisterConfirm = setting.Service.RegisterEmailConfirm
 	form.MailNotify = setting.Service.EnableNotifyMail
-	form.EnableUpdateChecker = setting.CfgProvider.Section("cron.update_checker").Key("ENABLED").MustBool(true)
+	form.EnableUpdateChecker = setting.CfgProvider.Section("cron.update_checker").Key("ENABLED").MustBool(false)
 
 	form.DisableRegistration = setting.Service.DisableRegistration
 	form.EnableCaptcha = setting.Service.EnableCaptcha
@@ -114,11 +113,11 @@ func Install(ctx *context.Context) {
 	ctx.HTML(http.StatusOK, tplInstall)
 }
 
-func checkDatabase(ctx *context.Context, form *forms.InstallForm) bool {
+func checkDatabase(ctx *context.Context, form *forms.InstallForm) (fresh, ok bool) {
 	if setting.Database.Type.IsSQLite3() && setting.Database.Path == "" {
 		ctx.Data["Err_DbPath"] = true
 		ctx.RenderWithErrDeprecated(ctx.Tr("install.err_empty_db_path"), tplInstall, form)
-		return false
+		return false, false
 	}
 
 	// Check if the user is trying to re-install in an installed database
@@ -128,27 +127,27 @@ func checkDatabase(ctx *context.Context, form *forms.InstallForm) bool {
 	if err := db.InitEngine(ctx); err != nil {
 		ctx.Data["Err_DbSetting"] = true
 		ctx.RenderWithErrDeprecated(ctx.Tr("install.invalid_db_setting", err), tplInstall, form)
-		return false
+		return false, false
 	}
 
 	err := db_install.CheckDatabaseConnection(ctx)
 	if err != nil {
 		ctx.Data["Err_DbSetting"] = true
 		ctx.RenderWithErrDeprecated(ctx.Tr("install.invalid_db_setting", err), tplInstall, form)
-		return false
+		return false, false
 	}
 
 	hasPostInstallationUser, err := db_install.HasPostInstallationUsers(ctx)
 	if err != nil {
 		ctx.Data["Err_DbSetting"] = true
 		ctx.RenderWithErrDeprecated(ctx.Tr("install.invalid_db_table", "user", err), tplInstall, form)
-		return false
+		return false, false
 	}
 	dbMigrationVersion, err := db_install.GetMigrationVersion(ctx)
 	if err != nil {
 		ctx.Data["Err_DbSetting"] = true
 		ctx.RenderWithErrDeprecated(ctx.Tr("install.invalid_db_table", "version", err), tplInstall, form)
-		return false
+		return false, false
 	}
 
 	if hasPostInstallationUser && dbMigrationVersion > 0 {
@@ -157,7 +156,7 @@ func checkDatabase(ctx *context.Context, form *forms.InstallForm) bool {
 		if !confirmed {
 			ctx.Data["Err_DbInstalledBefore"] = true
 			ctx.RenderWithErrDeprecated(ctx.Tr("install.reinstall_error"), tplInstall, form)
-			return false
+			return false, false
 		}
 
 		log.Info("User confirmed re-installation of Gitea into a pre-existing database")
@@ -168,14 +167,14 @@ func checkDatabase(ctx *context.Context, form *forms.InstallForm) bool {
 		if form.AdminName != "" {
 			ctx.Data["Err_Admin"] = true
 			ctx.RenderWithErrDeprecated(ctx.Tr("install.admin_user_recreation_disallowed"), tplInstall, form)
-			return false
+			return false, false
 		}
 	} else {
 		// empty user table, check logic loophole between disable self-registration and no admin account.
 		if form.DisableRegistration && form.AdminName == "" {
 			ctx.Data["Err_Admin"] = true
 			ctx.RenderWithErrDeprecated(ctx.Tr("install.no_admin_and_disable_registration"), tplInstall, form)
-			return false
+			return false, false
 		}
 	}
 
@@ -183,7 +182,7 @@ func checkDatabase(ctx *context.Context, form *forms.InstallForm) bool {
 		log.Info("Gitea will be installed in a database with: hasPostInstallationUser=%v, dbMigrationVersion=%v", hasPostInstallationUser, dbMigrationVersion)
 	}
 
-	return true
+	return !hasPostInstallationUser && dbMigrationVersion == 0, true
 }
 
 // SubmitInstall response for submit install items
@@ -237,7 +236,8 @@ func SubmitInstall(ctx *context.Context) {
 		return
 	}
 
-	if !checkDatabase(ctx, form) {
+	fresh, ok := checkDatabase(ctx, form)
+	if !ok {
 		return
 	}
 
@@ -287,7 +287,7 @@ func SubmitInstall(ctx *context.Context) {
 		return
 	}
 
-	cfg := fillInstallConfig(ctx, os.Environ(), form)
+	cfg := fillInstallConfig(ctx, os.Environ(), form, fresh)
 	if cfg == nil {
 		return
 	}
@@ -302,12 +302,14 @@ func SubmitInstall(ctx *context.Context) {
 	restartServer(ctx)
 }
 
-func fillInstallConfig(ctx *context.Context, envs []string, form *forms.InstallForm) setting.ConfigProvider {
+func fillInstallConfig(ctx *context.Context, envs []string, form *forms.InstallForm, fresh bool) setting.ConfigProvider {
 	// Some logic also depends on the config values, so EnvironmentToConfig should also be applied first.
 	// EnvironmentToConfig is applied on each start up, so it also must override the "install form", so it must be applied after (twice).
 	cfg, err := setting.NewConfigProviderFromFile(setting.CustomConf)
 	if err != nil {
 		log.Error("Failed to load custom conf '%s': %v", setting.CustomConf, err)
+		ctx.RenderWithErrDeprecated(ctx.Tr("install.save_config_failed", err), tplInstall, form)
+		return nil
 	}
 
 	setting.EnvironmentToConfig(cfg, envs)
@@ -390,17 +392,18 @@ func fillInstallConfig(ctx *context.Context, envs []string, form *forms.InstallF
 		cfg.Section("oauth2").Key("JWT_SECRET").SetValue(jwtSecretBase64)
 	}
 
-	// if there is already a SECRET_KEY, we should not overwrite it, otherwise the encrypted data will not be able to be decrypted
-	if setting.SecretKey == "" {
+	setting.EnvironmentToConfig(cfg, envs)
+	// the running installer can have the legacy fallback key even on a fresh database
+	security := cfg.Section("security")
+	if fresh && security.Key("SECRET_KEY").String() == "" && security.Key("SECRET_KEY_URI").String() == "" {
 		var secretKey string
 		if secretKey, err = generate.NewSecretKey(); err != nil {
 			ctx.RenderWithErrDeprecated(ctx.Tr("install.secret_key_failed", err), tplInstall, form)
 			return nil
 		}
-		cfg.Section("security").Key("SECRET_KEY").SetValue(secretKey)
+		security.Key("SECRET_KEY").SetValue(secretKey)
 	}
 
-	setting.EnvironmentToConfig(cfg, envs)
 	fillInstallConfigCleanUp(cfg)
 	return cfg
 }
@@ -421,13 +424,7 @@ func fillInstallConfigCleanUp(cfg setting.ConfigProvider) {
 func saveConfigReinitDB(ctx *context.Context, cfg setting.ConfigProvider, form *forms.InstallForm) bool {
 	log.Info("Save settings to custom config file %s", setting.CustomConf)
 
-	err := os.MkdirAll(filepath.Dir(setting.CustomConf), os.ModePerm)
-	if err != nil {
-		ctx.RenderWithErrDeprecated(ctx.Tr("install.save_config_failed", err), tplInstall, form)
-		return false
-	}
-
-	if err := cfg.SaveTo(setting.CustomConf); err != nil {
+	if err := cfg.Save(); err != nil {
 		ctx.RenderWithErrDeprecated(ctx.Tr("install.save_config_failed", err), tplInstall, form)
 		return false
 	}

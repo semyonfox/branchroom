@@ -32,7 +32,7 @@ func (p pattern) find(line string) string {
 }
 
 var patterns = []pattern{
-	{"Branchroom access token", []string{"brpat_"}, regexp.MustCompile(`\bbrpat_[0-9a-f]{40}\b`)},
+	{"Cearta access token", []string{"brpat_"}, regexp.MustCompile(`\bbrpat_[0-9a-f]{40}\b`)},
 	{"AWS access key", []string{"AKIA", "ASIA"}, regexp.MustCompile(`\b(?:AKIA|ASIA)[0-9A-Z]{16}\b`)},
 	{"GitHub token", []string{"ghp_", "gho_", "ghu_", "ghs_", "ghr_"}, regexp.MustCompile(`\bgh[pousr]_[A-Za-z0-9]{36,}\b`)},
 	{"GitHub token", []string{"github_pat_"}, regexp.MustCompile(`\bgithub_pat_[A-Za-z0-9_]{60,}\b`)},

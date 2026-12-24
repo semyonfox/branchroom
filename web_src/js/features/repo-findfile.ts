@@ -54,14 +54,16 @@ export function filterRepoFilesWeighted(files: Array<string>, filter: string) {
     for (const file of files) {
       const res = strSubMatch(file, filterLower);
       if (res.length > 1) { // length==1 means unmatched, >1 means having matched sub strings
-        filterResult.push({matchResult: res, matchWeight: calcMatchedWeight(res)});
+        const path = file.toLowerCase();
+        const exact = path === filterLower ? 2 : path.endsWith(`/${filterLower}`) ? 1 : 0;
+        filterResult.push({file, matchResult: res, matchWeight: calcMatchedWeight(res), exact});
       }
     }
-    filterResult.sort((a, b) => b.matchWeight - a.matchWeight);
+    filterResult.sort((a, b) => b.exact - a.exact || b.matchWeight - a.matchWeight);
     filterResult = filterResult.slice(0, threshold);
   } else {
     for (let i = 0; i < files.length && i < threshold; i++) {
-      filterResult.push({matchResult: [files[i]], matchWeight: 0});
+      filterResult.push({file: files[i], matchResult: [files[i]], matchWeight: 0, exact: 0});
     }
   }
   return filterResult;
@@ -77,6 +79,8 @@ export function initRepoFileSearch() {
       currentRefNameSubURL: el.getAttribute('data-current-ref-name-sub-url'),
       treeListUrl: el.getAttribute('data-tree-list-url'),
       noResultsText: el.getAttribute('data-no-results-text'),
+      errorText: el.getAttribute('data-error-text'),
+      loadingText: el.getAttribute('data-loading-text'),
       placeholder: el.getAttribute('data-placeholder'),
       filterFiles: filterRepoFilesWeighted,
     }).mount(el);

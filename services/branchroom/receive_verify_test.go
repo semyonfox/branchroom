@@ -400,14 +400,14 @@ func receiveVerifierAdmissibleUpdates(t *testing.T, workspace *branchroom_model.
 		RunStdString(t.Context())
 	require.NoError(t, err)
 	commitOID, _, err := gitcmd.NewCommand("commit-tree").
-		AddConfig("user.name", "Branchroom Test").
+		AddConfig("user.name", "Cearta Test").
 		AddConfig("user.email", "branchroom-test@example.invalid").
 		AddDynamicArguments(strings.TrimSpace(treeOID)).
 		AddArguments("-p").
 		AddDynamicArguments(workspace.PublicBaseSHA).
 		WithEnv(environ).
 		WithRepo(restricted).
-		WithStdinBytes([]byte("Branchroom test commit\n")).
+		WithStdinBytes([]byte("Cearta test commit\n")).
 		RunStdString(t.Context())
 	require.NoError(t, err)
 	commitOID = strings.TrimSpace(commitOID)

@@ -14,7 +14,6 @@ import (
 	"time"
 
 	actions_model "gitea.dev/models/actions"
-	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
@@ -23,10 +22,10 @@ import (
 	"gitea.dev/modules/actions"
 	"gitea.dev/modules/base"
 	"gitea.dev/modules/cache"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/log"
-	"gitea.dev/modules/optional"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/translation"
@@ -627,38 +626,15 @@ func describePendingJobDetail(ctx *context_module.Context, current *actions_mode
 			return ctx.Locale.TrString("actions.runs.waiting_for_dependent_jobs", strings.Join(pending, ", "))
 		}
 	case current.Status.IsWaiting() && !current.IsReusableCaller: // a caller waits on its called jobs, never on a runner
-		// A waiting job has no runner to pick it up yet. A busy runner is still
-		// "online", so distinguish three cases: no runner online at all, online
-		// runners but none match the labels, and a matching runner that is busy.
-		runners, err := db.Find[actions_model.ActionRunner](ctx, actions_model.FindRunnerOptions{
-			RepoID:        current.RepoID,
-			IsOnline:      optional.Some(true),
-			WithAvailable: true,
-		})
+		runners, err := actions_service.FindRunnersForRepo(ctx, current.RepoID, ctx.Repo.Repository.OwnerID)
 		if err != nil {
-			log.Error("FindRunners for job %d: %v", current.ID, err)
+			log.Error("FindRunnersForRepo for job %d: %v", current.ID, err)
 			return ""
 		}
-		hasOnlineRunner, hasMatchingRunner := false, false
-		for _, runner := range runners {
-			if runner.IsDisabled {
-				continue
-			}
-			hasOnlineRunner = true
-			if runner.CanMatchLabels(current.RunsOn) {
-				hasMatchingRunner = true
-				break
-			}
+		if detail := runners.Describe(ctx.Locale, current.RunsOnGroup, current.RunsOn, current.RunsOnDisplay()); detail != "" {
+			return detail
 		}
-		switch {
-		case !hasOnlineRunner:
-			return ctx.Locale.TrString("actions.runs.no_runner_online")
-		case !hasMatchingRunner:
-			return ctx.Locale.TrString("actions.runs.no_matching_online_runner_helper", strings.Join(current.RunsOn, ", "))
-		default:
-			// A matching runner exists but hasn't claimed the job, so it is busy.
-			return ctx.Locale.TrString("actions.runs.waiting_for_available_runner")
-		}
+		return ctx.Locale.TrString("actions.runs.waiting_for_available_runner")
 	}
 	return ""
 }
@@ -705,8 +681,9 @@ func convertToViewModel(ctx context.Context, locale translation.Locale, cursors 
 		})
 	}
 
+	servedSteps := make(container.Set[int])
 	for _, cursor := range cursors {
-		if !cursor.Expanded || cursor.Step < 0 || cursor.Step >= len(steps) {
+		if !cursor.Expanded || cursor.Step < 0 || cursor.Step >= len(steps) || !servedSteps.Add(cursor.Step) {
 			continue
 		}
 

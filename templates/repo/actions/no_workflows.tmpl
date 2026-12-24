@@ -5,4 +5,12 @@
 		<p>{{ctx.Locale.Tr "actions.runs.no_workflows.quick_start" "https://docs.gitea.com/usage/actions/quickstart/"}}</p>
 	{{end}}
 	<p>{{ctx.Locale.Tr "actions.runs.no_workflows.documentation" "https://docs.gitea.com/usage/actions/overview/"}}</p>
+	{{if .StarterWorkflow}}
+		<div class="actions-starter-workflow tw-text-left">
+			<h3>{{ctx.Locale.Tr "actions.starter.title" .StarterWorkflow.Language}}</h3>
+			<p>{{ctx.Locale.Tr "actions.starter.desc" .StarterWorkflow.Path}}</p>
+			<div class="runner-add-command"><pre><code>{{.StarterWorkflow.Content}}</code></pre></div>
+			<a class="ui primary button" href="{{.StarterWorkflowLink}}">{{ctx.Locale.Tr "actions.starter.create"}}</a>
+		</div>
+	{{end}}
 </div>

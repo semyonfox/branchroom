@@ -13,6 +13,7 @@ import (
 	activities_model "gitea.dev/models/activities"
 	branchroom_model "gitea.dev/models/branchroom"
 	"gitea.dev/models/db"
+	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
@@ -220,6 +221,7 @@ func get(ctx context.Context, doer *user_model.User, kinds []string) (*api.Inbox
 				if r == nil {
 					continue
 				}
+				git_model.CommitStatusesApplyDoerPermission(ctx, doer, r.Statuses)
 				item.Reason, item.Action = blockedReason(r, item.HTMLURL)
 				if item.Reason == "" {
 					continue
@@ -254,7 +256,7 @@ func blockedReason(r *pull_service.Readiness, url string) (string, api.InboxActi
 	var reasons []string
 	if r.ChecksState.IsFailure() {
 		var names []string
-		for _, status := range r.Statuses {
+		for _, status := range r.Deciding {
 			if status.State.IsFailure() || status.State.IsError() || status.State.IsWarning() {
 				names = append(names, status.Context)
 				if action.Label == "Read" && status.TargetURL != "" {
@@ -264,7 +266,7 @@ func blockedReason(r *pull_service.Readiness, url string) (string, api.InboxActi
 		}
 		reason := "Checks failing"
 		if len(names) > 0 {
-			reason += ": " + strings.Join(names, ", ")
+			reason += ": " + shortList(names)
 		}
 		reasons = append(reasons, reason)
 	}
@@ -276,6 +278,10 @@ func blockedReason(r *pull_service.Readiness, url string) (string, api.InboxActi
 			continue
 		}
 		if blocker == pull_service.BlockerClosed {
+			continue
+		}
+		if blocker == pull_service.BlockerChecksPending && len(r.Deciding)+len(r.MissingChecks) > 0 {
+			reasons = append(reasons, pendingReasons(r)...)
 			continue
 		}
 		reasons = append(reasons, map[pull_service.ReadinessBlocker]string{
@@ -293,6 +299,32 @@ func blockedReason(r *pull_service.Readiness, url string) (string, api.InboxActi
 		}[blocker])
 	}
 	return strings.Join(reasons, ". "), action
+}
+
+// pendingReasons keeps checks that are under way apart from required ones that never reported, which may never start
+func pendingReasons(r *pull_service.Readiness) (reasons []string) {
+	var pending []string
+	for _, status := range r.Deciding {
+		if !status.State.IsSuccess() && !status.State.IsSkipped() {
+			pending = append(pending, status.Context)
+		}
+	}
+	if len(pending) > 0 {
+		reasons = append(reasons, "Checks pending: "+shortList(pending))
+	}
+	if len(r.MissingChecks) > 0 {
+		reasons = append(reasons, "No result yet from "+shortList(r.MissingChecks))
+	}
+	return reasons
+}
+
+// shortList keeps a build matrix from filling the inbox
+func shortList(names []string) string {
+	const limit = 3
+	if len(names) <= limit {
+		return strings.Join(names, ", ")
+	}
+	return fmt.Sprintf("%s and %d more", strings.Join(names[:limit], ", "), len(names)-limit)
 }
 
 func agentCandidates(since int64) builder.Cond {

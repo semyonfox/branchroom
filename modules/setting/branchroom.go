@@ -139,7 +139,7 @@ func loadBranchroomFrom(rootCfg ConfigProvider) error {
 			}
 		}
 	}
-	for _, storage := range []*Storage{Attachment.Storage, LFS.Storage, Avatar.Storage, RepoAvatar.Storage, Packages.Storage, Actions.LogStorage, Actions.ArtifactStorage, RepoArchive.Storage} {
+	for _, storage := range []*Storage{Attachment.Storage, LFS.Storage, Avatar.Storage, RepoAvatar.Storage, Packages.Storage, Actions.LogStorage, Actions.ArtifactStorage} {
 		if storage != nil && storage.Type == LocalStorageType {
 			if err := validateBranchroomSeparateRoot(restrictedRoot, storage.Path); err != nil {
 				return err

@@ -202,7 +202,7 @@ func prepareHomeSidebarLanguageStats(ctx *context.Context) {
 }
 
 func prepareHomeSidebarLatestRelease(ctx *context.Context) {
-	if !ctx.Repo.Repository.UnitEnabled(ctx, unit_model.TypeReleases) {
+	if !ctx.Repo.Permission.CanRead(unit_model.TypeReleases) {
 		return
 	}
 	if numReleases, ok := ctx.Data["NumReleases"].(int64); ok && numReleases == 0 {
@@ -226,9 +226,11 @@ func prepareHomeSidebarLatestRelease(ctx *context.Context) {
 	if release != nil {
 		release.Repo = ctx.Repo.Repository
 		ctx.Data["LatestRelease"] = release
-		if err := prepareOverviewDownloads(ctx, release); err != nil {
+		if err := repo_model.GetReleaseAttachments(ctx, release); err != nil {
 			ctx.ServerErrorAuto(err)
+			return
 		}
+		ctx.Data["OverviewDownloads"] = groupReleaseDownloads(release.Attachments, false)
 	}
 }
 
@@ -261,7 +263,7 @@ func handleRepoEmptyOrBroken(ctx *context.Context) {
 	showEmpty := true
 	if ctx.Repo.GitRepo == nil {
 		// in case the repo really exists and works, but the status was incorrectly marked as "broken", we need to open and check it again
-		ctx.Repo.GitRepo, _ = git.RepositoryFromRequestContextOrOpen(ctx, ctx.Repo.Repository)
+		ctx.Repo.GitRepo, _ = git.RepositoryFromRequestContext(ctx, ctx.Repo.Repository)
 	}
 	if ctx.Repo.GitRepo != nil {
 		reallyEmpty, err := ctx.Repo.GitRepo.IsEmpty(ctx)
@@ -284,7 +286,12 @@ func handleRepoEmptyOrBroken(ctx *context.Context) {
 			showEmpty = false
 		}
 	}
+	if ctx.Written() {
+		return
+	}
 	if showEmpty {
+		ctx.Data["DefaultBranchArg"] = util.ShellEscape(ctx.Repo.Repository.DefaultBranch)
+		ctx.Data["GitGuideRemoteArg"] = util.ShellEscape(setting.Config().Repository.GitGuideRemoteName.Value(ctx))
 		ctx.HTML(http.StatusOK, tplRepoEMPTY)
 		return
 	}
@@ -293,6 +300,9 @@ func handleRepoEmptyOrBroken(ctx *context.Context) {
 	// 1) an error occurs during pushing/receiving.
 	// 2) the user replaces an empty git repo manually.
 	updateContextRepoEmptyAndStatus(ctx, false, repo_model.RepositoryReady)
+	if ctx.Written() {
+		return
+	}
 	if err := repo_module.UpdateRepoSize(ctx, ctx.Repo.Repository); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
@@ -418,10 +428,7 @@ func prepareRepoViewContent(ctx *context.Context, refTypeNameSubURL string) {
 	treeLink := branchLink
 	if ctx.Repo.TreePath != "" {
 		treeLink += "/" + util.PathEscapeSegments(ctx.Repo.TreePath)
-		treeNames = strings.Split(ctx.Repo.TreePath, "/")
-		for i := range treeNames {
-			paths = append(paths, strings.Join(treeNames[:i+1], "/"))
-		}
+		treeNames, paths = getParentTreeFields(ctx.Repo.TreePath)
 		ctx.Data["HasParentPath"] = true
 		if len(paths)-2 >= 0 {
 			ctx.Data["ParentPath"] = "/" + paths[len(paths)-2]

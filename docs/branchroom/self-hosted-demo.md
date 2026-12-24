@@ -1,6 +1,6 @@
 # Self-hosted demo
 
-This guide exercises the Branchroom behaviour intended for a local demo today:
+This guide exercises the Cearta behaviour intended for a local demo today:
 repository-owner policy scope, discovery and source grant management, clone-locator
 rotation, and restricted HTTPS clone and push. This is not a full restricted Git
 workspace or real secret-management system.
@@ -8,7 +8,7 @@ workspace or real secret-management system.
 ## Install the preview
 
 The self-hosted preview runs on Linux x86-64 and includes the web assets and SQLite.
-Install Git, then download `branchroom-linux-amd64` and
+Install Git 2.43 or later except 2.43.1, then download `branchroom-linux-amd64` and
 `branchroom-linux-amd64.sha256` from the same
 [preview release](https://github.com/semyonfox/branchroom/releases). Until the first
 preview is published, build `gitea` with `TAGS=bindata make build`, which needs the
@@ -53,7 +53,7 @@ RESTRICTED_ROOT = /srv/gitea-branchroom-repositories
 ```
 
 The server refuses to start if the configured restricted root overlaps
-`[repository] ROOT`, including through a symlink. It also leaves every Branchroom
+`[repository] ROOT`, including through a symlink. It also leaves every Cearta
 route hidden when `ENABLED` is false. `[repository] DISABLE_HTTP_GIT = true` also
 hides the handoff result and the restricted Git HTTP gateway.
 
@@ -61,7 +61,7 @@ Restricted stores must not overlap public repositories, local storage, or the se
 `public`, `templates` and `options` directories under `CustomPath` and
 `StaticRootPath`. A root under the work path, such as `data/branchroom`, is fine. Local
 imports cannot read from the restricted root. `gitea dump` leaves restricted stores out,
-including through a symlinked data path, unless you add `--branchroom-stores`. Branchroom
+including through a symlinked data path, unless you add `--branchroom-stores`. Cearta
 refuses to start on MSSQL and under FastCGI (`PROTOCOL = fcgi` or `fcgi+unix`), because
 the gateway needs row locks and connection read deadlines. It also refuses
 `[security] DISABLE_GIT_HOOKS = false`, because editable server-side hooks run as the
@@ -74,7 +74,7 @@ so moving any of them stops pushes until you run
 audit chain and reports mappings without a store, stores without a mapping, and hooks
 that fail verification. It never deletes a store or repairs an audit row. A workspace
 whose store is missing is never served, and its owner sees **copy missing** in
-Branchroom settings.
+the workspace settings.
 
 Pushes run with `receive.fsckObjects`, which is stricter than an ordinary Gitea push.
 Incoming objects with legacy defects such as zero-padded file modes, a missing email or
@@ -99,20 +99,17 @@ loopback listener. Hostnames other than `localhost` require HTTPS.
 ## Walkthrough
 
 1. Sign in as the actual owner of a throwaway repository.
-2. Open **Repository settings → Branchroom**.
+2. Open **Repository settings → Restricted workspaces**.
 3. Create a scope such as `security-fix-demo`.
-4. Optionally provision its isolated workspace. Branchroom copies the repository's
+4. Optionally provision its isolated workspace. Cearta copies the repository's
    current default-branch commit into a separate bare store and shows `ready` plus
    the pinned public-base SHA.
-5. Give the second throwaway account ordinary Gitea code-read and code-write
-   permission. For a private repository, add it as a write collaborator before
-   creating Branchroom grants.
-6. Add a direct discovery grant for the second throwaway account.
-7. Once the workspace is `ready`, give that account source-read access. Use an
-   individual `read_source` grant or an eligible organization team. The account needs `discover`
-   and source-read access to retrieve the clone URL.
-8. Add a direct `write_source` grant for that account. A push needs source-read
-   access, that direct write grant, and ordinary Gitea code-write permission.
+5. Add the second account as a **Read** collaborator on the ordinary repository.
+6. Give that account **Can see it exists**. It cannot clone yet.
+7. Once the workspace is `ready`, choose **Can clone** for that account and
+   save. Use **Copy workspace page link** to share the sign-in page.
+8. For the push exercise, choose **Can clone and push** for that account and
+   save. Keep its ordinary repository permission at **Read**.
 9. Refresh the page and confirm that the scope, workspace state, and all grants are
    shown.
 10. Sign in as the second account and open
@@ -134,7 +131,7 @@ loopback listener. Hostnames other than `localhost` require HTTPS.
     Upload-pack has a separate 10 minute process limit. It can only
     create or fast-forward `refs/heads/branchroom/*`; tags, deletes,
     non-fast-forward updates, SSH, and LFS are rejected.
-12. Return to the owner's Branchroom settings and rotate the clone locator for the
+12. Return to the owner's workspace settings and rotate the clone locator for the
     ready workspace. It is a hard cutover: the copied URL has no redirect, alias, or
     grace period.
 13. Sign in again as the second account and refresh the handoff page to get the new
@@ -187,7 +184,7 @@ paths. The [operations runbook](operations.md#backup) has the full steps.
   handoff page and is not linked from ordinary repository pages.
 - No general write access. The receive path is limited to active individual users who
   have ordinary code-write permission, active source-read access, and a direct
-  `write_source` grant. It accepts only protected Branchroom refs and cannot create
+  `write_source` grant. It accepts only protected Cearta refs and cannot create
   tags, delete refs, or force a non-fast-forward update.
 - No restricted pull requests. Restricted branches get a
   [private review](operations.md#restricted-reviews) instead, and an approved

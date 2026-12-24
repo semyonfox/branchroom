@@ -70,7 +70,7 @@ func publicationObject(ctx context.Context, repo gitrepo.RepositoryFacade, expre
 
 func publicationPatch(ctx context.Context, restricted gitrepo.RepositoryFacade, publication *branchroom_model.Publication) ([]byte, string, error) {
 	if !branchroom_model.IsGitObjectID(publication.SourceSHA) || !branchroom_model.IsGitObjectID(publication.TargetSHA) {
-		return nil, "", util.NewNotExistErrorf("Branchroom publication inputs do not exist")
+		return nil, "", util.NewNotExistErrorf("Cearta publication inputs do not exist")
 	}
 	_, targetKind, err := publicationObject(ctx, restricted, publication.TargetSHA)
 	if err != nil {
@@ -91,7 +91,7 @@ func publicationPatch(ctx context.Context, restricted gitrepo.RepositoryFacade, 
 		return nil, "", err
 	}
 	if kind != "tree" || !branchroom_model.IsGitObjectID(tree) {
-		return nil, "", util.NewNotExistErrorf("Branchroom publication tree does not exist")
+		return nil, "", util.NewNotExistErrorf("Cearta publication tree does not exist")
 	}
 	// an empty worktree and index also override the bare repository's HEAD fallback on Git 2.34
 	worktree, cleanup, err := setting.AppDataTempDir("git-repo-content").MkdirTempRandom("publication-diff-")
@@ -252,8 +252,8 @@ func buildPublicationCandidate(ctx context.Context, repository *repo_model.Repos
 		AddOptionValues("-p", publication.TargetSHA).
 		WithStdinBytes("Apply reviewed changes\n").WithRepo(temp).WithTimeout(publicationGitTimeout).
 		WithEnv(append(os.Environ(),
-			"GIT_AUTHOR_NAME=Branchroom", "GIT_AUTHOR_EMAIL=branchroom@localhost", "GIT_AUTHOR_DATE="+date,
-			"GIT_COMMITTER_NAME=Branchroom", "GIT_COMMITTER_EMAIL=branchroom@localhost", "GIT_COMMITTER_DATE="+date,
+			"GIT_AUTHOR_NAME=Cearta", "GIT_AUTHOR_EMAIL=branchroom@localhost", "GIT_AUTHOR_DATE="+date,
+			"GIT_COMMITTER_NAME=Cearta", "GIT_COMMITTER_EMAIL=branchroom@localhost", "GIT_COMMITTER_DATE="+date,
 		)).RunStdString(ctx)
 	if gitErr != nil {
 		return "", "", nil, fmt.Errorf("buildPublicationCandidate: %w", gitErr.Unwrap())

@@ -21,10 +21,10 @@ const maxBranchroomPreReceiveRequestBytes = 384 << 10
 var verifyBranchroomReceiveSessionPush = branchroom_service.VerifyReceiveSessionPush
 
 func branchroomReceiveDenied(ctx *context.PrivateContext) {
-	ctx.PrivateUserErrorf(http.StatusForbidden, "Branchroom receive denied")
+	ctx.PrivateUserErrorf(http.StatusForbidden, "Cearta receive denied")
 }
 
-// BranchroomPreReceive verifies a claimed Branchroom receive session push. It
+// BranchroomPreReceive verifies a claimed Cearta receive session push. It
 // returns a bodyless success only after the dedicated admission service accepts
 // the quarantined update. Only push protection denials carry details.
 func BranchroomPreReceive(ctx *context.PrivateContext) {

@@ -6,6 +6,7 @@ package pull
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -31,6 +32,7 @@ import (
 	"gitea.dev/modules/gtprof"
 	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/private"
 	"gitea.dev/modules/references"
 	repo_module "gitea.dev/modules/repository"
 	"gitea.dev/modules/setting"
@@ -198,7 +200,21 @@ func (err ErrInvalidMergeStyle) Error() string {
 }
 
 func (err ErrInvalidMergeStyle) Unwrap() error {
-	return util.ErrInvalidArgument
+	return util.ErrorWrapTranslatable(util.ErrInvalidArgument, "repo.pulls.invalid_merge_option")
+}
+
+// HookDeclinedMessage excludes Gitea's own hook failures, which pass on retry
+func HookDeclinedMessage(err error) (string, bool) {
+	rejected, ok := errors.AsType[*git.ErrPushRejected](err)
+	if !ok || !strings.Contains(rejected.StdErr, "hook declined") {
+		return "", false
+	}
+	for line := range strings.Lines(rejected.Message) {
+		if strings.HasPrefix(line, private.InternalServerErrorPrefix) {
+			return "", false
+		}
+	}
+	return util.TruncateRunes(rejected.Message, 4096), true
 }
 
 func addTestPullRequestTaskAfterWebOperation(pr *issues_model.PullRequest, doer *user_model.User) {
@@ -277,7 +293,8 @@ func hasPullRequestCommitBeenMerged(ctx context.Context, pr *issues_model.PullRe
 
 // Merge merges pull request to base repository.
 // Caller should check PR is ready to be merged (review and status checks)
-func Merge(outerCtx context.Context, prID int64, doer *user_model.User, mergeStyle repo_model.MergeStyle, expectedHeadCommitID, message string, wasAutoMerged bool) error {
+func Merge(outerCtx context.Context, checked *issues_model.PullRequest, doer *user_model.User, mergeStyle repo_model.MergeStyle, expectedHeadCommitID, message string, wasAutoMerged bool) error {
+	prID := checked.ID
 	outerCtxId := uuid.NewV4().String()
 
 	_, outerSpan := gtprof.GetTracer().Start(outerCtx, gtprof.TraceSpanContext)
@@ -294,9 +311,15 @@ func Merge(outerCtx context.Context, prID int64, doer *user_model.User, mergeSty
 	defer span.End()
 
 	err := globallock.LockAndDo(ctx, getPullWorkingLockKey(prID), func(ctx context.Context) error {
-		pr, err := issues_model.GetPullRequestByID(ctx, prID)
+		pr, err := checkedPullTarget(ctx, checked)
 		if err != nil {
 			return err
+		}
+		if approved := checked.ApprovedHeadCommitID; approved != "" {
+			if expectedHeadCommitID != "" && expectedHeadCommitID != approved {
+				return ErrSHADoesNotMatch{GivenSHA: expectedHeadCommitID, CurrentSHA: approved}
+			}
+			expectedHeadCommitID = approved
 		}
 		if err := pr.LoadBaseRepo(ctx); err != nil {
 			return fmt.Errorf("unable to load base repo: %w", err)
@@ -374,8 +397,6 @@ func markAsMergedPostProcess(ctx context.Context, prID int64, doer *user_model.U
 		notify_service.MergePullRequest(ctx, doer, pr)
 	}
 
-	// Reset cached commit count
-	git.RemoveCommitsCountCache(pr.Issue.Repo, git.RefNameFromBranch(pr.BaseBranch))
 	return handleCloseCrossReferences(ctx, pr, doer)
 }
 
@@ -417,7 +438,7 @@ type mergeAndPushOptions struct {
 
 // doMergeAndPush performs the merge operation without changing any pull information in database and pushes it up to the base repository
 func doMergeAndPush(ctx context.Context, pr *issues_model.PullRequest, doer *user_model.User, mergeStyle repo_model.MergeStyle, message string, opts mergeAndPushOptions) (string, error) { //nolint:unparam // non-error result is never used
-	if git.DefaultFeatures().SupportGitMergeTree && (mergeStyle == repo_model.MergeStyleMerge || mergeStyle == repo_model.MergeStyleSquash) {
+	if mergeStyle == repo_model.MergeStyleMerge || mergeStyle == repo_model.MergeStyleSquash {
 		return doMergeTreeAndPush(ctx, pr, doer, mergeStyle, message, opts)
 	}
 
@@ -529,8 +550,9 @@ func pushMergeCommit(ctx context.Context, pr *issues_model.PullRequest, doer *us
 	// This cause an api call to "/api/internal/hook/post-receive/...",
 	// If it's merge, all db transaction and operations should be there but not here to prevent deadlock.
 	if err := git.PushManaged(ctx, fromRepo, pr.BaseRepo, git.PushOptions{
-		Branch: mergeCommitID + ":" + git.BranchPrefix + pr.BaseBranch,
-		Env:    repo_module.FullPushingEnvironment(headUser, doer, pr.BaseRepo, pr.BaseRepo.Name, pr.ID, pr.Index),
+		FromCommit: mergeCommitID,
+		ToRefName:  git.BranchPrefix + pr.BaseBranch,
+		Env:        repo_module.FullPushingEnvironment(headUser, doer, pr.BaseRepo, pr.BaseRepo.Name, pr.ID, pr.Index),
 	}); err != nil {
 		return "", err
 	}
@@ -703,6 +725,12 @@ func CheckPullBranchProtections(ctx context.Context, pr *issues_model.PullReques
 		return nil
 	}
 
+	headCommitID, err := resolveApprovalHead(ctx, pb, pr)
+	if err != nil {
+		return err
+	}
+	pr.ApprovedHeadCommitID = headCommitID
+
 	isPass, err := IsPullCommitStatusPass(ctx, pr)
 	if err != nil {
 		return err
@@ -711,7 +739,7 @@ func CheckPullBranchProtections(ctx context.Context, pr *issues_model.PullReques
 		return util.ErrorWrap(ErrNotReadyToMerge, "Not all required status checks successful")
 	}
 
-	if err := checkPullReviews(ctx, pb, pr); err != nil {
+	if err := checkPullReviews(ctx, pb, pr, headCommitID); err != nil {
 		return err
 	}
 
@@ -719,11 +747,11 @@ func CheckPullBranchProtections(ctx context.Context, pr *issues_model.PullReques
 		return util.ErrorWrap(ErrNotReadyToMerge, "The head branch is behind the base branch")
 	}
 
-	if !issue_service.HasAllRequiredCodeownerReviews(ctx, pb, pr) {
+	if !issue_service.HasAllRequiredCodeownerReviews(ctx, pb, pr, headCommitID) {
 		return util.ErrorWrap(ErrNotReadyToMerge, "There are missing code owner reviews")
 	}
 
-	pathReviews, err := HasRequiredPathReviews(ctx, pb, pr)
+	pathReviews, err := HasRequiredPathReviews(ctx, pb, pr, headCommitID)
 	if err != nil {
 		return err
 	}
@@ -742,9 +770,29 @@ func CheckPullBranchProtections(ctx context.Context, pr *issues_model.PullReques
 	return nil
 }
 
-func checkPullReviews(ctx context.Context, pb *git_model.ProtectedBranch, pr *issues_model.PullRequest) error {
+// resolveApprovalHead returns the head that approvals must cover, empty if the rule accepts stale ones.
+// Merges take the head branch but changed files are read from the pull ref, which follows a push later, so both must agree
+func resolveApprovalHead(ctx context.Context, pb *git_model.ProtectedBranch, pr *issues_model.PullRequest) (string, error) {
+	if !pb.RejectsStaleApprovals() {
+		return "", nil
+	}
+	headCommitID, err := GetHeadCommitID(ctx, pr)
+	if errors.Is(err, util.ErrNotExist) {
+		return "", util.ErrorWrap(ErrNotReadyToMerge, "The head branch does not exist")
+	} else if err != nil {
+		return "", err
+	}
+	if pullCommitID, err := git.GetFullCommitID(ctx, pr.BaseRepo, pr.GetGitHeadRefName()); err != nil {
+		return "", err
+	} else if pullCommitID != headCommitID {
+		return "", util.ErrorWrap(ErrNotReadyToMerge, "The latest push is still being processed")
+	}
+	return headCommitID, nil
+}
+
+func checkPullReviews(ctx context.Context, pb *git_model.ProtectedBranch, pr *issues_model.PullRequest, headCommitID string) error {
 	switch {
-	case !issues_model.HasEnoughApprovals(ctx, pb, pr):
+	case !issues_model.HasEnoughApprovals(ctx, pb, pr, headCommitID):
 		return util.ErrorWrap(ErrNotReadyToMerge, "Does not have enough approvals")
 	case issues_model.MergeBlockedByRejectedReview(ctx, pb, pr):
 		return util.ErrorWrap(ErrNotReadyToMerge, "There are requested changes")
@@ -755,8 +803,12 @@ func checkPullReviews(ctx context.Context, pb *git_model.ProtectedBranch, pr *is
 }
 
 // MergedManually mark pr as merged manually
-func MergedManually(ctx context.Context, pr *issues_model.PullRequest, doer *user_model.User, baseGitRepo *git.Repository, mergeCommitRef string) error {
-	return globallock.LockAndDo(ctx, getPullWorkingLockKey(pr.ID), func(ctx context.Context) error {
+func MergedManually(ctx context.Context, checked *issues_model.PullRequest, doer *user_model.User, baseGitRepo *git.Repository, mergeCommitRef string) error {
+	return globallock.LockAndDo(ctx, getPullWorkingLockKey(checked.ID), func(ctx context.Context) error {
+		pr, err := checkedPullTarget(ctx, checked)
+		if err != nil {
+			return err
+		}
 		if err := pr.LoadBaseRepo(ctx); err != nil {
 			return err
 		}

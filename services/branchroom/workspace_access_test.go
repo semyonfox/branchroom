@@ -436,7 +436,7 @@ func assertWorkspaceReadDenied(ctx context.Context, t *testing.T, request author
 	repository, err := authorizeWorkspaceRead(ctx, request)
 	assert.Nil(t, repository)
 	assert.ErrorIs(t, err, util.ErrNotExist)
-	assert.Equal(t, "Branchroom workspace does not exist", err.Error())
+	assert.Equal(t, "Cearta workspace does not exist", err.Error())
 }
 
 func assertWorkspaceGitHTTPReadDenied(ctx context.Context, t *testing.T, request AuthorizeWorkspaceGitHTTPReadRequest) {
@@ -444,5 +444,5 @@ func assertWorkspaceGitHTTPReadDenied(ctx context.Context, t *testing.T, request
 	repository, err := AuthorizeWorkspaceGitHTTPRead(ctx, request)
 	assert.Nil(t, repository)
 	assert.ErrorIs(t, err, util.ErrNotExist)
-	assert.Equal(t, "Branchroom workspace does not exist", err.Error())
+	assert.Equal(t, "Cearta workspace does not exist", err.Error())
 }

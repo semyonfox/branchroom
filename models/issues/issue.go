@@ -16,6 +16,7 @@ import (
 
 	branchroom_model "gitea.dev/models/branchroom"
 	"gitea.dev/models/db"
+	access_model "gitea.dev/models/perm/access"
 	project_model "gitea.dev/models/project"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
@@ -471,6 +472,11 @@ func (issue *Issue) IsPoster(uid int64) bool {
 	return issue.OriginalAuthorID == 0 && issue.PosterID == uid
 }
 
+// CanActAsPoster returns true if the doer is the poster and may use the poster's rights, nobody can for a migrated issue.
+func (issue *Issue) CanActAsPoster(doer *user_model.User, doerPerm access_model.Permission) bool {
+	return issue.OriginalAuthorID == 0 && doerPerm.CanActAsAuthorOf(doer, issue.PosterID, issue.IsPull)
+}
+
 // GetTasks returns the amount of tasks in the issues content
 func (issue *Issue) GetTasks() int {
 	return len(globalVars().issueTasksPat.FindAllStringIndex(issue.Content, -1))
@@ -544,6 +550,16 @@ func isPullToCond(isPull optional.Option[bool]) builder.Cond {
 		return builder.Eq{"is_pull": isPull.Value()}
 	}
 	return builder.NewCond()
+}
+
+func FindOpenIssueSummaries(ctx context.Context, repoID int64, isPull bool, before int64, limit int) (IssueList, error) {
+	sess := db.GetEngine(ctx).Where("repo_id = ? AND is_pull = ? AND is_closed = ?", repoID, isPull, false)
+	if before > 0 {
+		sess.And("`index` < ?", before)
+	}
+	var issues IssueList
+	err := sess.Cols("index", "name", "priority", "is_pull").Desc("index").Limit(limit).Find(&issues)
+	return issues, err
 }
 
 func FindLatestUpdatedIssues(ctx context.Context, repoID int64, isPull optional.Option[bool], pageSize int) (IssueList, error) {

@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	activities_model "gitea.dev/models/activities"
+	branchroom_model "gitea.dev/models/branchroom"
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/perm"
@@ -22,10 +23,21 @@ import (
 	"gitea.dev/modules/storage"
 	"gitea.dev/modules/util"
 	notify_service "gitea.dev/services/notify"
+
+	"xorm.io/builder"
 )
 
+type NewIssueOptions struct {
+	LabelIDs    []int64
+	Attachments []string
+	AssigneeIDs []int64
+	ProjectIDs  []int64
+	ParentIndex int64
+	TaskMeta    issues_model.IssueTaskMeta
+}
+
 // NewIssue creates new issue with labels for repository.
-func NewIssue(ctx context.Context, repo *repo_model.Repository, perm access_model.Permission, issue *issues_model.Issue, labelIDs []int64, uuids []string, assigneeIDs, projectIDs []int64) error {
+func NewIssue(ctx context.Context, repo *repo_model.Repository, perm access_model.Permission, issue *issues_model.Issue, opts NewIssueOptions) error {
 	if err := issue.LoadPoster(ctx); err != nil {
 		return err
 	}
@@ -33,10 +45,13 @@ func NewIssue(ctx context.Context, repo *repo_model.Repository, perm access_mode
 	if user_model.IsUserBlockedBy(ctx, issue.Poster, repo.OwnerID) {
 		return util.ErrorWrapTranslatable(user_model.ErrBlockedUser, "repo.creation_blocked_by_owner")
 	}
-	if user_model.IsUserBlockedBy(ctx, issue.Poster, assigneeIDs...) {
+	if user_model.IsUserBlockedBy(ctx, issue.Poster, opts.AssigneeIDs...) {
 		return util.ErrorWrapTranslatable(user_model.ErrBlockedUser, "repo.creation_blocked_by_assignee")
 	}
 
+	if err := repo_model.CheckLocalIssueAllowed(ctx, repo.ID); err != nil {
+		return err
+	}
 	restriction := repo.MustGetUnit(ctx, unit.TypeIssues).IssuesConfig().CreationRestriction
 	if restriction != repo_model.CreationRestrictionReader {
 		err := CheckCreationRestriction(perm, unit.TypeIssues, restriction)
@@ -49,10 +64,29 @@ func NewIssue(ctx context.Context, repo *repo_model.Repository, perm access_mode
 	assignees := make(map[int64]*user_model.User)
 	var addedProjectIDs []int64
 	if err := db.WithTx(ctx, func(ctx context.Context) error {
-		if err := issues_model.NewIssue(ctx, repo, issue, labelIDs, uuids); err != nil {
+		var parent *issues_model.Issue
+		if opts.ParentIndex > 0 {
+			var err error
+			parent, err = issues_model.GetIssueByIndex(ctx, repo.ID, opts.ParentIndex)
+			if err != nil {
+				return err
+			}
+		}
+		if err := issues_model.NewIssue(ctx, repo, issue, opts.LabelIDs, opts.Attachments); err != nil {
 			return err
 		}
-		for _, assigneeID := range assigneeIDs {
+		if parent != nil {
+			if err := AddSubIssue(ctx, parent, issue, issue.Poster); err != nil {
+				return err
+			}
+		}
+		if !opts.TaskMeta.IsEmpty() {
+			opts.TaskMeta.IssueID = issue.ID
+			if err := issues_model.UpsertIssueTaskMeta(ctx, &opts.TaskMeta); err != nil {
+				return err
+			}
+		}
+		for _, assigneeID := range opts.AssigneeIDs {
 			assignee, err := user_model.GetUserByID(ctx, assigneeID)
 			if err != nil {
 				log.Error("GetUserByID: %v", err)
@@ -65,9 +99,9 @@ func NewIssue(ctx context.Context, repo *repo_model.Repository, perm access_mode
 			}
 			assigneeCommentMap[assigneeID] = comment
 		}
-		if len(projectIDs) > 0 {
+		if len(opts.ProjectIDs) > 0 {
 			var err error
-			if addedProjectIDs, _, err = issues_model.IssueAssignOrRemoveProject(ctx, issue, issue.Poster, projectIDs); err != nil {
+			if addedProjectIDs, _, err = issues_model.IssueAssignOrRemoveProject(ctx, issue, issue.Poster, opts.ProjectIDs); err != nil {
 				return err
 			}
 		}
@@ -89,7 +123,7 @@ func NewIssue(ctx context.Context, repo *repo_model.Repository, perm access_mode
 		notify_service.IssueChangeMilestone(ctx, issue.Poster, issue, 0)
 	}
 
-	if len(assigneeIDs) > 0 {
+	if len(opts.AssigneeIDs) > 0 {
 		for _, assignee := range assignees {
 			notify_service.IssueChangeAssignee(ctx, issue.Poster, issue, assignee, false, assigneeCommentMap[assignee.ID])
 		}
@@ -266,7 +300,11 @@ func deleteIssue(ctx context.Context, issue *issues_model.Issue) ([]string, erro
 			&issues_model.IssueSubIssue{ParentID: issue.ID},
 			&issues_model.IssueSubIssue{ChildID: issue.ID},
 			&issues_model.IssueTaskMeta{IssueID: issue.ID},
+			&issues_model.IssueFieldValue{IssueID: issue.ID},
 		); err != nil {
+			return nil, err
+		}
+		if err := branchroom_model.DeleteAgentRuns(ctx, builder.Eq{"issue_id": issue.ID}); err != nil {
 			return nil, err
 		}
 
@@ -339,7 +377,7 @@ func CanSelfChangeOrAccessContent(doer *user_model.User, doerPerm access_model.P
 	if doer == nil || !doerPerm.CanAccess(perm.AccessModeRead, unitType) {
 		return false
 	}
-	ok := doer.ID == contentPosterID || doerPerm.CanAccess(accessMode, unitType)
+	ok := doerPerm.CanActAsAuthorOf(doer, contentPosterID, refIssue.IsPull) || doerPerm.CanAccess(accessMode, unitType)
 	if !ok {
 		return false
 	}

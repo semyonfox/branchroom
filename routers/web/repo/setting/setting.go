@@ -20,9 +20,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/indexer/code"
-	issue_indexer "gitea.dev/modules/indexer/issues"
 	"gitea.dev/modules/indexer/stats"
-	"gitea.dev/modules/lfs"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/markup"
 	"gitea.dev/modules/setting"
@@ -31,7 +29,6 @@ import (
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/validation"
 	repo_router "gitea.dev/routers/web/repo"
-	actions_service "gitea.dev/services/actions"
 	"gitea.dev/services/audit"
 	branchroom_service "gitea.dev/services/branchroom"
 	"gitea.dev/services/context"
@@ -71,7 +68,7 @@ func canManageRepoDangerZone(ctx *context.Context) bool {
 func Settings(ctx *context.Context) {
 	ctx.Data["Title"] = ctx.Tr("repo.settings.options")
 	ctx.Data["PageIsSettingsOptions"] = true
-	ctx.Data["ForcePrivate"] = setting.Repository.ForcePrivate
+	ctx.Data["CanMakeRepoPublic"] = setting.CanMakeRepoPublic(ctx.Doer.IsAdmin)
 	ctx.Data["MirrorsEnabled"] = setting.Mirror.Enabled
 	ctx.Data["DisableNewPullMirrors"] = setting.Mirror.DisableNewPull
 	ctx.Data["DisableNewPushMirrors"] = setting.Mirror.DisableNewPush
@@ -210,11 +207,9 @@ func handleSettingsPostUpdate(ctx *context.Context) {
 	newRepoName := form.RepoName
 	// Check if repository name has been changed.
 	if !strings.EqualFold(repo.LowerName, newRepoName) {
-		// Close the GitRepo if open
-		if ctx.Repo.GitRepo != nil {
-			ctx.Repo.GitRepo.Close()
-			ctx.Repo.GitRepo = nil
-		}
+		ctx.Repo.GitRepo.MustClose()
+		ctx.Repo.GitRepo = nil
+
 		if err := repo_service.ChangeRepositoryName(ctx, ctx.Doer, repo, newRepoName); err != nil {
 			var errNameReserved db.ErrNameReserved
 			var errNamePatternNotAllowed db.ErrNamePatternNotAllowed
@@ -275,14 +270,6 @@ func handleSettingsPostMirror(ctx *context.Context) {
 		return
 	}
 
-	pullMirror.EnablePrune = form.EnablePrune
-	pullMirror.Interval = interval
-	pullMirror.ScheduleNextUpdate()
-	if err := repo_model.UpdateMirror(ctx, pullMirror); err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-
 	u, err := git.ParseRemoteAddressURL(ctx, ctx.Repo.Repository, pullMirror.GetRemoteName())
 	if err != nil {
 		handleSettingRemoteAddrError(ctx, err, "MirrorAddress")
@@ -291,7 +278,7 @@ func handleSettingsPostMirror(ctx *context.Context) {
 	storedAddr := *u.URL
 	storedAddr.User = nil
 	// the stored credentials are write-only, never let a changed address receive them
-	if u.User != nil && strings.TrimSpace(form.MirrorAddress) == storedAddr.String() {
+	if u.User != nil && u.Scheme != "ssh" && strings.TrimSpace(form.MirrorAddress) == storedAddr.String() {
 		if form.MirrorUsername == "" {
 			form.MirrorUsername = u.User.Username()
 		}
@@ -302,41 +289,43 @@ func handleSettingsPostMirror(ctx *context.Context) {
 
 	address, err := git.ParseRemoteAddr(form.MirrorAddress, form.MirrorUsername, form.MirrorPassword)
 	if err == nil {
-		err = migrations.IsMigrateURLAllowed(address, ctx.Doer)
+		err = migrations.IsMigrateURLAllowed(address)
 	}
 	if err != nil {
 		handleSettingRemoteAddrError(ctx, err, "MirrorAddress")
 		return
 	}
 
-	if err := mirror_service.UpdateAddress(ctx, pullMirror, address); err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-
-	remoteAddress, err := util.SanitizeURL(form.MirrorAddress)
+	remoteAddress, err := util.SanitizeURL(address)
 	if err != nil {
 		handleSettingRemoteAddrError(ctx, err, "MirrorAddress")
 		return
 	}
-	pullMirror.RemoteAddress = remoteAddress
 
-	form.LFS = form.LFS && setting.LFS.StartServer
-
+	if form.LFSEndpoint == pullMirror.SanitizedLFSEndpoint() {
+		form.LFSEndpoint = pullMirror.LFSEndpoint // the form shows the endpoint without its login
+	}
 	if len(form.LFSEndpoint) > 0 {
-		ep := lfs.DetermineEndpoint("", form.LFSEndpoint)
-		if ep == nil {
-			ctx.JSONErrorWithField(ctx.Tr("repo.migrate.invalid_lfs_endpoint"), "mirror_lfs_endpoint")
-			return
-		}
-		err = migrations.IsMigrateURLAllowed(ep.String(), ctx.Doer)
-		if err != nil {
+		if err := migrations.IsLFSEndpointAllowed(form.LFSEndpoint); err != nil {
 			handleSettingRemoteAddrError(ctx, err, "mirror_lfs_endpoint")
 			return
 		}
 	}
 
-	pullMirror.LFS = form.LFS
+	if err := mirror_service.UpdateAddress(ctx, ctx.Doer, pullMirror, address); err != nil {
+		if msg, ok := util.ErrorTranslateHTML(err, ctx.Locale); ok {
+			ctx.JSONErrorWithField(msg, "MirrorAddress")
+			return
+		}
+		ctx.ServerErrorAuto(err)
+		return
+	}
+
+	pullMirror.EnablePrune = form.EnablePrune
+	pullMirror.Interval = interval
+	pullMirror.ScheduleNextUpdate()
+	pullMirror.RemoteAddress = remoteAddress
+	pullMirror.LFS = form.LFS && setting.LFS.StartServer
 	pullMirror.LFSEndpoint = form.LFSEndpoint
 	if err := repo_model.UpdateMirror(ctx, pullMirror); err != nil {
 		ctx.ServerErrorAuto(err)
@@ -356,7 +345,7 @@ func handleSettingsPostMirrorSync(ctx *context.Context) {
 
 	mirror_service.AddPullMirrorToQueue(repo.ID)
 
-	ctx.Flash.Info(ctx.Tr("repo.settings.pull_mirror_sync_in_progress", repo.OriginalURL))
+	ctx.Flash.Info(ctx.Tr("repo.settings.pull_mirror_sync_in_progress", repo.SanitizedOriginalURL()))
 	ctx.JSONRedirect(repo.Link() + "/settings")
 }
 
@@ -472,40 +461,21 @@ func handleSettingsPostPushMirrorAdd(ctx *context.Context) {
 
 	address, err := git.ParseRemoteAddr(form.PushMirrorAddress, form.PushMirrorUsername, form.PushMirrorPassword)
 	if err == nil {
-		err = migrations.IsMigrateURLAllowed(address, ctx.Doer)
+		err = migrations.IsMigrateURLAllowed(address)
 	}
 	if err != nil {
 		handleSettingRemoteAddrError(ctx, err, "PushMirrorAddress")
 		return
 	}
 
-	remoteSuffix := util.CryptoRandomString(10)
-
-	remoteAddress, err := util.SanitizeURL(form.PushMirrorAddress)
-	if err != nil {
-		handleSettingRemoteAddrError(ctx, err, "PushMirrorAddress")
-		return
-	}
-
-	m := &repo_model.PushMirror{
-		RepoID:        repo.ID,
-		Repo:          repo,
-		RemoteName:    "remote_mirror_" + remoteSuffix,
-		SyncOnCommit:  form.PushMirrorSyncOnCommit,
-		Interval:      interval,
-		RemoteAddress: remoteAddress,
-	}
-	if err := db.Insert(ctx, m); err != nil {
+	if _, err := mirror_service.CreatePushMirror(ctx, ctx.Doer, repo, address, interval, form.PushMirrorSyncOnCommit); err != nil {
+		if msg, ok := util.ErrorTranslateHTML(err, ctx.Locale); ok {
+			ctx.JSONErrorWithField(msg, "PushMirrorAddress")
+			return
+		}
 		ctx.ServerErrorAuto(err)
 		return
 	}
-
-	if err := mirror_service.AddPushMirrorRemote(ctx, m, address); err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-
-	audit.Record(ctx, audit_model.RepositoryMirrorPushAdd, repo, "mirror_id", m.ID, "remote_address", m.RemoteAddress)
 
 	ctx.Flash.Success(ctx.Tr("repo.settings.update_settings_success"))
 	ctx.JSONRedirect(repo.Link() + "/settings")
@@ -554,7 +524,20 @@ func handleSettingsPostAdvanced(ctx *context.Context) {
 		}))
 		deleteUnitTypes = append(deleteUnitTypes, unit_model.TypeWiki)
 	} else if form.EnableWiki && !form.EnableExternalWiki && !unit_model.TypeWiki.UnitGlobalDisabled() {
-		units = append(units, newRepoUnit(repo, unit_model.TypeWiki, new(repo_model.UnitConfig)))
+		wikiUnit := newRepoUnit(repo, unit_model.TypeWiki, nil)
+		switch form.WikiFileTitleFormat {
+		case "":
+		case repo_model.WikiFileTitleFormatV1, repo_model.WikiFileTitleFormatV2:
+			config := *repo.MustGetUnit(ctx, unit_model.TypeWiki).WikiConfig()
+			if config.FileTitleFormat != form.WikiFileTitleFormat {
+				config.FileTitleFormat = form.WikiFileTitleFormat
+				wikiUnit.Config = &config
+			}
+		default:
+			ctx.JSONErrorWithField(ctx.Tr("repo.settings.wiki_file_title_format_error"), "WikiFileTitleFormat")
+			return
+		}
+		units = append(units, wikiUnit)
 		deleteUnitTypes = append(deleteUnitTypes, unit_model.TypeExternalWiki)
 	} else {
 		if !unit_model.TypeExternalWiki.UnitGlobalDisabled() {
@@ -615,7 +598,9 @@ func handleSettingsPostAdvanced(ctx *context.Context) {
 	}
 
 	if form.EnableReleases && !unit_model.TypeReleases.UnitGlobalDisabled() {
-		units = append(units, newRepoUnit(repo, unit_model.TypeReleases, nil))
+		config := *repo.MustGetUnit(ctx, unit_model.TypeReleases).ReleasesConfig()
+		config.ImmutableReleases = form.EnableImmutableReleases && !repo.IsMirror
+		units = append(units, newRepoUnit(repo, unit_model.TypeReleases, &config))
 	} else if !unit_model.TypeReleases.UnitGlobalDisabled() {
 		deleteUnitTypes = append(deleteUnitTypes, unit_model.TypeReleases)
 	}
@@ -798,9 +783,8 @@ func handleSettingsPostMakePrimary(ctx *context.Context) {
 		return
 	}
 
-	form := context.GetFetchActionForm[*forms.RepoSettingForm](ctx)
 	repo := ctx.Repo.Repository
-	if repo.FullName() != form.RepoName {
+	if repo.FullName() != strings.TrimSpace(ctx.FormString("repo_name")) {
 		ctx.JSONError(ctx.Tr("form.enterred_invalid_repo_name"))
 		return
 	}
@@ -820,20 +804,25 @@ func handleSettingsPostMakePrimary(ctx *context.Context) {
 		return
 	}
 	address := source.String()
-	if form.PushMirrorUsername != "" || form.PushMirrorPassword != "" {
-		address, err = git.ParseRemoteAddr(pullMirror.RemoteAddress, form.PushMirrorUsername, form.PushMirrorPassword)
+	username, password := ctx.FormString("push_mirror_username"), ctx.FormString("push_mirror_password")
+	if username != "" || password != "" {
+		address, err = git.ParseRemoteAddr(pullMirror.RemoteAddress, username, password)
 	}
 	if err == nil {
-		err = migrations.IsMigrateURLAllowed(address, ctx.Doer)
+		err = migrations.IsMigrateURLAllowed(address)
 	}
 	if err != nil {
 		ctx.JSONError(ctx.Tr("repo.settings.make_primary_address_denied"))
 		return
 	}
 
-	if err := mirror_service.MakePrimary(ctx, repo, address); err != nil {
+	if err := mirror_service.MakePrimary(ctx, ctx.Doer, repo, address); err != nil {
 		if errors.Is(err, mirror_service.ErrFinalPullFailed) {
 			ctx.JSONError(ctx.Tr("repo.settings.make_primary_pull_failed"))
+			return
+		}
+		if msg, ok := util.ErrorTranslateHTML(err, ctx.Locale); ok {
+			ctx.JSONError(msg)
 			return
 		}
 		ctx.ServerErrorAuto(err)
@@ -911,13 +900,13 @@ func handleSettingsPostTransfer(ctx *context.Context) {
 			ctx.JSONError(ctx.Tr("form.enterred_invalid_owner_name"))
 			return
 		}
+	} else if !user_model.IsUserVisibleToViewer(ctx, newOwner, ctx.Doer) {
+		ctx.JSONError(ctx.Tr("form.enterred_invalid_owner_name"))
+		return
 	}
 
-	// Close the GitRepo if open
-	if ctx.Repo.GitRepo != nil {
-		ctx.Repo.GitRepo.Close()
-		ctx.Repo.GitRepo = nil
-	}
+	ctx.Repo.GitRepo.MustClose()
+	ctx.Repo.GitRepo = nil
 
 	oldFullname := repo.FullName()
 	if err := repo_service.StartRepositoryTransfer(ctx, ctx.Doer, newOwner, repo, nil); err != nil {
@@ -985,10 +974,8 @@ func handleSettingsPostDelete(ctx *context.Context) {
 		return
 	}
 
-	// Close the gitrepository before doing this.
-	if ctx.Repo.GitRepo != nil {
-		ctx.Repo.GitRepo.Close()
-	}
+	ctx.Repo.GitRepo.MustClose()
+	ctx.Repo.GitRepo = nil
 
 	if err := repo_service.DeleteRepository(ctx, ctx.Doer, ctx.Repo.Repository, true); err != nil {
 		if errors.Is(err, branchroom_service.ErrWorkspaceRetentionRequired) {
@@ -1042,25 +1029,13 @@ func handleSettingsPostArchive(ctx *context.Context) {
 		return
 	}
 
-	if err := repo_model.SetArchiveRepoState(ctx, repo, true); err != nil {
-		log.Error("Tried to archive a repo: %s", err)
+	if err := repo_service.SetRepositoryArchived(ctx, repo, true); err != nil {
 		ctx.Flash.Error(ctx.Tr("repo.settings.archive.error"))
 		ctx.JSONRedirect(ctx.Repo.RepoLink + "/settings")
 		return
 	}
 
-	if err := actions_service.CleanRepoScheduleTasks(ctx, repo); err != nil {
-		log.Error("CleanRepoScheduleTasks for archived repo %s/%s: %v", ctx.Repo.Owner.Name, repo.Name, err)
-	}
-
-	// update issue indexer
-	issue_indexer.UpdateRepoIndexer(ctx, repo.ID)
-
-	audit.Record(ctx, audit_model.RepositoryArchive, repo)
-
 	ctx.Flash.Success(ctx.Tr("repo.settings.archive.success"))
-
-	log.Trace("Repository was archived: %s/%s", ctx.Repo.Owner.Name, repo.Name)
 	ctx.JSONRedirect(ctx.Repo.RepoLink + "/settings")
 }
 
@@ -1070,27 +1045,13 @@ func handleSettingsPostUnarchive(ctx *context.Context) {
 	}
 
 	repo := ctx.Repo.Repository
-	if err := repo_model.SetArchiveRepoState(ctx, repo, false); err != nil {
-		log.Error("Tried to unarchive a repo: %s", err)
+	if err := repo_service.SetRepositoryArchived(ctx, repo, false); err != nil {
 		ctx.Flash.Error(ctx.Tr("repo.settings.unarchive.error"))
 		ctx.JSONRedirect(ctx.Repo.RepoLink + "/settings")
 		return
 	}
 
-	if ctx.Repo.Repository.UnitEnabled(ctx, unit_model.TypeActions) {
-		if err := actions_service.DetectAndHandleSchedules(ctx, repo); err != nil {
-			log.Error("DetectAndHandleSchedules for un-archived repo %s/%s: %v", ctx.Repo.Owner.Name, repo.Name, err)
-		}
-	}
-
-	// update issue indexer
-	issue_indexer.UpdateRepoIndexer(ctx, repo.ID)
-
-	audit.Record(ctx, audit_model.RepositoryUnarchive, repo)
-
 	ctx.Flash.Success(ctx.Tr("repo.settings.unarchive.success"))
-
-	log.Trace("Repository was un-archived: %s/%s", ctx.Repo.Owner.Name, repo.Name)
 	ctx.JSONRedirect(ctx.Repo.RepoLink + "/settings")
 }
 
@@ -1107,8 +1068,7 @@ func handleSettingsPostVisibility(ctx *context.Context) {
 
 	private := ctx.FormOptionalBool("private").ValueOrDefault(true) // default to true for privacy & safety
 
-	// when ForcePrivate enabled, you could change public repo to private, only site admin users can change private to public
-	if !private && setting.Repository.ForcePrivate && !ctx.Doer.IsAdmin {
+	if !private && !setting.CanMakeRepoPublic(ctx.Doer.IsAdmin) {
 		ctx.JSONError(ctx.Tr("form.repository_force_private"))
 		return
 	}
@@ -1129,20 +1089,22 @@ func handleSettingsPostVisibility(ctx *context.Context) {
 }
 
 func handleSettingRemoteAddrError(ctx *context.Context, err error, field string) {
+	if msg, ok := util.ErrorTranslateHTML(err, ctx.Locale); ok {
+		ctx.JSONErrorWithField(msg, field)
+		return
+	}
 	if addrErr, ok := err.(*git.ErrInvalidCloneAddr); ok {
 		switch {
 		case addrErr.IsProtocolInvalid:
 			ctx.JSONErrorWithField(ctx.Tr("repo.mirror_address_protocol_invalid"), field)
+		case addrErr.IsAuthNotSupported:
+			ctx.JSONErrorWithField(ctx.Tr("repo.migrate.ssh_auth_not_supported"), field)
 		case addrErr.IsURLError:
 			ctx.JSONErrorWithField(ctx.Tr("form.url_error", addrErr.Host), field)
+		case addrErr.Reason != nil && ctx.Doer.IsAdmin:
+			ctx.JSONErrorWithField(ctx.Tr("repo.migrate.permission_denied_blocked_reason", addrErr.Reason.Error()), field)
 		case addrErr.IsPermissionDenied:
-			if addrErr.LocalPath {
-				ctx.JSONErrorWithField(ctx.Tr("repo.migrate.permission_denied"), field)
-			} else {
-				ctx.JSONErrorWithField(ctx.Tr("repo.migrate.permission_denied_blocked"), field)
-			}
-		case addrErr.IsInvalidPath:
-			ctx.JSONErrorWithField(ctx.Tr("repo.migrate.invalid_local_path"), field)
+			ctx.JSONErrorWithField(ctx.Tr("repo.migrate.permission_denied_blocked"), field)
 		default:
 			ctx.ServerErrorAuto(err)
 		}

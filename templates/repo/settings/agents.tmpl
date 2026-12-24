@@ -1,0 +1,45 @@
+{{template "repo/settings/layout_head" (dict "pageClass" "repository settings")}}
+<div class="repo-setting-content">
+	<h4 class="ui top attached header">{{ctx.Locale.Tr "repo.settings.agents"}}</h4>
+	<div class="ui attached segment">
+		<p>{{ctx.Locale.Tr "repo.settings.agents.desc"}}</p>
+		{{if .TaskAgents}}
+			<div class="flex-divided-list items-with-main tw-mb-4">
+				{{range $row := .TaskAgents}}
+					<div class="item tw-items-center">
+						<div class="item-leading">{{ctx.AvatarUtils.Avatar $row.User 28}}</div>
+						<div class="item-main">
+							<div class="item-title">{{$row.User.DisplayName}} <span class="tw-text-text-light">@{{$row.User.Name}}</span></div>
+							<div class="item-body">
+								{{ctx.Locale.Tr "repo.settings.agents.runs" $row.Agent.WorkflowID}}{{if $row.Agent.Ref}} · {{$row.Agent.Ref}}{{end}}
+							</div>
+						</div>
+						<div class="item-trailing">
+							<button type="button" class="ui red tiny button link-action" data-url="{{$.Link}}/{{$row.Agent.ID}}/delete" data-modal-confirm="{{ctx.Locale.Tr "repo.settings.agents.disconnect_desc" $row.User.Name}}">{{ctx.Locale.Tr "repo.settings.agents.disconnect"}}</button>
+						</div>
+					</div>
+				{{end}}
+			</div>
+			<div class="divider"></div>
+		{{end}}
+		<form class="ui form" action="{{.Link}}" method="post">
+			<div class="three fields">
+				<div class="required field">
+					<label>{{ctx.Locale.Tr "repo.settings.agents.account"}}</label>
+					<input name="username" required maxlength="40" autocomplete="off">
+				</div>
+				<div class="required field">
+					<label>{{ctx.Locale.Tr "repo.settings.agents.workflow"}}</label>
+					<input name="workflow" required maxlength="255" placeholder="agent.yml" autocomplete="off">
+				</div>
+				<div class="field">
+					<label>{{ctx.Locale.Tr "repo.settings.agents.ref"}}</label>
+					<input name="ref" maxlength="255" placeholder="{{.Repository.DefaultBranch}}" autocomplete="off">
+				</div>
+			</div>
+			<p class="tw-text-text-light">{{ctx.Locale.Tr "repo.settings.agents.help"}}</p>
+			<button type="submit" class="ui primary button">{{ctx.Locale.Tr "repo.settings.agents.connect"}}</button>
+		</form>
+	</div>
+</div>
+{{template "repo/settings/layout_footer" .}}

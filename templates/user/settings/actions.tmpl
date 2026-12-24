@@ -4,8 +4,14 @@
 		{{template "shared/secrets/add_list" .}}
 	{{else if eq .PageType "runners"}}
 		{{template "shared/actions/runner_list" .}}
+	{{else if eq .PageType "runner-add"}}
+		{{template "shared/actions/runner_add" .}}
 	{{else if eq .PageType "variables"}}
 		{{template "shared/variables/variable_list" .}}
+	{{else if eq .PageType "runner-group-edit"}}
+		{{template "shared/actions/runner_group_edit" .}}
+	{{else if eq .PageType "runner-groups"}}
+		{{template "shared/actions/runner_group_list" .}}
 	{{else if eq .PageType "scoped-workflows"}}
 		{{template "shared/actions/scoped_workflows" .}}
 	{{end}}

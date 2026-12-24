@@ -25,12 +25,20 @@
   color: inherit;
 }
 
+/* these previews have no gutter for a link outside the heading */
+:is(.repo-overview-readme-body, .release-notes-body) .markup .anchor {
+  float: inline-end;
+  margin-inline-start: 4px;
+  padding-inline-end: 0;
+}
+
 .markup .anchor .svg {
   vertical-align: middle;
 }
 
-.markup .anchor:focus {
-  outline: none;
+.markup .anchor:focus-visible {
+  outline: 2px solid var(--color-primary);
+  color: var(--color-primary);
 }
 
 .markup h1 .anchor {
@@ -51,7 +59,8 @@
 .markup h3:hover .anchor .svg,
 .markup h4:hover .anchor .svg,
 .markup h5:hover .anchor .svg,
-.markup h6:hover .anchor .svg {
+.markup h6:hover .anchor .svg,
+.markup .anchor:focus-visible .svg {
   visibility: visible;
 }
 

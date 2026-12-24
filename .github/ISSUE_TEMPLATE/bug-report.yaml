@@ -11,7 +11,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: Branchroom commit
+      label: Cearta commit
       description: The output of `gitea --version`, or the commit you built.
     validations:
       required: true
@@ -25,5 +25,5 @@ body:
   - type: textarea
     id: environment
     attributes:
-      label: How are you running Branchroom?
+      label: How are you running Cearta?
       description: Install method, operating system, and database.

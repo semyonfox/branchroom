@@ -35,6 +35,7 @@ type PullRequestMeta struct {
 	HasMerged        bool       `json:"merged"`
 	Merged           *time.Time `json:"merged_at"`
 	IsWorkInProgress bool       `json:"draft"`
+	InMergeQueue     bool       `json:"in_merge_queue"`
 	HTMLURL          string     `json:"html_url"`
 }
 
@@ -92,6 +93,8 @@ type Issue struct {
 	StartDate        *time.Time        `json:"start_date,omitempty"`
 	SubIssuesSummary *SubIssuesSummary `json:"sub_issues_summary,omitempty"`
 	ParentIssue      *IssueRef         `json:"parent_issue,omitempty"`
+	// custom field values that are set
+	Fields []*IssueFieldValue `json:"fields,omitempty"`
 }
 
 // SubIssuesSummary reports child issue completion counts for a parent issue.

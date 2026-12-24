@@ -17,7 +17,7 @@ import (
 	issue_service "gitea.dev/services/issue"
 )
 
-func HasRequiredPathReviews(ctx context.Context, pb *git_model.ProtectedBranch, pr *issues_model.PullRequest) (bool, error) {
+func HasRequiredPathReviews(ctx context.Context, pb *git_model.ProtectedBranch, pr *issues_model.PullRequest, headCommitID string) (bool, error) {
 	rules, err := git_model.GetPathReviewerRules(ctx, pb.ID)
 	if err != nil || len(rules) == 0 {
 		return err == nil, err
@@ -28,11 +28,11 @@ func HasRequiredPathReviews(ctx context.Context, pb *git_model.ProtectedBranch, 
 	if err := pr.LoadBaseRepo(ctx); err != nil {
 		return false, err
 	}
-	repo, closer, err := git.RepositoryFromContextOrOpen(ctx, pr.BaseRepo)
+	repo, err := git.OpenRepositoryFromContext(ctx, pr.BaseRepo)
 	if err != nil {
 		return false, err
 	}
-	defer closer.Close()
+	defer repo.Close()
 	base, err := repo.GetBranchCommit(ctx, pr.BaseBranch)
 	if err != nil {
 		return false, err
@@ -54,7 +54,7 @@ func HasRequiredPathReviews(ctx context.Context, pb *git_model.ProtectedBranch, 
 	}
 	approvals := make(map[int64]bool)
 	for _, review := range reviews {
-		if review.Type == issues_model.ReviewTypeApprove && review.ReviewerID > 0 && review.ReviewerID != pr.Issue.PosterID && (!pb.IgnoreStaleApprovals || !review.Stale) {
+		if review.Type == issues_model.ReviewTypeApprove && review.ReviewerID > 0 && review.ReviewerID != pr.Issue.PosterID && review.CountsForHead(ctx, pb, pr, headCommitID) {
 			approvals[review.ReviewerID] = true
 		}
 	}

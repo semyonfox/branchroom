@@ -14,8 +14,13 @@
 			</div>
 		{{end}}
 	</div>
-	<div class="issue-list-toolbar-right">
-		<div class="ui secondary filter menu labels">
+	{{if or .PageIsIssueList .PageIsPullList}}
+		<button type="button" class="ui small basic button issue-filter-toggle" aria-controls="issue-filter-menu" data-global-init="initIssueFilterToggle">
+			{{svg "octicon-filter"}} {{ctx.Locale.Tr "repo.issues.filters"}}
+		</button>
+	{{end}}
+	<div class="issue-list-toolbar-right" id="issue-filter-menu">
+		<div class="list-header-filters ui secondary filter menu labels">
 			{{if .PageIsMilestones}}
 				{{template "repo/issue/milestone/filter_list" .}}
 			{{else}}

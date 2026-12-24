@@ -7,14 +7,17 @@ import (
 	"errors"
 	"html/template"
 
+	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/setting"
 	"gitea.dev/modules/translation"
 	"gitea.dev/modules/util"
 	asymkey_service "gitea.dev/services/asymkey"
 	"gitea.dev/services/context"
 	pull_service "gitea.dev/services/pull"
+	repo_service "gitea.dev/services/repository"
 )
 
 var mergeStyleTrKeys = map[repo_model.MergeStyle]struct{ shortName, description string }{
@@ -38,6 +41,7 @@ var autoMergeDisabledReasonTrKeys = map[string]string{
 	"base_changed":         "repo.pulls.auto_merge_disabled_reason.base_changed",
 	"force_pushed":         "repo.pulls.auto_merge_disabled_reason.force_pushed",
 	"work_in_progress":     "repo.pulls.auto_merge_disabled_reason.work_in_progress",
+	"push_rejected":        "repo.pulls.auto_merge_disabled_reason.push_rejected",
 }
 
 func trAutoMergeDisabledReason(locale translation.Locale, reason string) template.HTML {
@@ -172,7 +176,7 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxFormProps(ctx *context.Context
 		"textMergeCommitId":    ctx.Locale.Tr("repo.pulls.merge_commit_id"),
 		"textSelectMergeStyle": ctx.Locale.Tr("repo.pulls.select_merge_style"),
 		"textMergeTitle":       ctx.Locale.Tr("form.CommitMessage"),
-		"textMergeBlocked":     ctx.Locale.Tr("repo.pulls.merging_is_blocked"),
+		"textMergeBlocked":     ctx.Locale.Tr("repo.pulls.merging_is_blocked_desc"),
 
 		"isMergeStateClean":            data.IsMergeStateClean,
 		"canMergeNow":                  canMergeNow,
@@ -180,11 +184,21 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxFormProps(ctx *context.Context
 		"canBypassMerge":               canMergeNow && (data.hasOverridableBlockers || data.MergeQueueLink != "" && data.canBypassProtection),
 		"textBypassRules":              ctx.Locale.Tr("repo.pulls.merge_bypass_rules"),
 		"pullHeadCommitID":             prInfo.CompareInfo.HeadCommitID,
+		"baseBranch":                   pull.BaseBranch,
+		"textMergeTarget":              ctx.Locale.Tr("repo.pulls.merge_target"),
 		"defaultMergeStyle":            mergeStyle,
 		"mergeStyles":                  mergeStyles,
 		"mergeMessageFieldPlaceHolder": ctx.Locale.Tr("repo.editor.commit_message_desc"),
 		"textCmdMergeHint":             util.Iif(data.ShowMergeInstructions, ctx.Locale.Tr("repo.pulls.cmd_instruction_merge_hint"), ""),
 		"textCmdInstructions":          util.Iif(data.ShowPullCommands, ctx.Locale.Tr("repo.pulls.cmd_instruction_hint"), ""),
+	}
+	cleanup, err := mergeBranchCleanup(ctx, prInfo.issue, prConfig.DefaultDeleteBranchAfterMerge)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	if cleanup.Consequence != "" {
+		data.MergeFormProps["branchCleanup"] = cleanup
 	}
 	if data.MergeQueueLink != "" {
 		data.MergeFormProps["queue"] = map[string]any{
@@ -197,4 +211,43 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxFormProps(ctx *context.Context
 			"branch":   pull.BaseBranch,
 		}
 	}
+}
+
+type branchCleanupProps struct {
+	Checked     bool   `json:"checked"`
+	Label       string `json:"label"`
+	Consequence string `json:"consequence"`
+}
+
+func branchDeletionConsequence(ctx *context.Context, repo *repo_model.Repository, branch string) (string, error) {
+	children, err := issues_model.HasUnmergedPullRequestsByBaseInfo(ctx, repo.ID, branch)
+	if err != nil || !children {
+		return "", err
+	}
+	if setting.Repository.PullRequest.RetargetChildrenOnMerge {
+		return ctx.Locale.TrString("repo.pulls.stack.delete_retarget", repo.DefaultBranch), nil
+	}
+	return ctx.Locale.TrString("repo.pulls.stack.delete_close"), nil
+}
+
+func mergeBranchCleanup(ctx *context.Context, issue *issues_model.Issue, deleteByDefault bool) (branchCleanupProps, error) {
+	pull, repo := issue.PullRequest, issue.Repo
+	if pull.IsAgitFlow() || pull.HeadRepoID != pull.BaseRepoID || pull.HeadBranch == repo.DefaultBranch {
+		return branchCleanupProps{}, nil
+	}
+	consequence, err := branchDeletionConsequence(ctx, repo, pull.HeadBranch)
+	if err != nil || consequence == "" {
+		return branchCleanupProps{}, err
+	}
+	if err := repo_service.CanDeleteBranchWithPermission(ctx, repo, pull.HeadBranch, ctx.Doer, ctx.Repo.Permission); err != nil {
+		if errors.Is(err, util.ErrPermissionDenied) {
+			return branchCleanupProps{}, nil
+		}
+		return branchCleanupProps{}, err
+	}
+	return branchCleanupProps{
+		Checked:     deleteByDefault && setting.Repository.PullRequest.RetargetChildrenOnMerge && pull.BaseBranch == repo.DefaultBranch,
+		Label:       ctx.Locale.TrString("inbox.queue_delete_branch", pull.HeadBranch),
+		Consequence: consequence,
+	}, nil
 }

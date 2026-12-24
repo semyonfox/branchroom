@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 
 	git_model "gitea.dev/models/git"
@@ -43,6 +44,8 @@ type Readiness struct {
 	ChecksState    commitstatus.CommitStatusState
 	RequiredChecks []string
 	Statuses       []*git_model.CommitStatus
+	Deciding       []*git_model.CommitStatus // the Statuses behind ChecksState, optional checks are left out once any is required
+	MissingChecks  []string                  // required checks nothing has reported on for this head
 	Blockers       []ReadinessBlocker
 	Fingerprint    string
 }
@@ -61,11 +64,11 @@ func GetReadiness(ctx context.Context, pr *issues_model.PullRequest) (*Readiness
 		Draft:     pr.IsWorkInProgress(ctx),
 		Mergeable: pr.IsStatusMergeable() || pr.IsEmpty(),
 	}
-	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, pr.BaseRepo)
+	gitRepo, err := git.OpenRepositoryFromContext(ctx, pr.BaseRepo)
 	if err != nil {
 		return nil, err
 	}
-	defer closer.Close()
+	defer gitRepo.Close()
 	headSHA, err := gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
 	if err != nil {
 		return nil, fmt.Errorf("GetRefCommitID: %w", err)
@@ -84,11 +87,8 @@ func GetReadiness(ctx context.Context, pr *issues_model.PullRequest) (*Readiness
 	}
 	if len(r.Statuses) > 0 || len(r.RequiredChecks) > 0 {
 		r.ChecksState = MergeRequiredContextsCommitStatus(r.Statuses, r.RequiredChecks)
+		r.Deciding, r.MissingChecks = matchRequiredContexts(r.Statuses, r.RequiredChecks)
 	}
-	if r.ReviewDecision, err = reviewDecision(ctx, pb, pr); err != nil {
-		return nil, err
-	}
-
 	block := func(cond bool, b ReadinessBlocker) {
 		if cond {
 			r.Blockers = append(r.Blockers, b)
@@ -96,10 +96,17 @@ func GetReadiness(ctx context.Context, pr *issues_model.PullRequest) (*Readiness
 	}
 	block(pr.HasMerged || pr.Issue.IsClosed, BlockerClosed)
 	block(r.Draft, BlockerDraft)
-	block(pr.IsChecking(), BlockerChecking)
+	unprocessedPush := false
+	if pb != nil && !pr.HasMerged && !pr.Issue.IsClosed {
+		_, err := resolveApprovalHead(ctx, pb, pr)
+		if unprocessedPush = errors.Is(err, ErrNotReadyToMerge); err != nil && !unprocessedPush {
+			return nil, err
+		}
+	}
+	block(pr.IsChecking() || unprocessedPush, BlockerChecking)
 	block(!r.Mergeable && !pr.IsChecking(), BlockerConflict)
 	if pb != nil {
-		pathReviews, err := HasRequiredPathReviews(ctx, pb, pr)
+		pathReviews, err := HasRequiredPathReviews(ctx, pb, pr, headSHA)
 		if err != nil {
 			return nil, err
 		}
@@ -108,11 +115,14 @@ func GetReadiness(ctx context.Context, pr *issues_model.PullRequest) (*Readiness
 		block(checksGate && r.ChecksState.IsFailure(), BlockerChecksFailing)
 		block(checksGate && !r.ChecksState.IsSuccess() && !r.ChecksState.IsFailure(), BlockerChecksPending)
 		block(issues_model.MergeBlockedByRejectedReview(ctx, pb, pr), BlockerChangesRequested)
-		block(!issues_model.HasEnoughApprovals(ctx, pb, pr), BlockerApprovals)
+		block(!issues_model.HasEnoughApprovals(ctx, pb, pr, headSHA), BlockerApprovals)
 		block(issues_model.MergeBlockedByOfficialReviewRequests(ctx, pb, pr), BlockerReviewRequests)
-		block(!issue_service.HasAllRequiredCodeownerReviews(ctx, pb, pr), BlockerCodeOwners)
+		block(!issue_service.HasAllRequiredCodeownerReviews(ctx, pb, pr, headSHA), BlockerCodeOwners)
 		block(issues_model.MergeBlockedByOutdatedBranch(pb, pr), BlockerOutdated)
 		block(pb.MergeBlockedByProtectedFiles(pr.ChangedProtectedFiles), BlockerProtectedFiles)
+	}
+	if r.ReviewDecision, err = reviewDecision(ctx, pr, r.Blockers); err != nil {
+		return nil, err
 	}
 	noDeps, err := issues_model.IssueNoDependenciesLeft(ctx, pr.Issue)
 	if err != nil {
@@ -124,8 +134,8 @@ func GetReadiness(ctx context.Context, pr *issues_model.PullRequest) (*Readiness
 	return r, nil
 }
 
-// reviewDecision follows GitHub: requested changes win, then the branch's approval count decides
-func reviewDecision(ctx context.Context, pb *git_model.ProtectedBranch, pr *issues_model.PullRequest) (issues_model.PullReviewFilter, error) {
+// a review can count towards branch approval without covering every protected path
+func reviewDecision(ctx context.Context, pr *issues_model.PullRequest, blockers []ReadinessBlocker) (issues_model.PullReviewFilter, error) {
 	counts, err := pr.GetApprovalCounts(ctx)
 	if err != nil {
 		return "", err
@@ -141,14 +151,16 @@ func reviewDecision(ctx context.Context, pb *git_model.ProtectedBranch, pr *issu
 			requests = c.Count
 		}
 	}
-	switch {
-	case rejections > 0:
+	if rejections > 0 {
 		return issues_model.PullReviewChangesRequested, nil
-	case pb != nil && pb.RequiredApprovals > 0:
-		if issues_model.HasEnoughApprovals(ctx, pb, pr) {
-			return issues_model.PullReviewApproved, nil
+	}
+	for _, blocker := range blockers {
+		switch blocker {
+		case BlockerApprovals, BlockerReviewRequests, BlockerCodeOwners, BlockerPathReviews:
+			return issues_model.PullReviewRequired, nil
 		}
-		return issues_model.PullReviewRequired, nil
+	}
+	switch {
 	case approvals > 0:
 		return issues_model.PullReviewApproved, nil
 	case requests > 0:
@@ -157,13 +169,13 @@ func reviewDecision(ctx context.Context, pb *git_model.ProtectedBranch, pr *issu
 	return "", nil
 }
 
-// readinessFingerprint changes whenever the head, a status, a review or the conversation does,
+// readinessFingerprint changes whenever the head, target branch, a status, a review or the conversation does,
 // so a watcher can compare it instead of rereading everything
 func readinessFingerprint(pr *issues_model.PullRequest, r *Readiness) string {
 	h := sha256.New()
-	_, _ = fmt.Fprintf(h, "%s|%d|%d|%t|%s|%s|%v\n", r.HeadSHA, pr.Status, pr.Issue.UpdatedUnix, pr.HasMerged, r.ChecksState, r.ReviewDecision, r.Blockers)
+	_, _ = fmt.Fprintf(h, "%s|%q|%d|%d|%t|%s|%s|%v\n", r.HeadSHA, pr.BaseBranch, pr.Status, pr.Issue.UpdatedUnix, pr.HasMerged, r.ChecksState, r.ReviewDecision, r.Blockers)
 	for _, s := range r.Statuses {
-		_, _ = fmt.Fprintf(h, "%s=%s@%d\n", s.Context, s.State, s.UpdatedUnix)
+		_, _ = fmt.Fprintf(h, "%d:%s=%s@%d\n", s.Index, s.Context, s.State, s.UpdatedUnix)
 	}
 	return hex.EncodeToString(h.Sum(nil))[:16]
 }

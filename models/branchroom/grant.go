@@ -37,29 +37,29 @@ func (Grant) TableName() string { return "branchroom_grant" }
 // Validate checks structural invariants without deciding whether the grant applies.
 func (grant *Grant) Validate() error {
 	if grant.ScopeID <= 0 || grant.SubjectID <= 0 || grant.CreatedByID <= 0 || !IsSubjectTypeValid(grant.SubjectType) || !IsActionValid(grant.Action) {
-		return util.NewInvalidArgumentErrorf("invalid Branchroom grant identity")
+		return util.NewInvalidArgumentErrorf("invalid Cearta grant identity")
 	}
 	if grant.WorkflowRepoID < 0 || grant.RunnerID < 0 || !IsConditionValue(grant.WorkflowID) || !IsConditionValue(grant.Ref) || (grant.WorkflowCommitSHA != "" && !IsGitObjectID(grant.WorkflowCommitSHA)) || grant.NotBeforeUnix < 0 || grant.ExpiresUnix < 0 || grant.RevokedUnix < 0 || grant.RevokedByID < 0 {
-		return util.NewInvalidArgumentErrorf("invalid Branchroom grant condition")
+		return util.NewInvalidArgumentErrorf("invalid Cearta grant condition")
 	}
 	if grant.ExpiresUnix != 0 && grant.NotBeforeUnix != 0 && grant.ExpiresUnix <= grant.NotBeforeUnix {
-		return util.NewInvalidArgumentErrorf("Branchroom grant expiry must follow its not-before time")
+		return util.NewInvalidArgumentErrorf("Cearta grant expiry must follow its not-before time")
 	}
 	if grant.RevokedUnix == 0 && grant.RevokedByID != 0 || grant.RevokedUnix != 0 && grant.RevokedByID == 0 {
-		return util.NewInvalidArgumentErrorf("invalid Branchroom grant revocation")
+		return util.NewInvalidArgumentErrorf("invalid Cearta grant revocation")
 	}
 	if grant.SubjectType == SubjectTypeActionsTask {
 		if grant.WorkflowID == "" || grant.WorkflowRepoID <= 0 || !IsGitObjectID(grant.WorkflowCommitSHA) || grant.Ref == "" || grant.RunnerID <= 0 || grant.ExpiresUnix == 0 {
-			return util.NewInvalidArgumentErrorf("Branchroom Actions task grants require workflow source, ref, runner, and expiry")
+			return util.NewInvalidArgumentErrorf("Cearta Actions task grants require workflow source, ref, runner, and expiry")
 		}
 	} else if grant.WorkflowID != "" || grant.WorkflowRepoID != 0 || grant.WorkflowCommitSHA != "" || grant.Ref != "" || grant.RunnerID != 0 {
-		return util.NewInvalidArgumentErrorf("Branchroom grant conditions require an Actions task subject")
+		return util.NewInvalidArgumentErrorf("Cearta grant conditions require an Actions task subject")
 	}
 	if grant.Action == ActionReadSource && grant.SubjectType != SubjectTypeUser && grant.SubjectType != SubjectTypeTeam {
-		return util.NewInvalidArgumentErrorf("Branchroom source-read grants require a direct user or organization team")
+		return util.NewInvalidArgumentErrorf("Cearta source-read grants require a direct user or organization team")
 	}
 	if grant.Action == ActionWriteSource && grant.SubjectType != SubjectTypeUser {
-		return util.NewInvalidArgumentErrorf("Branchroom source-write grants require a direct user")
+		return util.NewInvalidArgumentErrorf("Cearta source-write grants require a direct user")
 	}
 	return nil
 }
@@ -71,7 +71,7 @@ func (grant *Grant) IsActiveAt(now timeutil.TimeStamp) bool {
 // InsertGrant validates and inserts a grant through the caller's transaction context.
 func InsertGrant(ctx context.Context, grant *Grant) error {
 	if grant == nil {
-		return util.NewInvalidArgumentErrorf("Branchroom grant is required")
+		return util.NewInvalidArgumentErrorf("Cearta grant is required")
 	}
 	if err := grant.Validate(); err != nil {
 		return err
@@ -90,7 +90,7 @@ func GetGrantByIDForUpdate(ctx context.Context, id int64) (*Grant, error) {
 
 func getGrantByID(ctx context.Context, id int64, forUpdate bool) (*Grant, error) {
 	if id <= 0 {
-		return nil, util.NewInvalidArgumentErrorf("invalid Branchroom grant ID")
+		return nil, util.NewInvalidArgumentErrorf("invalid Cearta grant ID")
 	}
 	grant := new(Grant)
 	engine := db.GetEngine(ctx).ID(id)
@@ -102,7 +102,7 @@ func getGrantByID(ctx context.Context, id int64, forUpdate bool) (*Grant, error)
 		return nil, err
 	}
 	if !has {
-		return nil, util.NewNotExistErrorf("Branchroom grant %d does not exist", id)
+		return nil, util.NewNotExistErrorf("Cearta grant %d does not exist", id)
 	}
 	return grant, nil
 }
@@ -110,7 +110,7 @@ func getGrantByID(ctx context.Context, id int64, forUpdate bool) (*Grant, error)
 // FindActiveGrantsAt returns active grants without matching workload conditions.
 func FindActiveGrantsAt(ctx context.Context, scopeID int64, action Action, now timeutil.TimeStamp) ([]*Grant, error) {
 	if scopeID <= 0 || !IsActionValid(action) || now <= 0 {
-		return nil, util.NewInvalidArgumentErrorf("invalid Branchroom grant query")
+		return nil, util.NewInvalidArgumentErrorf("invalid Cearta grant query")
 	}
 	grants := make([]*Grant, 0)
 	err := db.GetEngine(ctx).
@@ -125,7 +125,7 @@ func FindActiveGrantsAt(ctx context.Context, scopeID int64, action Action, now t
 // has not started yet.
 func HasUnexpiredSubjectGrant(ctx context.Context, scopeID int64, action Action, subjectType SubjectType, subjectID int64, now timeutil.TimeStamp) (bool, error) {
 	if scopeID <= 0 || !IsActionValid(action) || !IsSubjectTypeValid(subjectType) || subjectID <= 0 || now <= 0 {
-		return false, util.NewInvalidArgumentErrorf("invalid Branchroom grant query")
+		return false, util.NewInvalidArgumentErrorf("invalid Cearta grant query")
 	}
 	has, err := db.GetEngine(ctx).
 		Where("scope_id = ? AND action = ? AND subject_type = ? AND subject_id = ? AND revoked_unix = 0 AND (expires_unix = 0 OR expires_unix > ?)", scopeID, action, subjectType, subjectID, now).
@@ -138,7 +138,7 @@ func HasUnexpiredSubjectGrant(ctx context.Context, scopeID int64, action Action,
 // Actions-task identities.
 func GetActiveDirectUserGrantAt(ctx context.Context, scopeID, userID int64, action Action, now timeutil.TimeStamp) (*Grant, error) {
 	if scopeID <= 0 || userID <= 0 || !IsActionValid(action) || now <= 0 {
-		return nil, util.NewInvalidArgumentErrorf("invalid Branchroom direct-user grant query")
+		return nil, util.NewInvalidArgumentErrorf("invalid Cearta direct-user grant query")
 	}
 	grant := new(Grant)
 	has, err := db.GetEngine(ctx).
@@ -149,7 +149,7 @@ func GetActiveDirectUserGrantAt(ctx context.Context, scopeID, userID int64, acti
 		return nil, err
 	}
 	if !has {
-		return nil, util.NewNotExistErrorf("active Branchroom direct-user grant does not exist")
+		return nil, util.NewNotExistErrorf("active Cearta direct-user grant does not exist")
 	}
 	return grant, nil
 }
@@ -157,14 +157,14 @@ func GetActiveDirectUserGrantAt(ctx context.Context, scopeID, userID int64, acti
 // RevokeGrant records a revocation once and leaves the grant row intact for audit history.
 func RevokeGrant(ctx context.Context, grantID, revokedByID int64, now timeutil.TimeStamp) error {
 	if grantID <= 0 || revokedByID <= 0 || now <= 0 {
-		return util.NewInvalidArgumentErrorf("invalid Branchroom grant revocation")
+		return util.NewInvalidArgumentErrorf("invalid Cearta grant revocation")
 	}
 	affected, err := db.GetEngine(ctx).ID(grantID).Where("revoked_unix = 0").Cols("revoked_unix", "revoked_by_id").Update(&Grant{RevokedUnix: now, RevokedByID: revokedByID})
 	if err != nil {
 		return err
 	}
 	if affected != 1 {
-		return util.NewNotExistErrorf("active Branchroom grant %d does not exist", grantID)
+		return util.NewNotExistErrorf("active Cearta grant %d does not exist", grantID)
 	}
 	return nil
 }

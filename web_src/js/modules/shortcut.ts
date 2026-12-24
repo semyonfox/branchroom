@@ -123,7 +123,7 @@ export function initGlobalShortcut() {
   // When Escape is pressed inside such an input, the input is cleared and blurred.
   // The <kbd> element is shown/hidden automatically based on input focus and value.
   document.addEventListener('keydown', (e: KeyboardEvent) => {
-    if (e.isComposing || e.defaultPrevented) {
+    if (e.isComposing || e.defaultPrevented || e.key === 'Tab') {
       shortcutPresses.length = 0;
       return;
     }

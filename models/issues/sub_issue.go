@@ -167,26 +167,25 @@ func GetSubIssues(ctx context.Context, parentID int64) (IssueList, error) {
 	return ordered, nil
 }
 
-func GetParentIssue(ctx context.Context, childID int64) (*Issue, error) {
+func GetParentIssue(ctx context.Context, childID int64) (*Issue, bool, error) {
 	var link IssueSubIssue
 	has, err := db.GetEngine(ctx).Where(builder.Eq{"child_id": childID}).Get(&link)
 	if err != nil {
-		return nil, fmt.Errorf("GetParentIssue: %w", err)
+		return nil, false, fmt.Errorf("GetParentIssue: %w", err)
 	}
 	if !has {
-		return nil, nil
+		return nil, false, nil
 	}
 	parent, err := GetIssueByID(ctx, link.ParentID)
-	if err != nil {
-		if IsErrIssueNotExist(err) {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("GetParentIssue: %w", err)
+	if IsErrIssueNotExist(err) {
+		return nil, false, nil
+	} else if err != nil {
+		return nil, false, fmt.Errorf("GetParentIssue: %w", err)
 	}
 	if err := parent.LoadRepo(ctx); err != nil {
-		return nil, fmt.Errorf("GetParentIssue: %w", err)
+		return nil, false, fmt.Errorf("GetParentIssue: %w", err)
 	}
-	return parent, nil
+	return parent, true, nil
 }
 
 func GetSubIssueSummaries(ctx context.Context, parentIDs []int64) (map[int64]SubIssueSummary, error) {

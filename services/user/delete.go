@@ -12,6 +12,7 @@ import (
 	activities_model "gitea.dev/models/activities"
 	asymkey_model "gitea.dev/models/asymkey"
 	auth_model "gitea.dev/models/auth"
+	branchroom_model "gitea.dev/models/branchroom"
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
@@ -103,6 +104,9 @@ func deleteUser(ctx context.Context, u *user_model.User, purge bool) (err error)
 	); err != nil {
 		return fmt.Errorf("deleteBeans: %w", err)
 	}
+	if err := actions_model.DeleteRunnerGroupsByOwner(ctx, u.ID); err != nil {
+		return err
+	}
 
 	if err := auth_model.DeleteOAuth2RelictsByUserID(ctx, u.ID); err != nil {
 		return err
@@ -182,6 +186,10 @@ func deleteUser(ctx context.Context, u *user_model.User, purge bool) (err error)
 		return fmt.Errorf("deleteGPGKeys: %w", err)
 	}
 	// ***** END: GPGPublicKey *****
+
+	if err := branchroom_model.DeleteTaskAgentsOfUser(ctx, u.ID); err != nil {
+		return fmt.Errorf("disconnect task agents: %w", err)
+	}
 
 	// Clear assignee.
 	if _, err = db.DeleteByBean(ctx, &issues_model.IssueAssignees{AssigneeID: u.ID}); err != nil {

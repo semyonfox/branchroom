@@ -27,6 +27,9 @@ type MergeForm = {
   mergeMessageFieldPlaceHolder: string,
   mergeStyles: MergeStyle[],
   pullHeadCommitID: string,
+  baseBranch: string,
+  textMergeTarget: string,
+  branchCleanup?: {checked: boolean, label: string, consequence: string},
   queue?: {style: string, button: string, confirm: string, help: string, linkText: string, link: string, branch: string},
   showAutoMerge: boolean,
   textBypassRules: string,
@@ -53,6 +56,7 @@ const queue = computed(() => !forceMerge.value && mergeStyle.value !== mergeStyl
 const mergeStyleDetail = computed(() => mergeForm.mergeStyles.find((style) => style.name === mergeStyle.value)!);
 
 const showActionForm = shallowRef(false);
+const deleteBranch = shallowRef(mergeForm.branchCleanup?.checked);
 const actionForm = useTemplateRef<HTMLFormElement>('actionForm');
 const mergeButton = useTemplateRef<HTMLButtonElement>('mergeButton');
 const menuTrigger = useTemplateRef<HTMLButtonElement>('menuTrigger');
@@ -114,9 +118,11 @@ async function toggleActionForm(show: boolean) {
 
     <form ref="actionForm" class="ui form form-fetch-action" v-if="showActionForm" :action="mergeForm.baseLink+'/merge'" method="post">
       <input type="hidden" name="head_commit_id" :value="mergeForm.pullHeadCommitID">
+      <input type="hidden" name="expected_base" :value="mergeForm.baseBranch">
       <input type="hidden" name="merge_when_checks_succeed" :value="autoMergeWhenSucceed">
       <input type="hidden" name="force_merge" :value="forceMerge">
 
+      <p class="tw-break-anywhere">{{ mergeForm.textMergeTarget }} <code>{{ mergeForm.baseBranch }}</code></p>
       <template v-if="!queue && !mergeStyleDetail.hideMergeMessageTexts">
         <div class="field">
           <input type="text" name="merge_title_field" :aria-label="mergeForm.textMergeTitle" :value="mergeStyleDetail.mergeTitleFieldText">
@@ -128,6 +134,14 @@ async function toggleActionForm(show: boolean) {
 
       <div class="field" v-if="mergeStyle === mergeStyleManuallyMerged">
         <input type="text" name="merge_commit_id" :placeholder="mergeForm.textMergeCommitId" required>
+      </div>
+      <div v-else-if="mergeForm.branchCleanup && !queue" class="field">
+        <input type="hidden" name="delete_branch_after_merge" :value="deleteBranch">
+        <label for="pull-delete-branch" class="tw-break-anywhere">
+          <input id="pull-delete-branch" type="checkbox" v-model="deleteBranch" aria-describedby="pull-branch-consequence">
+          {{ mergeForm.branchCleanup.label }}
+        </label>
+        <p id="pull-branch-consequence" class="help tw-break-anywhere">{{ mergeForm.branchCleanup.consequence }}</p>
       </div>
 
       <div class="flex-text-block tw-flex-wrap">
@@ -142,11 +156,11 @@ async function toggleActionForm(show: boolean) {
     </form>
 
     <div v-show="!showActionForm" class="flex-text-block tw-flex-wrap">
-      <div class="ui buttons" :class="mergeButtonStyleClass" :data-tooltip-content="actionDisabled ? mergeForm.textMergeBlocked : undefined">
+      <div class="ui buttons" :class="mergeButtonStyleClass" :data-tooltip-content="actionDisabled ? mergeForm.textMergeBlocked : undefined" data-tooltip-placement="bottom-start">
         <button ref="mergeButton" class="ui button" type="button" :disabled="actionDisabled" @click="toggleActionForm(true)">
           {{ buttonTexts.button }}
         </button>
-        <button v-if="mergeForm.mergeStyles.length > 1 && !queue" ref="menuTrigger" class="ui icon button" type="button" :aria-label="mergeForm.textSelectMergeStyle">
+        <button v-if="mergeForm.mergeStyles.length > 1 && !queue" ref="menuTrigger" class="ui icon button" :class="{'merge-box-blocked': actionDisabled}" type="button" :aria-label="mergeForm.textSelectMergeStyle">
           <svg-icon name="octicon-triangle-down" :size="14"/>
         </button>
       </div>

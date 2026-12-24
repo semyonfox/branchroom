@@ -3,7 +3,7 @@
 <div class="ui container fluid padded projects-view" data-global-init="initRepoProjectsView">
 	<div class="ui container flex-text-block project-header task-project-header">
 		<h2 class="tw-m-0">{{.Project.Title}}</h2>
-		{{$queryLink := QueryBuild "?" "view" $.ProjectViewMode "labels" .SelectLabels "assignee" $.AssigneeID "milestone" $.MilestoneID "priority" $.PriorityFilter "archived_labels" (Iif $.ShowArchivedLabels "true")}}
+		{{$queryLink := QueryBuild "?" "view" $.ProjectViewMode "labels" .SelectLabels "assignee" $.AssigneeID "milestone" $.MilestoneID "priority" $.PriorityFilter "state" $.State "archived_labels" (Iif $.ShowArchivedLabels "true")}}
 		<nav class="task-view-switcher" aria-label="{{ctx.Locale.Tr "repo.projects"}}">
 			<a href="{{QueryBuild $queryLink "view" "board"}}" {{if eq $.ProjectViewMode "board"}}aria-current="page"{{end}}>{{svg "octicon-project" 14}} {{ctx.Locale.Tr "repo.projects.view_board"}}</a>
 			<a href="{{QueryBuild $queryLink "view" "table"}}" {{if eq $.ProjectViewMode "table"}}aria-current="page"{{end}}>{{svg "octicon-table" 14}} {{ctx.Locale.Tr "repo.projects.view_table"}}</a>
@@ -38,6 +38,15 @@
 				"OpenMilestones" .OpenMilestones
 				"ClosedMilestones" .ClosedMilestones
 			}}
+			<div class="item ui dropdown jump">
+				<span class="text">{{ctx.Locale.Tr "repo.issues.filter_state"}}</span>
+				{{svg "octicon-triangle-down" 14 "dropdown icon"}}
+				<div class="menu">
+					<a class="{{if not (eq $.State "open" "closed")}}active {{end}}item" href="{{QueryBuild $queryLink "state" NIL}}">{{ctx.Locale.Tr "all"}}</a>
+					<a class="{{if eq $.State "open"}}active {{end}}item" href="{{QueryBuild $queryLink "state" "open"}}">{{ctx.Locale.Tr "repo.issues.open_title"}}</a>
+					<a class="{{if eq $.State "closed"}}active {{end}}item" href="{{QueryBuild $queryLink "state" "closed"}}">{{ctx.Locale.Tr "repo.issues.closed_title"}}</a>
+				</div>
+			</div>
 		</div>
 		<div class="ui dropdown icon mini basic button task-project-overflow" aria-label="{{ctx.Locale.Tr "repo.projects.actions"}}">
 			{{svg "octicon-kebab-horizontal" 16}}

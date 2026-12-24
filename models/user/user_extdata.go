@@ -168,6 +168,14 @@ func GetDoerRepositoryIDs(u *User) []int64 {
 	return nil
 }
 
+// GetDoerTokenExpiry is zero when the doer's token never expires or the doer used no token
+func GetDoerTokenExpiry(u *User) timeutil.TimeStamp {
+	if t := getDoerToken(u); t != nil {
+		return t.expiresUnix
+	}
+	return 0
+}
+
 func DoerTokenAllowsRepositoryID(u *User, id int64) bool {
 	if t := getDoerToken(u); t != nil {
 		if t.expiresUnix != 0 && t.expiresUnix <= timeutil.TimeStampNow() {

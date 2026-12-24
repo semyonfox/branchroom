@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
@@ -20,9 +19,7 @@ import (
 	"gitea.dev/modules/container"
 	issue_indexer "gitea.dev/modules/indexer/issues"
 	"gitea.dev/modules/optional"
-	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
-	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
 	"gitea.dev/routers/api/v1/utils"
@@ -49,6 +46,10 @@ func SearchIssues(ctx *context.APIContext) {
 	// - name: labels
 	//   in: query
 	//   description: Comma-separated list of label names. Fetch only issues that have any of these labels. Non existent labels are discarded.
+	//   type: string
+	// - name: exclude_labels
+	//   in: query
+	//   description: Comma-separated list of label names. Fetch only issues that have none of these labels. Non existent labels are discarded.
 	//   type: string
 	// - name: milestones
 	//   in: query
@@ -149,6 +150,7 @@ func SearchIssues(ctx *context.APIContext) {
 		Doer:      ctx.Doer,
 		OwnerName: ctx.FormString("owner"),
 		TeamName:  ctx.FormString("team"),
+		IsPull:    common.ParseIssueFilterTypeIsPull(ctx.FormString("type")),
 	})
 	if err != nil {
 		if errors.Is(err, util.ErrNotExist) || errors.Is(err, util.ErrInvalidArgument) {
@@ -176,6 +178,15 @@ func SearchIssues(ctx *context.APIContext) {
 		}
 	}
 
+	var excludedLabels []int64
+	if names := ctx.FormTrim("exclude_labels"); names != "" {
+		excludedLabels, err = issues_model.GetLabelIDsByNames(ctx, strings.Split(names, ","))
+		if err != nil {
+			ctx.APIErrorInternal(err)
+			return
+		}
+	}
+
 	var includedMilestones []int64
 	{
 		milestones := ctx.FormTrim("milestones")
@@ -190,7 +201,7 @@ func SearchIssues(ctx *context.APIContext) {
 		}
 	}
 
-	limit := util.IfZero(ctx.FormInt("limit"), setting.API.DefaultPagingNum)
+	limit := convert.ToCorrectPageSize(ctx.FormInt("limit"))
 
 	searchOpt := &issue_indexer.SearchOptions{
 		Paginator: &db.ListOptions{
@@ -203,6 +214,7 @@ func SearchIssues(ctx *context.APIContext) {
 		IsPull:              isPull,
 		IsClosed:            isClosed,
 		IncludedAnyLabelIDs: includedAnyLabels,
+		ExcludedLabelIDs:    excludedLabels,
 		MilestoneIDs:        includedMilestones,
 		SortBy:              issue_indexer.SortByCreatedDesc,
 	}
@@ -289,7 +301,11 @@ func ListIssues(ctx *context.APIContext) {
 	//   enum: [closed, open, all]
 	// - name: labels
 	//   in: query
-	//   description: comma separated list of label names. Fetch only issues that have any of this label names. Non existent labels are discarded.
+	//   description: comma separated list of label names. Fetch only issues that have all of these labels. Non-existent labels are discarded.
+	//   type: string
+	// - name: exclude_labels
+	//   in: query
+	//   description: Comma-separated list of label names. Fetch only issues that have none of these labels. Non existent labels are discarded.
 	//   type: string
 	// - name: q
 	//   in: query
@@ -359,6 +375,21 @@ func ListIssues(ctx *context.APIContext) {
 		}
 	}
 
+	var excludedLabelIDs []int64
+	if names := ctx.FormTrim("exclude_labels"); names != "" {
+		excludedLabelNames := strings.Split(names, ",")
+		excludedLabelIDs, err = issues_model.GetLabelIDsInRepoByNames(ctx, ctx.Repo.Repository.ID, excludedLabelNames)
+		if err == nil && ctx.Repo.Owner.IsOrganization() {
+			var orgLabelIDs []int64
+			orgLabelIDs, err = issues_model.GetLabelIDsInOrgByNames(ctx, ctx.Repo.Owner.ID, excludedLabelNames)
+			excludedLabelIDs = append(excludedLabelIDs, orgLabelIDs...)
+		}
+		if err != nil {
+			ctx.APIErrorInternal(err)
+			return
+		}
+	}
+
 	var mileIDs []int64
 	if milestonesParam := ctx.FormString("milestones"); milestonesParam != "" {
 		for part := range strings.SplitSeq(milestonesParam, ",") {
@@ -389,6 +420,7 @@ func ListIssues(ctx *context.APIContext) {
 				continue
 			}
 			ctx.APIErrorInternal(err)
+			return
 		}
 	}
 
@@ -438,6 +470,7 @@ func ListIssues(ctx *context.APIContext) {
 				searchOpt.ExcludedLabelIDs = append(searchOpt.ExcludedLabelIDs, -labelID)
 			}
 		}
+		searchOpt.ExcludedLabelIDs = append(searchOpt.ExcludedLabelIDs, excludedLabelIDs...)
 	}
 
 	if len(mileIDs) == 1 && mileIDs[0] == db.NoConditionID {
@@ -530,30 +563,45 @@ func GetIssue(ctx *context.APIContext) {
 		ctx.APIErrorInternal(err)
 		return
 	}
+	writeIssueResponse(ctx, http.StatusOK, issue)
+}
+
+func writeIssueResponse(ctx *context.APIContext, status int, issue *issues_model.Issue) {
 	apiIssue := convert.ToAPIIssue(ctx, ctx.Doer, issue)
-	parent, _, err := issue_service.SubIssuesVisibleTo(ctx, issue, ctx.Doer)
-	if err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	}
-	if parent != nil {
-		apiIssue.ParentIssue = convert.ToIssueRef(ctx, parent)
-	}
-	if summaries, err := issues_model.GetSubIssueSummaries(ctx, []int64{issue.ID}); err == nil {
-		if sum, ok := summaries[issue.ID]; ok && sum.Total > 0 {
-			apiIssue.SubIssuesSummary = &api.SubIssuesSummary{Total: sum.Total, Completed: sum.Completed}
-		}
-	}
 	if !issue.IsPull {
-		if meta, err := issues_model.GetIssueTaskMeta(ctx, issue.ID); err == nil && meta != nil {
-			apiIssue.IssueType = meta.IssueType
-			apiIssue.RecurRule = meta.RecurRule
-			if meta.StartUnix != 0 {
-				apiIssue.StartDate = meta.StartUnix.AsTimePtr()
+		parent, children, err := issue_service.SubIssuesVisibleTo(ctx, issue, ctx.Doer)
+		if err != nil {
+			ctx.APIErrorInternal(err)
+			return
+		}
+		if parent != nil {
+			apiIssue.ParentIssue = convert.ToIssueRef(ctx, parent)
+		}
+		if len(children) > 0 {
+			summary := &api.SubIssuesSummary{Total: len(children)}
+			for _, child := range children {
+				if child.IsClosed {
+					summary.Completed++
+				}
 			}
+			apiIssue.SubIssuesSummary = summary
+		}
+		meta, err := issues_model.GetIssueTaskMeta(ctx, issue.ID)
+		if err != nil {
+			ctx.APIErrorInternal(err)
+			return
+		}
+		apiIssue.IssueType = meta.IssueType
+		apiIssue.RecurRule = meta.RecurRule
+		if meta.StartUnix != 0 {
+			apiIssue.StartDate = meta.StartUnix.AsTimePtr()
+		}
+		if err := convert.FillAPIIssueFields(ctx, issue, apiIssue); err != nil {
+			ctx.APIErrorInternal(err)
+			return
 		}
 	}
-	ctx.JSON(http.StatusOK, apiIssue)
+	ctx.JSON(status, apiIssue)
 }
 
 func loadAssigneeUserIDs(ctx *context.APIContext, oneAssignee string, multipleAssignees []string) []int64 {
@@ -630,8 +678,17 @@ func CreateIssue(ctx *context.APIContext) {
 		Ref:      form.Ref,
 	}
 
-	assigneeIDs := make([]int64, 0)
+	var opts issue_service.NewIssueOptions
 	if ctx.Repo.Permission.CanWrite(unit.TypeIssues) {
+		opts.LabelIDs = form.Labels
+		opts.ProjectIDs = form.Projects
+		if form.ParentIndex != nil {
+			opts.ParentIndex = *form.ParentIndex
+		}
+		if err := opts.TaskMeta.SetFields(&form.IssueType, &form.RecurRule, &form.StartDate); err != nil {
+			ctx.APIErrorAuto(err)
+			return
+		}
 		_, err := common.ApplyAPIDeadlineTimestamp(&issue.DeadlineUnix, form.Deadline, nil)
 		if err != nil {
 			ctx.APIErrorAuto(err)
@@ -645,17 +702,13 @@ func CreateIssue(ctx *context.APIContext) {
 			}
 			issue.Priority = *form.Priority
 		}
-		assigneeIDs = loadAssigneeUserIDs(ctx, form.Assignee, form.Assignees)
+		opts.AssigneeIDs = loadAssigneeUserIDs(ctx, form.Assignee, form.Assignees)
 		if ctx.Written() {
 			return
 		}
-	} else {
-		// setting labels and projects is not allowed if user is not a writer
-		form.Labels = make([]int64, 0)
-		form.Projects = nil
 	}
 
-	if err := issue_service.NewIssue(ctx, ctx.Repo.Repository, ctx.Repo.Permission, issue, form.Labels, nil, assigneeIDs, form.Projects); err != nil {
+	if err := issue_service.NewIssue(ctx, ctx.Repo.Repository, ctx.Repo.Permission, issue, opts); err != nil {
 		ctx.APIErrorAuto(err)
 		return
 	}
@@ -668,30 +721,6 @@ func CreateIssue(ctx *context.APIContext) {
 		return
 	}
 
-	if ctx.Repo.Permission.CanWrite(unit.TypeIssues) && (form.IssueType != "" || form.RecurRule != "" || form.StartDate != "") {
-		meta := &issues_model.IssueTaskMeta{IssueID: issue.ID, IssueType: form.IssueType, RecurRule: form.RecurRule}
-		if form.StartDate != "" {
-			if t, parseErr := time.Parse("2006-01-02", form.StartDate[:min(10, len(form.StartDate))]); parseErr == nil {
-				meta.StartUnix = timeutil.TimeStamp(t.Unix())
-			}
-		}
-		if err := issues_model.UpsertIssueTaskMeta(ctx, meta); err != nil {
-			ctx.APIErrorAuto(err)
-			return
-		}
-	}
-	if form.ParentIndex != nil && *form.ParentIndex > 0 && ctx.Repo.Permission.CanWrite(unit.TypeIssues) {
-		parent, err := issues_model.GetIssueByIndex(ctx, ctx.Repo.Repository.ID, *form.ParentIndex)
-		if err != nil {
-			ctx.APIErrorAuto(err)
-			return
-		}
-		if err := issue_service.AddSubIssue(ctx, parent, issue, ctx.Doer); err != nil {
-			ctx.APIErrorAuto(err)
-			return
-		}
-	}
-
 	if form.Closed && !issue.IsClosed {
 		if err := issue_service.CloseIssue(ctx, issue, ctx.Doer, ""); err != nil {
 			if issues_model.IsErrDependenciesLeft(err) {
@@ -702,7 +731,7 @@ func CreateIssue(ctx *context.APIContext) {
 			return
 		}
 	}
-	ctx.JSON(http.StatusCreated, convert.ToAPIIssue(ctx, ctx.Doer, issue))
+	writeIssueResponse(ctx, http.StatusCreated, issue)
 }
 
 // EditIssue modify an issue of a repository
@@ -757,7 +786,7 @@ func EditIssue(ctx *context.APIContext) {
 		return
 	}
 
-	if !issue.IsPoster(ctx.Doer.ID) && !canWrite {
+	if !issue.CanActAsPoster(ctx.Doer, ctx.Repo.Permission) && !canWrite {
 		ctx.Status(http.StatusForbidden)
 		return
 	}
@@ -771,6 +800,26 @@ func EditIssue(ctx *context.APIContext) {
 		return
 	}
 
+	if canWrite && form.Priority != nil && !issues_model.ValidPriority(*form.Priority) {
+		ctx.APIError(http.StatusUnprocessableEntity, "invalid priority")
+		return
+	}
+	var meta *issues_model.IssueTaskMeta
+	if canWrite && !issue.IsPull && (form.IssueType != nil || form.RecurRule != nil || form.StartDate != nil) {
+		meta, err = issues_model.GetIssueTaskMeta(ctx, issue.ID)
+		if err != nil {
+			ctx.APIErrorInternal(err)
+			return
+		}
+		if err := meta.SetFields(form.IssueType, form.RecurRule, form.StartDate); err != nil {
+			ctx.APIErrorAuto(err)
+			return
+		}
+	}
+	if canWrite && !editIssueDeadline(ctx, issue, form.Deadline, form.RemoveDeadline) {
+		return
+	}
+
 	if len(form.Title) > 0 {
 		err = issue_service.ChangeTitle(ctx, issue, ctx.Doer, form.Title)
 		if err != nil {
@@ -778,7 +827,7 @@ func EditIssue(ctx *context.APIContext) {
 			return
 		}
 	}
-	if form.Body != nil {
+	if form.Body != nil && *form.Body != issue.Content {
 		contentVersion := issue.ContentVersion
 		if form.ContentVersion != nil {
 			contentVersion = *form.ContentVersion
@@ -800,11 +849,6 @@ func EditIssue(ctx *context.APIContext) {
 			ctx.APIErrorInternal(err)
 			return
 		}
-	}
-
-	// Update or remove the deadline, only if set and allowed
-	if canWrite && !editIssueDeadline(ctx, issue, form.Deadline, form.RemoveDeadline) {
-		return
 	}
 
 	// Add/delete assignees
@@ -850,6 +894,12 @@ func EditIssue(ctx *context.APIContext) {
 			return
 		}
 	}
+	if meta != nil {
+		if err := issues_model.UpsertIssueTaskMeta(ctx, meta); err != nil {
+			ctx.APIErrorAuto(err)
+			return
+		}
+	}
 	if form.State != nil {
 		if issue.IsPull {
 			if err := issue.LoadPullRequest(ctx); err != nil {
@@ -881,36 +931,8 @@ func EditIssue(ctx *context.APIContext) {
 		}
 	}
 	if canWrite && form.Priority != nil {
-		if !issues_model.ValidPriority(*form.Priority) {
-			ctx.APIError(http.StatusUnprocessableEntity, "invalid priority")
-			return
-		}
 		if err := issue_service.ChangePriority(ctx, issue, ctx.Doer, *form.Priority); err != nil {
 			ctx.APIErrorInternal(err)
-			return
-		}
-	}
-	if canWrite && !issue.IsPull && (form.IssueType != nil || form.RecurRule != nil || form.StartDate != nil) {
-		meta, err := issues_model.GetIssueTaskMeta(ctx, issue.ID)
-		if err != nil {
-			ctx.APIErrorInternal(err)
-			return
-		}
-		if form.IssueType != nil {
-			meta.IssueType = *form.IssueType
-		}
-		if form.RecurRule != nil {
-			meta.RecurRule = *form.RecurRule
-		}
-		if form.StartDate != nil {
-			if *form.StartDate == "" {
-				meta.StartUnix = 0
-			} else if t, parseErr := time.Parse("2006-01-02", (*form.StartDate)[:min(10, len(*form.StartDate))]); parseErr == nil {
-				meta.StartUnix = timeutil.TimeStamp(t.Unix())
-			}
-		}
-		if err := issues_model.UpsertIssueTaskMeta(ctx, meta); err != nil {
-			ctx.APIErrorAuto(err)
 			return
 		}
 	}
@@ -925,7 +947,7 @@ func EditIssue(ctx *context.APIContext) {
 		ctx.APIErrorInternal(err)
 		return
 	}
-	ctx.JSON(http.StatusCreated, convert.ToAPIIssue(ctx, ctx.Doer, issue))
+	writeIssueResponse(ctx, http.StatusCreated, issue)
 }
 
 func DeleteIssue(ctx *context.APIContext) {
@@ -1071,7 +1093,10 @@ func closeOrReopenIssue(ctx *context.APIContext, issue *issues_model.Issue, stat
 
 func getRepoIssueByIndexForDoer(ctx *context.APIContext, index int64) *issues_model.Issue {
 	issue, err := issues_model.GetIssueByIndex(ctx, ctx.Repo.Repository.ID, index)
-	if err != nil {
+	if issues_model.IsErrIssueNotExist(err) {
+		ctx.APIErrorNotFound() // the same answer as for an issue the doer cannot read
+		return nil
+	} else if err != nil {
 		ctx.APIErrorAuto(err)
 		return nil
 	}

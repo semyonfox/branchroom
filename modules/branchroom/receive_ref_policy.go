@@ -34,11 +34,11 @@ var (
 	ErrReceiveUpdatesTooLarge = errors.New("pre-receive update stream exceeds size limits")
 	ErrTooManyReceiveUpdates  = errors.New("too many pre-receive updates")
 	// ErrRefDeletionDenied denies every delete attempt.
-	ErrRefDeletionDenied = errors.New("Branchroom receive policy denies reference deletion")
+	ErrRefDeletionDenied = errors.New("Cearta receive policy denies reference deletion")
 	// ErrRefOutsideNamespace rejects references outside refs/heads/branchroom/.
-	ErrRefOutsideNamespace = errors.New("Branchroom receive policy only allows refs/heads/branchroom/ references")
+	ErrRefOutsideNamespace = errors.New("Cearta receive policy only allows refs/heads/branchroom/ references")
 	// ErrUnsafeBranchroomRefName rejects malformed or unsafe branch names inside the namespace.
-	ErrUnsafeBranchroomRefName = errors.New("Branchroom receive policy rejects unsafe branch name")
+	ErrUnsafeBranchroomRefName = errors.New("Cearta receive policy rejects unsafe branch name")
 )
 
 // ParseReceiveUpdates parses pre-receive stdin records, one per line as

@@ -77,11 +77,11 @@ func prepareSuggestion(ctx context.Context, comment *issues_model.Comment, doer 
 	if !issues_model.CanMaintainerWriteToBranch(ctx, perm, pr.HeadBranch, doer) {
 		return nil, ErrSuggestionUnavailable
 	}
-	gitRepo, closer, err := git.RepositoryFromContextOrOpen(ctx, pr.HeadRepo)
+	gitRepo, err := git.OpenRepositoryFromContext(ctx, pr.HeadRepo)
 	if err != nil {
 		return nil, err
 	}
-	defer closer.Close()
+	defer gitRepo.Close()
 	if err := VerifyBranchProtection(ctx, pr.HeadRepo, gitRepo, doer, pr.HeadBranch, []string{comment.TreePath}); err != nil {
 		return nil, err
 	}

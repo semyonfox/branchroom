@@ -140,7 +140,7 @@ def inventory():
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Check Branchroom's per-file comment counts")
+    parser = argparse.ArgumentParser(description="Check Cearta's per-file comment counts")
     parser.add_argument("--write-baseline", action="store_true", help="record counts for review in the PR")
     args = parser.parse_args()
     actual = inventory()
