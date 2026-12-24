@@ -113,14 +113,23 @@ func PostResult(ctx context.Context, repo *repo_model.Repository, pulls []BatchP
 func sameResult(ctx context.Context, client *github.Client, s *repo_model.GitHubSync, head string, want github.RepoStatus) (bool, error) {
 	opts := &github.ListOptions{PerPage: perPage}
 	for {
-		result, resp, err := client.Repositories.GetCombinedStatus(ctx, s.Owner, s.Name, head, opts)
+		// the newest status for this context wins. Read individual statuses for the creator
+		statuses, resp, err := client.Repositories.ListStatuses(ctx, s.Owner, s.Name, head, opts)
 		if err != nil {
 			return false, classify(err)
 		}
-		for _, got := range result.Statuses {
-			if got.GetContext() == want.GetContext() {
-				return got.GetState() == want.GetState() && got.GetDescription() == want.GetDescription() && got.GetTargetURL() == want.GetTargetURL(), nil
+		for _, got := range statuses {
+			if got.GetContext() != want.GetContext() {
+				continue
 			}
+			if got.GetState() != want.GetState() || got.GetDescription() != want.GetDescription() || got.GetTargetURL() != want.GetTargetURL() {
+				return false, nil
+			}
+			me, _, err := client.Users.Get(ctx, "")
+			if err != nil {
+				return false, classify(err)
+			}
+			return me.GetID() > 0 && got.GetCreator().GetID() == me.GetID(), nil
 		}
 		if resp.NextPage == 0 {
 			return false, nil

@@ -103,6 +103,8 @@ func (f *fakeGitHub) api(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		out = map[string]any{"total_count": len(f.checks[parts[1]]), "check_runs": f.page(w, r, list(f.checks[parts[1]]))}
+	case len(parts) == 3 && parts[0] == "commits" && parts[2] == "statuses":
+		out = f.page(w, r, list(f.results[parts[1]]))
 	case len(parts) == 3 && parts[0] == "commits" && parts[2] == "status":
 		latest, seen := []any{}, map[any]bool{}
 		for _, result := range f.results[parts[1]] {

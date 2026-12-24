@@ -304,6 +304,12 @@ func testGitHubWorkChecks(t *testing.T) {
 	require.NoError(t, githubsync.PostResult(ctx, repo, []githubsync.BatchPull{{PullRequest: pull, HeadSHA: sha}}, commitstatus.CommitStatusFailure, "Failed on rerun"))
 	require.Len(t, f.results[sha], 2)
 	assert.Equal(t, "failure", f.results[sha][0]["state"])
+
+	// another writer used the same context and text
+	f.edit(func(f *fakeGitHub) { f.results[sha][0]["creator"] = mona })
+	require.NoError(t, githubsync.PostResult(ctx, repo, []githubsync.BatchPull{{PullRequest: pull, HeadSHA: sha}}, commitstatus.CommitStatusFailure, "Failed on rerun"))
+	require.Len(t, f.results[sha], 3)
+	assert.Equal(t, f.me, f.results[sha][0]["creator"])
 }
 
 func testGitHubWorkSwitch(t *testing.T) {
