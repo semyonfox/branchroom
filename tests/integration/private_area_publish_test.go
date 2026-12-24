@@ -143,10 +143,10 @@ func TestPrivateAreaPublish(t *testing.T) {
 		setTitle("WIP: Fix the parser")
 		assert.Equal(t, []string{"draft", "approvals"}, look("user4", http.StatusOK).Needs)
 		setTitle("Fix the parser")
-		statusLine := func() string {
-			return DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("%s/pulls/%d/readiness", api, pull.Index)).AddBasicAuth("user4"), http.StatusOK), &structs.PullRequestReadiness{}).StatusLine
+		readiness := func() *structs.PullRequestReadiness {
+			return DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("%s/pulls/%d/readiness", api, pull.Index)).AddBasicAuth("user4"), http.StatusOK), &structs.PullRequestReadiness{})
 		}
-		assert.Contains(t, statusLine(), "Waiting for an approval.")
+		assert.Contains(t, readiness().StatusLine, "Waiting for an approval.")
 
 		// a commit made for one default branch must not go out under the rules of the next
 		setDefault := func(branch string) {
@@ -182,9 +182,14 @@ func TestPrivateAreaPublish(t *testing.T) {
 		// what a review counts for depends on the person's access to the public repository, not on their role in the area
 		postAPI[any](t, "user5", fmt.Sprintf("%s/pulls/%d/reviews", api, pull.Index), structs.CreatePullReviewOptions{Event: "REQUEST_CHANGES", Body: "one more thing"}, http.StatusOK)
 		assert.Equal(t, []string{"approvals", "changes_requested"}, look("user4", http.StatusOK).Needs)
+		waiting := readiness()
+		assert.Contains(t, waiting.StatusLine, "Changes requested by")
+		if assert.Len(t, waiting.Approvers, 1) {
+			assert.Equal(t, "user5", waiting.Approvers[0].Name)
+		}
 		postAPI[any](t, "user5", fmt.Sprintf("%s/pulls/%d/reviews", api, pull.Index), structs.CreatePullReviewOptions{Event: "APPROVED"}, http.StatusOK)
 		assert.Empty(t, look("user4", http.StatusOK).Needs)
-		assert.Contains(t, statusLine(), "Ready to publish.")
+		assert.Contains(t, readiness().StatusLine, "Ready to publish.")
 		assert.False(t, hasPublicLFS(), "a refused commit must not leave its files in the public repository")
 
 		archive := func(archived bool) {

@@ -47,7 +47,7 @@ func queueCommand() *cli.Command {
 			}
 			raw, err := c.list(ctx, repo.path("/merge-queue/%s?limit=50", strings.Join(segments, "/")), "", 0)
 			if e, ok := errors.AsType[*apiError](err); ok && e.Message == "this branch has no merge queue" {
-				return &exitError{code: exitNotFound, err: fmt.Errorf("%s in %s has no merge queue, its pull requests merge directly", branch, repo)}
+				return &exitError{code: exitNotFound, err: fmt.Errorf("%s in %s has no merge queue", branch, repo)}
 			} else if err != nil {
 				return describe(err, fmt.Sprintf("a merge queue for %s in %s", branch, repo))
 			}

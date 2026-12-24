@@ -115,7 +115,11 @@ func findPullApprovers(ctx *context.APIContext, pr *issues_model.PullRequest, r 
 	if !ctx.IsSigned || missing == (pull_service.MissingReviews{}) {
 		return approvers, nil
 	}
-	pb, err := git_model.GetFirstMatchProtectedBranchRule(ctx, pr.BaseRepoID, pr.BaseBranch)
+	rulesRepo, err := pr.BaseRepo.RulesRepo(ctx)
+	if err != nil {
+		return nil, err
+	}
+	pb, err := git_model.GetFirstMatchProtectedBranchRule(ctx, rulesRepo.ID, pr.BaseBranch)
 	if err != nil || pb == nil {
 		return approvers, err
 	}

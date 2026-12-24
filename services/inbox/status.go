@@ -89,7 +89,9 @@ func getPullStatus(ctx context.Context, locale translation.Locale, doer *user_mo
 	switch {
 	case holdsUp(r):
 		status.Yours = r.LeftQueue != "" || r.ChecksState.IsFailure() || r.ReviewDecision == issues_model.PullReviewChangesRequested ||
-			slices.ContainsFunc(r.Blockers, func(b pull_service.ReadinessBlocker) bool { return yourBlockers[b] })
+			slices.ContainsFunc(r.Blockers, func(b pull_service.ReadinessBlocker) bool {
+				return yourBlockers[b] && (b != pull_service.BlockerPrivatePublish || len(r.Blockers) == 1) // publishing comes last
+			})
 	case line.Code == pull_service.StatusReady && !r.Scheduled:
 		if status.Yours, err = pull_service.IsUserAllowedToMerge(ctx, issue.PullRequest, permission, doer); err != nil {
 			return status, err

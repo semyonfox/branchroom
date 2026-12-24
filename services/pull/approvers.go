@@ -139,7 +139,11 @@ func SuggestApprovers(ctx context.Context, pb *git_model.ProtectedBranch, pr *is
 	userIDs, teamIDs := container.SetOf(pb.ApprovalsWhitelistUserIDs...), container.SetOf(pb.ApprovalsWhitelistTeamIDs...)
 	if !pb.EnableApprovalsWhitelist {
 		teamIDs = nil
-		if userIDs, err = access_model.GetUserIDsWithAnyUnitAccess(ctx, pr.BaseRepo, perm.AccessModeWrite, unit.TypeCode); err != nil {
+		rulesRepo, err := pr.BaseRepo.RulesRepo(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("SuggestApprovers: %w", err)
+		}
+		if userIDs, err = access_model.GetUserIDsWithAnyUnitAccess(ctx, rulesRepo, perm.AccessModeWrite, unit.TypeCode); err != nil {
 			return nil, fmt.Errorf("SuggestApprovers: %w", err)
 		}
 	}

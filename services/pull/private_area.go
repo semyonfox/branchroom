@@ -5,10 +5,13 @@ package pull
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
+	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/util"
 )
 
@@ -36,16 +39,25 @@ func (r *Readiness) addPrivateArea(ctx context.Context, pr *issues_model.PullReq
 		return nil
 	}
 	r.Blockers = append(r.Blockers, BlockerPrivatePublish)
+	if err := repo_model.CheckLocalMergeAllowed(ctx, area.Parent.ID); errors.Is(err, repo_model.ErrGitHubMerges) {
+		r.Blockers = append(r.Blockers, BlockerGitHubInCharge)
+		return nil
+	} else if err != nil {
+		return fmt.Errorf("addPrivateArea: %w", err)
+	}
 	pb, err := git_model.GetFirstMatchProtectedBranchRule(ctx, area.Parent.ID, pr.BaseBranch)
+	if err != nil || pb == nil {
+		return err
+	}
+	pb.Repo = area.Parent
+	needs, err := publicRuleNeeds(ctx, pb, pr, r.HeadSHA, "", "")
 	if err != nil {
 		return fmt.Errorf("addPrivateArea: %w", err)
 	}
-	if pb == nil {
-		return nil
+	for _, need := range needs {
+		r.Blockers = append(r.Blockers, need.blocker)
 	}
-	pb.Repo = area.Parent
-	if !issues_model.HasEnoughApprovals(ctx, pb, pr, r.HeadSHA) { // say it here already, not only on the publish page
-		r.Blockers = append(r.Blockers, BlockerApprovals)
+	if slices.Contains(r.Blockers, BlockerApprovals) {
 		r.MissingApprovals = pb.RequiredApprovals - issues_model.GetGrantedApprovalsCount(ctx, pb, pr, r.HeadSHA)
 	}
 	return nil

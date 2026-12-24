@@ -68,20 +68,42 @@ func PublicationNeeds(ctx context.Context, parent *repo_model.Repository, pr *is
 	}
 	pb.Repo = parent
 
+	ruled, err := publicRuleNeeds(ctx, pb, pr, headID, targetID, commitID)
+	if err != nil {
+		return nil, fmt.Errorf("PublicationNeeds: %w", err)
+	}
+	for _, need := range ruled {
+		needs = append(needs, need.name)
+	}
+	return needs, nil
+}
+
+type publicRuleNeed struct {
+	name    string
+	blocker ReadinessBlocker // the same thing on the pull request itself
+}
+
+// publicRuleNeeds lists what the rule pb of the public branch still asks of private pull request pr, whoever publishes it
+func publicRuleNeeds(ctx context.Context, pb *git_model.ProtectedBranch, pr *issues_model.PullRequest, headID, targetID, commitID string) (needs []publicRuleNeed, _ error) {
 	protected, err := changesProtectedFile(ctx, pb, pr, headID, targetID, commitID)
 	if err != nil {
-		return nil, fmt.Errorf("PublicationNeeds: %w", err)
+		return nil, err
 	}
-	block(protected, "protected_files")
 	pathReviews, err := HasRequiredPathReviews(ctx, pb, pr, headID)
 	if err != nil {
-		return nil, fmt.Errorf("PublicationNeeds: %w", err)
+		return nil, err
 	}
-	block(!issues_model.HasEnoughApprovals(ctx, pb, pr, headID), "approvals")
-	block(issues_model.MergeBlockedByRejectedReview(ctx, pb, pr), "changes_requested")
-	block(issues_model.MergeBlockedByOfficialReviewRequests(ctx, pb, pr), "review_requests")
-	block(!issue_service.HasAllRequiredCodeownerReviews(ctx, pb, pr, headID), "code_owners")
-	block(!pathReviews, "path_reviews")
+	block := func(cond bool, name string, blocker ReadinessBlocker) {
+		if cond {
+			needs = append(needs, publicRuleNeed{name, blocker})
+		}
+	}
+	block(protected, "protected_files", BlockerProtectedFiles)
+	block(!issues_model.HasEnoughApprovals(ctx, pb, pr, headID), "approvals", BlockerApprovals)
+	block(issues_model.MergeBlockedByRejectedReview(ctx, pb, pr), "changes_requested", BlockerChangesRequested)
+	block(issues_model.MergeBlockedByOfficialReviewRequests(ctx, pb, pr), "review_requests", BlockerReviewRequests)
+	block(!issue_service.HasAllRequiredCodeownerReviews(ctx, pb, pr, headID), "code_owners", BlockerCodeOwners)
+	block(!pathReviews, "path_reviews", BlockerPathReviews)
 	return needs, nil
 }
 
