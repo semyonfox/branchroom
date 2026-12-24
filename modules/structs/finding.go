@@ -68,8 +68,9 @@ type ReplaceFindingsOption struct {
 	Source string `json:"source" binding:"Required"`
 	// the commit that was looked at
 	// required: true
-	CommitSHA string            `json:"commit_sha" binding:"Required"`
-	Findings  []ReportedFinding `json:"findings"`
+	CommitSHA string `json:"commit_sha" binding:"Required"`
+	// required: true
+	Findings []ReportedFinding `json:"findings" binding:"Required"`
 }
 
 // EditFindingOption dismisses a finding as a false alarm or opens it again

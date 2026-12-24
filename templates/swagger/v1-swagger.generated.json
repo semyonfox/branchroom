@@ -38056,7 +38056,8 @@
       "type": "object",
       "required": [
         "source",
-        "commit_sha"
+        "commit_sha",
+        "findings"
       ],
       "properties": {
         "commit_sha": {

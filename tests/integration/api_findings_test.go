@@ -127,8 +127,9 @@ func testFindings(t *testing.T, _ *url.URL) {
 		{Path: "scan.go", Line: 1, Severity: "warning", Message: "first"}, {Path: "scan.go", Line: 4, Severity: "note", Message: "second"},
 	}}
 	call(t, "PUT", pull+"/findings", agent.Token, report, nil, http.StatusOK)
+	call(t, "PUT", pull+"/findings", agent.Token, map[string]string{"source": "Reviewer", "commit_sha": second.Commit.SHA}, nil, http.StatusUnprocessableEntity)
 	admin := getUserToken(t, "user1", auth_model.AccessTokenScopeWriteRepository)
-	call(t, "PUT", pull+"/findings", admin, api.ReplaceFindingsOption{Source: "Reviewer", CommitSHA: second.Commit.SHA}, nil, http.StatusOK)
+	call(t, "PUT", pull+"/findings", admin, api.ReplaceFindingsOption{Source: "Reviewer", CommitSHA: second.Commit.SHA, Findings: []api.ReportedFinding{}}, nil, http.StatusOK)
 	assert.Len(t, list(t, pull+"/findings"), 3)
 	report.Findings = report.Findings[1:]
 	call(t, "PUT", pull+"/findings", agent.Token, report, nil, http.StatusOK)

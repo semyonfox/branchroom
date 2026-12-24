@@ -12304,7 +12304,8 @@
         },
         "required": [
           "source",
-          "commit_sha"
+          "commit_sha",
+          "findings"
         ],
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
