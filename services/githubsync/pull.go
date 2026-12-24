@@ -22,8 +22,9 @@ import (
 )
 
 var (
-	errNotArrived = errors.New("the head commit of the pull request has not arrived yet")
-	errRefMoved   = errors.New("the pull request moved here meanwhile, the next sync looks again")
+	errHeadMismatch = errors.New("the open pull request and its local branch point to different commits")
+	errNotArrived   = errors.New("the head commit of the pull request has not arrived yet")
+	errRefMoved     = errors.New("the pull request moved here meanwhile, the next sync looks again")
 )
 
 // setBranches reports whether GitHub's base or head branch is another one than before
@@ -75,6 +76,11 @@ func (im *importer) updatePullHead(ctx context.Context, pr *issues_model.PullReq
 		return false, errNotArrived
 	}
 	if current := revParse(ctx, im.repo, pr.GetGitHeadRefName()); current != head && !im.repo.IsMirror { // a mirror fetches refs/pull/* from GitHub itself
+		if pr.Flow == issues_model.PullRequestFlowGithub && pull.GetState() == "open" {
+			if tip := revParse(ctx, im.repo, git.BranchPrefix+pr.HeadBranch); tip != "" && tip != head {
+				return false, errHeadMismatch
+			}
+		}
 		expect := current
 		if expect == "" {
 			expect = git.ObjectFormatFromName(im.repo.ObjectFormatName).EmptyObjectID().String()
@@ -173,7 +179,7 @@ func (im *importer) importPull(ctx context.Context, issue *issues_model.Issue, n
 	if err != nil {
 		return err
 	}
-	if err := im.applyPull(ctx, pr, pull); err != nil {
+	if err := im.applyPull(ctx, pr, pull); err != nil && !errors.Is(err, errHeadMismatch) { // importChecks retries open heads independently
 		return err
 	}
 	if err := im.importReviews(ctx, issue, number); err != nil {
