@@ -62,6 +62,10 @@ func AddSubIssue(ctx *context.APIContext) {
 		return
 	}
 	form := web.GetForm[*api.AddSubIssueOption](ctx)
+	if (form.Owner == "") != (form.Repo == "") {
+		ctx.APIError(http.StatusBadRequest, "provide both owner and repo or omit both")
+		return
+	}
 	targetRepo := ctx.Repo.Repository
 	if form.Owner != "" && form.Repo != "" {
 		var err error
