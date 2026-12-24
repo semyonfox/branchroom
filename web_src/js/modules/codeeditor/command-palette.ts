@@ -1,4 +1,5 @@
 import {isMac, keySymbols} from '../../utils.ts';
+import {searchPalette} from '../../features/palette-search.ts';
 import {trimTrailingWhitespaceFromView} from './utils.ts';
 import type {EditorView} from '@codemirror/view';
 import type {CodemirrorModules} from './main.ts';
@@ -153,7 +154,8 @@ export function commandPalette(cm: CodemirrorModules) {
 
     input.addEventListener('input', () => {
       const q = input.value.toLowerCase();
-      filtered = q ? source.filter((cmd) => cmd.label.toLowerCase().includes(q)) : source;
+      const {matches, closest} = searchPalette(source, q);
+      filtered = [...matches, ...closest].map(({item}) => item);
       selectedIndex = 0;
       renderList(list, q);
     });
