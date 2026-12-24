@@ -11,6 +11,12 @@ import (
 	"gitea.dev/services/privatearea"
 )
 
+func ReqTopicsAllowed(ctx *context.APIContext) {
+	if ctx.Repo.Repository.IsPrivateArea() {
+		ctx.APIError(http.StatusForbidden, "Private areas cannot have topics")
+	}
+}
+
 // ListPrivateAreas lists the private areas of a repository the caller may see
 func ListPrivateAreas(ctx *context.APIContext) {
 	// swagger:operation GET /repos/{owner}/{repo}/private-areas repository repoListPrivateAreas

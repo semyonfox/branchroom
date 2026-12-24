@@ -254,5 +254,21 @@ func TestPrivateAreaVisibility(t *testing.T) {
 			}
 			MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/"+hidden.FullName()).AddBasicAuth("user4"), http.StatusOK)
 		})
+
+		t.Run("Topics", func(t *testing.T) {
+			path := "/api/v1/repos/" + hidden.FullName() + "/topics"
+			admin := loginUser(t, "user1")
+			page := admin.MakeRequest(t, NewRequest(t, "GET", hidden.Link()), http.StatusOK)
+			assert.Zero(t, NewHTMLParser(t, page.Body).Find("#manage_topic, #topic_edit").Length())
+			admin.MakeRequest(t, NewRequestWithValues(t, "POST", hidden.Link()+"/topics", map[string]string{"topics": "private-topic"}), http.StatusForbidden)
+			for _, req := range []*RequestWrapper{
+				NewRequest(t, "PUT", path+"/private-topic"),
+				NewRequestWithJSON(t, "PUT", path, structs.RepoTopicOptions{Topics: []string{"private-topic"}}),
+			} {
+				resp := MakeRequest(t, req.AddBasicAuth("user1"), NoExpectedStatus)
+				assert.Equal(t, http.StatusForbidden, resp.Code)
+			}
+			unittest.AssertNotExistsBean(t, &repo_model.Topic{Name: "private-topic"})
+		})
 	})
 }

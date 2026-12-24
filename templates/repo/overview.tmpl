@@ -84,14 +84,15 @@
 			{{if not .DisableStars}}<li><a href="{{.RepoLink}}/stars">{{svg "octicon-star"}} {{CountFmt .Repository.NumStars}} {{ctx.Locale.TrN .Repository.NumStars "repo.star" "repo.stars"}}</a></li>{{end}}
 			<li><a href="{{.RepoLink}}/forks">{{svg "octicon-repo-forked"}} {{CountFmt .Repository.NumForks}} {{ctx.Locale.TrN .Repository.NumForks "repo.fork" "repo.forks"}}</a></li>
 		</ul>
+		{{$canEditTopics := and .Permission.IsAdmin (not .Repository.IsArchived) (not .Repository.IsPrivateArea)}}
 		<div class="repo-overview-topics">
 			{{/* the topic links must match initRepoTopicBar in repo-home.ts */}}
 			<span id="repo-topics" class="tw-contents">{{range $topic := .Topics}}<a class="repo-topic" href="{{AppSubUrl}}/explore/repos?q={{$topic.Name}}&topic=1">{{$topic.Name}}</a>{{end}}</span>
-			{{if and .Permission.IsAdmin (not .Repository.IsArchived)}}
+			{{if $canEditTopics}}
 				<button type="button" id="manage_topic" class="btn interact-fg">{{ctx.Locale.Tr "repo.topic.manage_topics"}}</button>
 			{{end}}
 		</div>
-		{{if and .Permission.IsAdmin (not .Repository.IsArchived)}}
+		{{if $canEditTopics}}
 			<div class="ui form tw-hidden tw-my-2" id="topic_edit">
 				<div class="ui fluid multiple search selection dropdown tw-flex-wrap tw-flex-1">
 					<input type="hidden" name="topics" value="{{range $i, $v := .Topics}}{{.Name}}{{if Eval $i "+" 1 "<" (len $.Topics)}},{{end}}{{end}}">

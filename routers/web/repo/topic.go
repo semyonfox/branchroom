@@ -14,6 +14,10 @@ import (
 
 // TopicsPost response for creating repository
 func TopicsPost(ctx *context.Context) {
+	if ctx.Repo.Repository.IsPrivateArea() {
+		ctx.JSON(http.StatusForbidden, map[string]string{"message": "Private areas cannot have topics."})
+		return
+	}
 	if ctx.Doer == nil {
 		ctx.JSON(http.StatusForbidden, map[string]any{
 			"message": "Only owners could change the topics.",
