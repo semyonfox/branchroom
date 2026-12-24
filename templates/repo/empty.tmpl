@@ -22,10 +22,10 @@
 				{{else if .GitHubFirstCopy}}
 					<div class="ui segment center">
 						{{if .GitHubFirstCopyFailed}}
-							<p>{{ctx.Locale.Tr "repo.settings.github_sync.first_copy_failed" .GitHubFirstCopy.FullName}}</p>
+							<p>{{ctx.Locale.Tr "repo.settings.github_sync.first_copy_failed"}}</p>
 							{{if .Permission.IsAdmin}}<a href="{{.RepoLink}}/settings/github_sync">{{ctx.Locale.Tr "repo.settings.github_sync.first_copy_see"}}</a>{{end}}
 						{{else}}
-							<p>{{ctx.Locale.Tr "repo.settings.github_sync.first_copy" .GitHubFirstCopy.FullName}}</p>
+							<p>{{ctx.Locale.Tr "repo.settings.github_sync.first_copy"}}</p>
 						{{end}}
 					</div>
 				{{else if .CanWriteCode}}

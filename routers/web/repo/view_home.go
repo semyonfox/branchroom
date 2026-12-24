@@ -295,8 +295,8 @@ func handleRepoEmptyOrBroken(ctx *context.Context) {
 		if s, err := repo_model.GetGitHubSync(ctx, ctx.Repo.Repository.ID); err != nil {
 			ctx.ServerErrorAuto(err)
 			return
-		} else if s.Connected() {
-			ctx.Data["GitHubFirstCopy"] = s
+		} else if s.Connected() && s.LastSyncUnix == 0 {
+			ctx.Data["GitHubFirstCopy"] = true
 			ctx.Data["GitHubFirstCopyFailed"] = s.LastError != "" && s.PausedUntil <= timeutil.TimeStampNow()
 		}
 		ctx.Data["DefaultBranchArg"] = util.ShellEscape(ctx.Repo.Repository.DefaultBranch)
