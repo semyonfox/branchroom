@@ -133,8 +133,8 @@ func JumpMergeQueueEntry(ctx context.Context, entry *MergeQueueEntry) error {
 	return err
 }
 
-func DeleteMergeQueueEntry(ctx context.Context, pullID int64) (bool, error) {
-	deleted, err := db.GetEngine(ctx).Where("pull_id = ?", pullID).Delete(&MergeQueueEntry{})
+func DeleteMergeQueueEntry(ctx context.Context, entryID int64) (bool, error) {
+	deleted, err := db.GetEngine(ctx).ID(entryID).Delete(&MergeQueueEntry{})
 	return deleted > 0, err
 }
 

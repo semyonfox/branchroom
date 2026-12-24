@@ -218,7 +218,7 @@ func (s *queueState) buildBatches(ctx context.Context, base string) error {
 		for len(waiting) > 0 && len(batch) < size {
 			entry := waiting[0]
 			waiting = waiting[1:]
-			reason, err := entry.CreateMergeQueueCommit(ctx, s.gitRepo, s.rule, base)
+			reason, err := s.createCommit(ctx, entry, base)
 			if err != nil {
 				return err
 			} else if reason != "" {

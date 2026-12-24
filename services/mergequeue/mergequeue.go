@@ -295,10 +295,13 @@ func (s *queueState) readyGroup(ctx context.Context, base string) ([]*QueueEntry
 
 func (s *queueState) invalidateFrom(ctx context.Context, index int) error {
 	for _, entry := range s.entries[index:] {
-		if !entry.IsBuilt() {
+		if entry.GroupRef == "" {
 			continue
 		}
-		destroyGroup(ctx, s.repo, entry.Enqueuer, entry.MergeQueueEntry, "invalidated")
+		if err := git.RemoveRef(ctx, s.repo, entry.GroupRef); err != nil {
+			return err
+		}
+		notifyGroupDestroyed(ctx, s.repo, entry.Enqueuer, entry.MergeQueueEntry, "invalidated")
 		entry.State = pull_model.MergeQueueStateQueued
 		entry.BaseSHA, entry.GroupHeadSHA, entry.GroupRef, entry.ChecksStartedUnix = "", "", "", 0
 		if err := pull_model.UpdateMergeQueueEntry(ctx, entry.MergeQueueEntry); err != nil {
@@ -390,6 +393,21 @@ func (s *queueState) mergeReadyEntries(ctx context.Context, base string) (bool, 
 	return true, nil
 }
 
+func (s *queueState) createCommit(ctx context.Context, entry *QueueEntry, base string) (issues_model.MergeQueueRemovalReason, error) {
+	ref := pull_model.MergeQueueGroupRef(s.branch, entry.PullRequest.Index, base)
+	if _, err := s.gitRepo.GetRefCommitID(ctx, ref); err == nil {
+		return issues_model.MergeQueueRemovedConflict, nil
+	} else if !git.IsErrNotExist(err) {
+		return "", err
+	}
+	// record ownership before the fetch so an interrupted build can be cleaned up
+	entry.GroupRef = ref
+	if err := pull_model.UpdateMergeQueueEntry(ctx, entry.MergeQueueEntry); err != nil {
+		return "", err
+	}
+	return entry.CreateMergeQueueCommit(ctx, s.gitRepo, s.rule, base)
+}
+
 func (s *queueState) buildEntries(ctx context.Context, base string) error {
 	if s.batches() {
 		return s.buildBatches(ctx, base)
@@ -400,7 +418,7 @@ func (s *queueState) buildEntries(ctx context.Context, base string) error {
 			if building >= s.rule.MergeQueue.MaxEntriesToBuild {
 				break
 			}
-			reason, err := entry.CreateMergeQueueCommit(ctx, s.gitRepo, s.rule, base)
+			reason, err := s.createCommit(ctx, entry, base)
 			if err != nil {
 				return err
 			} else if reason != "" {
@@ -428,10 +446,7 @@ func (s *queueState) buildEntries(ctx context.Context, base string) error {
 	return nil
 }
 
-func destroyGroup(ctx context.Context, repo *repo_model.Repository, doer *user_model.User, entry *pull_model.MergeQueueEntry, reason string) {
-	if err := git.RemoveRef(ctx, repo, entry.GroupRef); err != nil {
-		log.Error("RemoveRef %s: %v", entry.GroupRef, err)
-	}
+func notifyGroupDestroyed(ctx context.Context, repo *repo_model.Repository, doer *user_model.User, entry *pull_model.MergeQueueEntry, reason string) {
 	if entry.ChecksStartedUnix != 0 {
 		notify_service.MergeGroupChanged(ctx, doer, repo, entry, api.HookMergeGroupDestroyed, reason)
 	}
@@ -448,9 +463,17 @@ func (s *queueState) removeEntries(ctx context.Context, reason issues_model.Merg
 
 func removeEntry(ctx context.Context, repo *repo_model.Repository, entry *pull_model.MergeQueueEntry, pr *issues_model.PullRequest, doer *user_model.User, reason issues_model.MergeQueueRemovalReason, failureMessage string) error {
 	deleted, err := db.WithTx2(ctx, func(ctx context.Context) (bool, error) {
-		deleted, err := pull_model.DeleteMergeQueueEntry(ctx, entry.PullID)
-		if err != nil || !deleted || pr == nil || reason == issues_model.MergeQueueRemovedMerged || reason == issues_model.MergeQueueRemovedAlreadyMerged {
-			return deleted, err
+		deleted, err := pull_model.DeleteMergeQueueEntry(ctx, entry.ID)
+		if err != nil || !deleted {
+			return false, err
+		}
+		if entry.GroupRef != "" {
+			if err := git.RemoveRef(ctx, repo, entry.GroupRef); err != nil {
+				return false, err
+			}
+		}
+		if pr == nil || reason == issues_model.MergeQueueRemovedMerged || reason == issues_model.MergeQueueRemovedAlreadyMerged {
+			return true, nil
 		}
 		if err := pr.LoadIssue(ctx); err != nil {
 			return true, err
@@ -477,7 +500,7 @@ func removeEntry(ctx context.Context, repo *repo_model.Repository, entry *pull_m
 		return err
 	}
 	if entry.IsBuilt() {
-		destroyGroup(ctx, repo, doer, entry, util.Iif(reason == issues_model.MergeQueueRemovedMerged, "merged", "dequeued"))
+		notifyGroupDestroyed(ctx, repo, doer, entry, util.Iif(reason == issues_model.MergeQueueRemovedMerged, "merged", "dequeued"))
 	}
 	if pr != nil {
 		notify_service.PullRequestMergeQueueChanged(ctx, doer, pr, api.HookIssueDequeued, reason)

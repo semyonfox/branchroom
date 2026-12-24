@@ -701,3 +701,30 @@ func TestMergeQueueRestart(t *testing.T) {
 		assert.False(t, git.IsReferenceExist(ctx, repo, entry.GroupRef))
 	}
 }
+
+func TestMergeQueueInterruptedRef(t *testing.T) {
+	ctx := t.Context()
+	const branch = "queue-interrupted-ref"
+	rule, pr, _ := prepareQueuePulls(t, branch, 1)
+	repo := rule.Repo
+	require.NoError(t, git.CreateBranch(ctx, repo, branch, repo.DefaultBranch))
+	defer func() { require.NoError(t, git.RemoveRef(ctx, repo, git.BranchPrefix+branch)) }()
+	base, err := git.GetBranchCommitID(ctx, repo, branch)
+	require.NoError(t, err)
+	entry := enqueuePull(t, pr, false)
+	entry.GroupRef = pull_model.MergeQueueGroupRef(branch, pr.Index, base)
+	require.NoError(t, pull_model.UpdateMergeQueueEntry(ctx, entry))
+	require.NoError(t, git.UpdateRef(ctx, repo, entry.GroupRef, entry.HeadSHA))
+	defer func() { require.NoError(t, git.RemoveRef(ctx, repo, entry.GroupRef)) }()
+	require.NoError(t, Clear(ctx, repo.MustOwner(ctx), repo, branch))
+	assert.False(t, git.IsReferenceExist(ctx, repo, entry.GroupRef), "cleared after fetch but before saving the commit")
+
+	replacement := enqueuePull(t, pr, false)
+	require.NoError(t, removeEntry(ctx, repo, entry, pr, repo.MustOwner(ctx), issues_model.MergeQueueRemovedClosed, ""))
+	unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueEntry{ID: replacement.ID})
+	require.NoError(t, git.UpdateRef(ctx, repo, entry.GroupRef, base))
+	require.NoError(t, processQueue(ctx, repo.ID, branch))
+	actual, err := git.GetFullCommitID(ctx, repo, entry.GroupRef)
+	require.NoError(t, err)
+	assert.Equal(t, base, actual, "an existing branch does not belong to the queue")
+}
