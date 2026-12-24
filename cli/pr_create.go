@@ -7,9 +7,10 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"os"
 	"regexp"
 	"strings"
+
+	"gitea.dev/cli/internal/terminal"
 
 	"github.com/urfave/cli/v3"
 )
@@ -57,7 +58,7 @@ func prCreate(ctx context.Context, cmd *cli.Command) error {
 	if err := c.send(ctx, http.MethodPost, repo.path("/pulls"), map[string]string{"head": head, "base": base, "title": title, "body": body}, &p); err != nil {
 		return describe(err, fmt.Sprintf("opening a pull request from %s into %s", head, base))
 	}
-	fmt.Println(p.HTMLURL)
+	terminal.Printf("%s\n", p.HTMLURL)
 	if cmd.String("base") != "" {
 		c.sayBuildsOn(ctx, repo, p.Number, base)
 	}
@@ -75,7 +76,7 @@ func (c *client) sayBuildsOn(ctx context.Context, repo repoRef, number int64, ba
 	}
 	for _, below := range pulls {
 		if below.Number != number && below.Head.Ref == base && below.Head.Repo != nil && strings.EqualFold(below.Head.Repo.FullName, repo.String()) {
-			fmt.Fprintf(os.Stderr, "#%d builds on #%d. Merge #%d first, see `%s stack status`\n", number, below.Number, below.Number, name)
+			terminal.Statusf("#%d builds on #%d. Merge #%d first, see `%s stack status`\n", number, below.Number, below.Number, name)
 			return
 		}
 	}
@@ -89,7 +90,7 @@ func (c *client) askReviewers(ctx context.Context, repo repoRef, number int64, p
 	if err != nil {
 		return describe(err, fmt.Sprintf("asking %s to review pull request %s#%d", strings.Join(people, ", "), repo, number))
 	}
-	fmt.Fprintf(os.Stderr, "Asked %s to review #%d\n", strings.Join(people, ", "), number)
+	terminal.Statusf("Asked %s to review #%d\n", strings.Join(people, ", "), number)
 	return nil
 }
 

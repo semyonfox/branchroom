@@ -320,3 +320,35 @@ func TestCLIReadiness(t *testing.T) {
 	code, _, _ = cliOutput(t, "--repo", "a/b", "pr", "merge", "3", "--head", "0000000")
 	assert.Equal(t, 6, code)
 }
+
+func TestCLIOutput(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv(envToken, "test")
+	const text = "café\x1b[2J\r\b\u009b\u202e"
+	t.Setenv(envHost, testServer(t, map[string]http.HandlerFunc{
+		"/api/v1/repos/a/b/issues/1":            reply(200, `{"number":1,"title":"café\u001b[2J\r\b`+"\u009b\u202e"+`"}`),
+		"/api/v1/repos/a/b/issues/2":            reply(500, `{"message":"\u001b[2J\r\b`+"\u009b\u202e"+`"}`),
+		"/api/v1/repos/a/b/issues/3":            reply(200, "<html>sign in</html>"),
+		"/api/v1/repos/a/b/actions/runs/1/jobs": reply(200, `{"jobs":[{"id":2,"name":"test"}]}`),
+		"/api/v1/repos/a/b/actions/jobs/2/logs": reply(200, text),
+	}))
+	for _, args := range []string{"issue view 1", "issue view 2", "ci logs 1"} {
+		code, out, diag := cliOutput(t, append([]string{"--repo", "a/b"}, strings.Fields(args)...)...)
+		assert.False(t, strings.ContainsAny(out+diag, "\x1b\r\b\u009b\u202e"), args)
+		if args == "issue view 2" {
+			assert.Equal(t, 1, code)
+		} else {
+			assert.Equal(t, 0, code)
+			assert.Contains(t, out, "café")
+		}
+	}
+	code, out, _ := cliOutput(t, "--repo", "a/b", "issue", "view", "1", "--json")
+	require.Equal(t, 0, code)
+	var result issue
+	require.NoError(t, json.Unmarshal([]byte(out), &result))
+	assert.Equal(t, text, result.Title)
+	assert.False(t, strings.ContainsAny(out, "\x1b\u009b\u202e"))
+	code, out, _ = cliOutput(t, "--repo", "a/b", "issue", "view", "3", "--json")
+	assert.Equal(t, 1, code)
+	assert.Empty(t, out)
+}

@@ -7,13 +7,12 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 
+	"gitea.dev/cli/internal/terminal"
 	"gitea.dev/modules/json"
 
 	"github.com/urfave/cli/v3"
@@ -81,11 +80,11 @@ func ciCommand() *cli.Command {
 						return err
 					}
 					if len(runs.Runs) == 0 {
-						fmt.Fprintf(os.Stderr, "No workflow runs match in %s\n", repo)
+						terminal.Statusf("No workflow runs match in %s\n", repo)
 					}
 					for _, r := range runs.Runs {
 						workflow, _, _ := strings.Cut(r.Path, "@")
-						fmt.Printf("%d\t%s\t%s\t%s\t%s\t%s\n", r.ID, cmp.Or(r.Conclusion, r.Status), workflow, r.HeadBranch, short(r.HeadSHA), r.DisplayTitle)
+						terminal.Printf("%d\t%s\t%s\t%s\t%s\t%s\n", r.ID, cmp.Or(r.Conclusion, r.Status), workflow, r.HeadBranch, short(r.HeadSHA), r.DisplayTitle)
 					}
 					return nil
 				},
@@ -147,12 +146,12 @@ func ciLogs(ctx context.Context, cmd *cli.Command) error {
 		if cmd.Bool("failed") && j.Conclusion != "failure" {
 			continue
 		}
-		fmt.Printf("=== %s (%s)\n", j.Name, cmp.Or(j.Conclusion, j.Status))
+		terminal.Printf("=== %s (%s)\n", j.Name, cmp.Or(j.Conclusion, j.Status))
 		resp, err := c.do(ctx, http.MethodGet, repo.path("/actions/jobs/%d/logs", j.ID), nil, nil)
 		if err != nil {
 			return describe(err, "logs of job "+j.Name)
 		}
-		_, err = io.Copy(os.Stdout, resp.Body)
+		err = terminal.Copy(resp.Body, false)
 		resp.Body.Close()
 		if err != nil {
 			return err

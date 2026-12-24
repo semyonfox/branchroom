@@ -8,13 +8,13 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 
+	"gitea.dev/cli/internal/terminal"
 	"gitea.dev/cli/stack"
 
 	"github.com/urfave/cli/v3"
@@ -35,7 +35,7 @@ func run(ctx context.Context, args []string) int {
 	if err == nil {
 		return exitOK
 	}
-	fmt.Fprintln(os.Stderr, "error:", err)
+	terminal.Statusf("error: %v\n", err)
 	if e, ok := errors.AsType[*exitError](err); ok {
 		return e.code
 	}
@@ -175,10 +175,10 @@ func versionCommand() *cli.Command {
 			if cmd.Bool("json") {
 				return printJSON(out)
 			}
-			fmt.Printf("%s %s (%s)\n", name, out.CLI, out.Go)
+			terminal.Printf("%s %s (%s)\n", name, out.CLI, out.Go)
 			if out.Server != nil {
 				compat, _, _ := strings.Cut(out.Server.Version, "+")
-				fmt.Printf("server %s: %s, Gitea %s compatible\n", out.Host, cmp.Or(out.Server.ProductVersion, out.Server.Version), compat)
+				terminal.Printf("server %s: %s, Gitea %s compatible\n", out.Host, cmp.Or(out.Server.ProductVersion, out.Server.Version), compat)
 			}
 			return nil
 		},

@@ -7,9 +7,9 @@ import (
 	"context"
 	"fmt"
 	"net/url"
-	"os"
 	"strings"
 
+	"gitea.dev/cli/internal/terminal"
 	"gitea.dev/modules/json"
 
 	"github.com/urfave/cli/v3"
@@ -56,10 +56,10 @@ func queueCommand() *cli.Command {
 				return err
 			}
 			if len(entries) == 0 {
-				fmt.Fprintf(os.Stderr, "Nothing is waiting to merge into %s\n", branch)
+				terminal.Statusf("Nothing is waiting to merge into %s\n", branch)
 			}
 			for _, e := range entries {
-				fmt.Printf("%d\t#%d\t%s\tadded by %s\n", e.Position, e.Index, strings.ReplaceAll(e.State, "_", " "), e.Enqueuer.Login)
+				terminal.Printf("%d\t#%d\t%s\tadded by %s\n", e.Position, e.Index, strings.ReplaceAll(e.State, "_", " "), e.Enqueuer.Login)
 			}
 			return nil
 		},

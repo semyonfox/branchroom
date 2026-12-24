@@ -7,9 +7,9 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"os"
 	"strings"
 
+	"gitea.dev/cli/internal/terminal"
 	"gitea.dev/modules/json"
 
 	"github.com/urfave/cli/v3"
@@ -54,10 +54,10 @@ func agentCommand() *cli.Command {
 						return printRawJSON(raw)
 					}
 					if len(runs) == 0 {
-						fmt.Fprintf(os.Stderr, "No agent has worked on #%d\n", n)
+						terminal.Statusf("No agent has worked on #%d\n", n)
 					}
 					for _, r := range runs {
-						fmt.Printf("%s\t%s\tattempt %d\t%s\n", r.name(), strings.ReplaceAll(r.Status, "_", " "), r.Attempt, r.Message)
+						terminal.Printf("%s\t%s\tattempt %d\t%s\n", r.name(), strings.ReplaceAll(r.Status, "_", " "), r.Attempt, r.Message)
 					}
 					return nil
 				},
@@ -109,7 +109,7 @@ func eachAgentRun(ctx context.Context, cmd *cli.Command, action, done string, ap
 		if err := c.send(ctx, http.MethodPost, repo.path("/issues/%d/agent_runs/%d/%s", n, r.ID, action), nil, nil); err != nil {
 			return describe(err, fmt.Sprintf("the run of %s on #%d", r.name(), n))
 		}
-		fmt.Fprintf(os.Stderr, "%s %s on #%d\n", done, r.name(), n)
+		terminal.Statusf("%s %s on #%d\n", done, r.name(), n)
 		count++
 	}
 	if count == 0 {

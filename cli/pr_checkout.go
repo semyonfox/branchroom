@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"gitea.dev/cli/internal/terminal"
+
 	"github.com/urfave/cli/v3"
 )
 
@@ -88,6 +90,6 @@ func addWorktree(ctx context.Context, repo repoRef, number int64, branch, dir st
 			return err
 		}
 	}
-	fmt.Println(dir)
+	terminal.Printf("%s\n", dir)
 	return nil
 }

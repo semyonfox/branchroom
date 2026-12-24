@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"gitea.dev/cli/internal/terminal"
 	api "gitea.dev/modules/structs"
 
 	"github.com/urfave/cli/v3"
@@ -251,7 +252,7 @@ func (s *session) sync(ctx context.Context) error {
 	return nil
 }
 
-func printf(format string, a ...any) { _, _ = fmt.Fprintf(os.Stdout, format, a...) }
+func printf(format string, a ...any) { terminal.Printf(format, a...) }
 
 var errNoPull = errors.New("no pull request")
 

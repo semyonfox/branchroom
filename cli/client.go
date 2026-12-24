@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"gitea.dev/cli/internal/terminal"
 	"gitea.dev/modules/json"
 )
 
@@ -253,17 +254,29 @@ func printJSON(v any) error {
 	if err != nil {
 		return err
 	}
-	_, err = os.Stdout.Write(append(data, '\n'))
-	return err
+	return writeJSON(data)
 }
 
 func printRawJSON(raw json.Value) error {
 	var buf bytes.Buffer
 	if err := json.Indent(&buf, raw, "", "  "); err != nil {
-		_, err = os.Stdout.Write(raw)
-		return err
+		return fmt.Errorf("invalid JSON from server: %w", err)
 	}
-	buf.WriteByte('\n')
-	_, err := buf.WriteTo(os.Stdout)
+	return writeJSON(buf.Bytes())
+}
+
+func writeJSON(data []byte) error {
+	if bytes.IndexFunc(data, terminal.Control) >= 0 {
+		var buf bytes.Buffer
+		for _, r := range string(data) {
+			if terminal.Control(r) {
+				fmt.Fprintf(&buf, "\\u%04x", r)
+			} else {
+				buf.WriteRune(r)
+			}
+		}
+		data = buf.Bytes()
+	}
+	_, err := os.Stdout.Write(append(data, '\n'))
 	return err
 }

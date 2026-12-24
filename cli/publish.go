@@ -9,10 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 
+	"gitea.dev/cli/internal/terminal"
 	"gitea.dev/modules/json"
 
 	"github.com/urfave/cli/v3"
@@ -63,9 +63,9 @@ func printPublicationNeeds(p publication) {
 	if len(p.Needs) == 0 {
 		return
 	}
-	fmt.Printf("\nThe rules of %s still ask for:\n", p.Branch)
+	terminal.Printf("\nThe rules of %s still ask for:\n", p.Branch)
 	for _, need := range p.Needs {
-		fmt.Printf("  %s\n", cmp.Or(publishNeedsText[need], strings.ReplaceAll(need, "_", " ")))
+		terminal.Printf("  %s\n", cmp.Or(publishNeedsText[need], strings.ReplaceAll(need, "_", " ")))
 	}
 }
 
@@ -162,7 +162,7 @@ func prPublish(ctx context.Context, cmd *cli.Command) error {
 		return printRawJSON(raw)
 	}
 	if commit != "" {
-		fmt.Fprintf(os.Stderr, "Published %s to %s of %s\n", short(p.CommitID), p.Branch, p.Repository)
+		terminal.Statusf("Published %s to %s of %s\n", short(p.CommitID), p.Branch, p.Repository)
 		return nil
 	}
 	printPublication(c, p)
@@ -179,11 +179,11 @@ func describePublish(err error, what string) error {
 
 func printPublication(c *client, p publication) {
 	if p.CommitID == "" {
-		fmt.Printf("Nothing prepared yet for %s of %s. Make the commit with `%s pr publish --prepare`. Its message would be:\n\n%s\n", p.Branch, p.Repository, name, p.Message)
+		terminal.Printf("Nothing prepared yet for %s of %s. Make the commit with `%s pr publish --prepare`. Its message would be:\n\n%s\n", p.Branch, p.Repository, name, p.Message)
 		printPublicationNeeds(p)
 		return
 	}
-	fmt.Printf("%s for %s of %s\n\n%s\n", p.CommitID, p.Branch, p.Repository, p.Message)
+	terminal.Printf("%s for %s of %s\n\n%s\n", p.CommitID, p.Branch, p.Repository, p.Message)
 	if p.Published != nil {
 		fmt.Println("\nPublished")
 		return
@@ -192,19 +192,19 @@ func printPublication(c *client, p publication) {
 		fmt.Println("\nChecks:")
 	}
 	for _, check := range p.Checks {
-		fmt.Printf("  %s\t%s\t%s\n", check.Status, check.Context, c.absolute(check.TargetURL))
+		terminal.Printf("  %s\t%s\t%s\n", check.Status, check.Context, c.absolute(check.TargetURL))
 	}
 	for _, check := range p.MissingChecks {
-		fmt.Printf("  waiting\t%s\n", check)
+		terminal.Printf("  waiting\t%s\n", check)
 	}
 	printPublicationNeeds(p)
 	switch {
 	case p.Blocker != "":
-		fmt.Printf("\nNot ready to publish: %s\n", cmp.Or(publishBlockerText[p.Blocker], strings.ReplaceAll(p.Blocker, "_", " ")))
+		terminal.Printf("\nNot ready to publish: %s\n", cmp.Or(publishBlockerText[p.Blocker], strings.ReplaceAll(p.Blocker, "_", " ")))
 	case len(p.Needs) > 0:
 	case !p.CanPublish:
 		fmt.Println("\nReady. Someone with the publish role has to publish it")
 	default:
-		fmt.Printf("\nReady to publish: `%s pr publish --commit %s`\n", name, p.CommitID)
+		terminal.Printf("\nReady to publish: `%s pr publish --commit %s`\n", name, p.CommitID)
 	}
 }

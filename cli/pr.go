@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -16,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	"gitea.dev/cli/internal/terminal"
 	"gitea.dev/modules/json"
 
 	"github.com/urfave/cli/v3"
@@ -160,10 +160,10 @@ func prCommand() *cli.Command {
 						return err
 					}
 					if len(pulls) == 0 {
-						fmt.Fprintf(os.Stderr, "No %s pull requests in %s\n", cmd.String("state"), repo)
+						terminal.Statusf("No %s pull requests in %s\n", cmd.String("state"), repo)
 					}
 					for _, p := range pulls {
-						fmt.Printf("#%d\t%s\t%s\t%s -> %s\n", p.Number, pullState(p), p.Title, p.Head.Ref, p.Base.Ref)
+						terminal.Printf("#%d\t%s\t%s\t%s -> %s\n", p.Number, pullState(p), p.Title, p.Head.Ref, p.Base.Ref)
 					}
 					return nil
 				},
@@ -189,7 +189,7 @@ func prCommand() *cli.Command {
 						return describe(err, fmt.Sprintf("pull request %s#%d", repo, n))
 					}
 					defer resp.Body.Close()
-					_, err = io.Copy(os.Stdout, resp.Body)
+					err = terminal.Copy(resp.Body, true)
 					return err
 				},
 			},
@@ -305,24 +305,24 @@ func prView(ctx context.Context, cmd *cli.Command) error {
 	if err := json.Unmarshal(rawReadiness, &r); err != nil {
 		return err
 	}
-	fmt.Printf("#%d %s\n%s by %s, %s -> %s at %s\n%s\n", p.Number, p.Title, pullState(p), p.User.Login, p.Head.Ref, p.Base.Ref, short(cmp.Or(r.HeadSHA, p.Head.SHA)), p.HTMLURL)
+	terminal.Printf("#%d %s\n%s by %s, %s -> %s at %s\n%s\n", p.Number, p.Title, pullState(p), p.User.Login, p.Head.Ref, p.Base.Ref, short(cmp.Or(r.HeadSHA, p.Head.SHA)), p.HTMLURL)
 	if r.StatusLine != "" {
-		fmt.Printf("\n%s\n", r.StatusLine)
+		terminal.Printf("\n%s\n", r.StatusLine)
 	}
 	if p.Body != "" {
-		fmt.Printf("\n%s\n", p.Body)
+		terminal.Printf("\n%s\n", p.Body)
 	}
 	if len(r.Checks) > 0 {
-		fmt.Printf("\nChecks: %s\n", r.ChecksState)
+		terminal.Printf("\nChecks: %s\n", r.ChecksState)
 		for _, check := range r.Checks {
-			fmt.Printf("  %s\t%s\t%s\n", check.Status, check.Context, c.absolute(check.TargetURL))
+			terminal.Printf("  %s\t%s\t%s\n", check.Status, check.Context, c.absolute(check.TargetURL))
 		}
 	}
 	if review := strings.ReplaceAll(r.ReviewDecision, "_", " "); review != "" {
 		if r.Ready && r.ReviewDecision == "review_required" {
 			review = "asked for, but the branch doesn't require it"
 		}
-		fmt.Printf("\nReview: %s\n", review)
+		terminal.Printf("\nReview: %s\n", review)
 	}
 	if p.State == "open" {
 		if r.HeadSHA == "" || r.Base == "" {
@@ -330,10 +330,10 @@ func prView(ctx context.Context, cmd *cli.Command) error {
 			return nil
 		}
 		if repo := p.Base.Repo; repo != nil && repo.DefaultBranch != p.Base.Ref {
-			fmt.Printf("\nIt merges into %s, not %s. The rules of %s apply once it targets that branch.\n", p.Base.Ref, repo.DefaultBranch, repo.DefaultBranch)
+			terminal.Printf("\nIt merges into %s, not %s. The rules of %s apply once it targets that branch.\n", p.Base.Ref, repo.DefaultBranch, repo.DefaultBranch)
 		}
 		if entry, err := queueEntry(ctx, c, repo, n); err == nil {
-			fmt.Printf("\nMerge queue: %s for %s, %s\n", ordinal(entry.Position), entry.BaseBranch, strings.ReplaceAll(entry.State, "_", " "))
+			terminal.Printf("\nMerge queue: %s for %s, %s\n", ordinal(entry.Position), entry.BaseBranch, strings.ReplaceAll(entry.State, "_", " "))
 			return nil
 		} else if !missingEndpoint(err) {
 			return describe(err, "merge queue of "+what)
@@ -345,12 +345,12 @@ func prView(ctx context.Context, cmd *cli.Command) error {
 
 func printReadiness(number int64, r readiness) {
 	if r.Ready {
-		fmt.Printf("\nMerge it with `%s pr merge %d --head %s`\n", name, number, r.HeadSHA)
+		terminal.Printf("\nMerge it with `%s pr merge %d --head %s`\n", name, number, r.HeadSHA)
 		return
 	}
 	fmt.Println("\nNot ready to merge:")
 	for _, b := range r.Blockers {
-		fmt.Printf("  - %s\n", describeBlocker(b, number, r.Base))
+		terminal.Printf("  - %s\n", describeBlocker(b, number, r.Base))
 	}
 	if len(r.Approvers) == 0 {
 		return
@@ -368,9 +368,9 @@ func printReadiness(number int64, r readiness) {
 		}
 		names = append(names, label)
 	}
-	fmt.Printf("\nCan approve it: %s\n", strings.Join(names, ", "))
+	terminal.Printf("\nCan approve it: %s\n", strings.Join(names, ", "))
 	if len(users) > 0 {
-		fmt.Printf("Ask with `%s pr ask %d %s`\n", name, number, users[0])
+		terminal.Printf("Ask with `%s pr ask %d %s`\n", name, number, users[0])
 	}
 }
 
@@ -385,7 +385,7 @@ func prReady(ctx context.Context, cmd *cli.Command) error {
 		return describe(err, what)
 	}
 	if !p.Draft {
-		fmt.Fprintf(os.Stderr, "#%d is already ready for review\n", n)
+		terminal.Statusf("#%d is already ready for review\n", n)
 		return nil
 	}
 	title := p.Title
@@ -401,7 +401,7 @@ func prReady(ctx context.Context, cmd *cli.Command) error {
 	if p.Draft {
 		return fmt.Errorf("the server marks drafts with a prefix this CLI does not know. Remove it from the title %q on %s", p.Title, p.HTMLURL)
 	}
-	fmt.Fprintf(os.Stderr, "#%d is ready for review\n", n)
+	terminal.Statusf("#%d is ready for review\n", n)
 	return nil
 }
 
@@ -442,9 +442,9 @@ func prMerge(ctx context.Context, cmd *cli.Command) error {
 	}
 	// a merge queue takes it while the conflict check still runs, so the server decides that one
 	if !r.Ready && !cmd.Bool("auto") && !slices.Equal(r.Blockers, []string{"mergeability_checking"}) {
-		fmt.Fprintf(os.Stderr, "#%d cannot merge yet:\n", n)
+		terminal.Statusf("#%d cannot merge yet:\n", n)
 		for _, b := range r.Blockers {
-			fmt.Fprintf(os.Stderr, "  - %s\n", describeBlocker(b, n, r.Base))
+			terminal.Statusf("  - %s\n", describeBlocker(b, n, r.Base))
 		}
 		return &exitError{code: exitBlocked, err: errors.New("not merged")}
 	}
@@ -477,19 +477,19 @@ func prMerge(ctx context.Context, cmd *cli.Command) error {
 	}
 	resp.Body.Close()
 	if resp.StatusCode == http.StatusAccepted {
-		fmt.Fprintf(os.Stderr, "Asked GitHub to merge #%d. It counts as merged once GitHub has done it\n", n)
+		terminal.Statusf("Asked GitHub to merge #%d. It counts as merged once GitHub has done it\n", n)
 		return nil
 	}
 	if resp.StatusCode != http.StatusOK { // accepted, but nothing has merged
 		if entry, err := queueEntry(ctx, c, repo, n); err == nil {
-			fmt.Fprintf(os.Stderr, "Not merged yet. #%d is %s in the merge queue for %s\n", n, ordinal(entry.Position), entry.BaseBranch)
+			terminal.Statusf("Not merged yet. #%d is %s in the merge queue for %s\n", n, ordinal(entry.Position), entry.BaseBranch)
 		} else if cmd.Bool("auto") && missingEndpoint(err) {
-			fmt.Fprintf(os.Stderr, "Not merged yet. #%d will merge once its checks and approvals pass\n", n)
+			terminal.Statusf("Not merged yet. #%d will merge once its checks and approvals pass\n", n)
 		} else {
-			fmt.Fprintf(os.Stderr, "Merge request accepted for #%d. Check its progress with `%s pr view %d`\n", n, name, n)
+			terminal.Statusf("Merge request accepted for #%d. Check its progress with `%s pr view %d`\n", n, name, n)
 		}
 		return nil
 	}
-	fmt.Fprintf(os.Stderr, "Merged #%d at %s into %s\n", n, short(r.HeadSHA), r.Base)
+	terminal.Statusf("Merged #%d at %s into %s\n", n, short(r.HeadSHA), r.Base)
 	return nil
 }

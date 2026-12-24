@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strings"
 
+	"gitea.dev/cli/internal/terminal"
+
 	"github.com/urfave/cli/v3"
 )
 
@@ -96,7 +98,7 @@ func cloneRepo(ctx context.Context, cmd *cli.Command) error {
 	if err := addPrivateFolders(ctx, c, repo, dir, args, cmd.Bool("ssh")); err != nil {
 		return fmt.Errorf("the clone in %s is ready to use, but its private folders are incomplete: %w", dir, err)
 	}
-	fmt.Println(dir)
+	terminal.Printf("%s\n", dir)
 	return nil
 }
 

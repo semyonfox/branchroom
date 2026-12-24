@@ -8,12 +8,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"gitea.dev/cli/internal/terminal"
 	"gitea.dev/modules/json"
 
 	"github.com/urfave/cli/v3"
@@ -93,10 +93,10 @@ func issueCommand() *cli.Command {
 						return err
 					}
 					if len(issues) == 0 {
-						fmt.Fprintf(os.Stderr, "No %s issues in %s\n", cmd.String("state"), repo)
+						terminal.Statusf("No %s issues in %s\n", cmd.String("state"), repo)
 					}
 					for _, i := range issues {
-						fmt.Printf("#%d\t%s\t%s\t%s\n", i.Number, i.State, i.Title, labelNames(i.Labels))
+						terminal.Printf("#%d\t%s\t%s\t%s\n", i.Number, i.State, i.Title, labelNames(i.Labels))
 					}
 					return nil
 				},
@@ -126,16 +126,16 @@ func issueCommand() *cli.Command {
 					if err := json.Unmarshal(raw, &i); err != nil {
 						return err
 					}
-					fmt.Printf("#%d %s\n%s by %s, updated %s", i.Number, i.Title, i.State, i.User.Login, i.UpdatedAt.Format(time.DateOnly))
+					terminal.Printf("#%d %s\n%s by %s, updated %s", i.Number, i.Title, i.State, i.User.Login, i.UpdatedAt.Format(time.DateOnly))
 					if i.IssueType != "" {
-						fmt.Printf(", %s", i.IssueType)
+						terminal.Printf(", %s", i.IssueType)
 					}
 					if len(i.Labels) > 0 {
-						fmt.Printf(", %s", labelNames(i.Labels))
+						terminal.Printf(", %s", labelNames(i.Labels))
 					}
-					fmt.Printf("\n%s\n", i.HTMLURL)
+					terminal.Printf("\n%s\n", i.HTMLURL)
 					if i.Body != "" {
-						fmt.Printf("\n%s\n", i.Body)
+						terminal.Printf("\n%s\n", i.Body)
 					}
 					return nil
 				},
@@ -161,7 +161,7 @@ func issueCommand() *cli.Command {
 					if err := c.send(ctx, http.MethodPost, repo.path("/issues"), map[string]string{"title": cmd.String("title"), "body": body}, &i); err != nil {
 						return describe(err, "creating an issue in "+repo.String())
 					}
-					fmt.Println(i.HTMLURL)
+					terminal.Printf("%s\n", i.HTMLURL)
 					return nil
 				},
 			},
@@ -189,7 +189,7 @@ func issueCommand() *cli.Command {
 					if err := c.send(ctx, http.MethodPatch, repo.path("/issues/%d", n), map[string]string{"state": "closed"}, &i); err != nil {
 						return describe(err, what)
 					}
-					fmt.Fprintf(os.Stderr, "Closed #%d %s\n", i.Number, i.Title)
+					terminal.Statusf("Closed #%d %s\n", i.Number, i.Title)
 					return nil
 				},
 			},

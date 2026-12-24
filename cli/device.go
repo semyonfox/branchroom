@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"gitea.dev/cli/internal/terminal"
 	"gitea.dev/modules/json"
 )
 
@@ -103,7 +104,7 @@ func deviceLogin(ctx context.Context, serverURL string) (*oauthToken, error) {
 	} else if err != nil {
 		return nil, err
 	}
-	fmt.Fprintf(os.Stderr, "Open %s in a browser on any device and check that it shows the code %s\n", cmp.Or(auth.CompleteURI, auth.VerificationURI), auth.UserCode)
+	terminal.Statusf("Open %s in a browser on any device and check that it shows the code %s\n", cmp.Or(auth.CompleteURI, auth.VerificationURI), auth.UserCode)
 	fmt.Fprintln(os.Stderr, "Waiting for you to approve it. Press Ctrl+C to stop")
 
 	interval := time.Duration(max(auth.Interval, 1)) * pollUnit

@@ -9,8 +9,9 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"os"
 	"strings"
+
+	"gitea.dev/cli/internal/terminal"
 
 	"github.com/urfave/cli/v3"
 )
@@ -72,12 +73,12 @@ func apiCommand() *cli.Command {
 					if len(e.Body) > 0 && !bytes.HasSuffix(e.Body, []byte("\n")) {
 						e.Body = append(e.Body, '\n')
 					}
-					_, _ = os.Stdout.Write(e.Body)
+					_ = terminal.Copy(bytes.NewReader(e.Body), true)
 				}
 				return err
 			}
 			defer resp.Body.Close()
-			_, err = io.Copy(os.Stdout, resp.Body)
+			err = terminal.Copy(resp.Body, true)
 			return err
 		},
 	}

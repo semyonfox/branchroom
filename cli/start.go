@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"gitea.dev/cli/internal/terminal"
 	"gitea.dev/modules/json"
 
 	"github.com/urfave/cli/v3"
@@ -57,9 +58,9 @@ func inboxCommand() *cli.Command {
 					continue
 				}
 				empty = false
-				fmt.Printf("%s (%d)\n", strings.ReplaceAll(g.Kind, "_", " "), g.Count)
+				terminal.Printf("%s (%d)\n", strings.ReplaceAll(g.Kind, "_", " "), g.Count)
 				for _, i := range g.Items {
-					fmt.Printf("  %s#%d\t%s\t%s\n", i.Repo, i.Index, i.Title, i.Reason)
+					terminal.Printf("  %s#%d\t%s\t%s\n", i.Repo, i.Index, i.Title, i.Reason)
 				}
 			}
 			var assigned []struct {
@@ -76,7 +77,7 @@ func inboxCommand() *cli.Command {
 				empty = false
 				fmt.Println("assigned to you")
 				for _, i := range assigned {
-					fmt.Printf("  %s#%d\t%s\n", i.Repository.FullName, i.Number, i.Title)
+					terminal.Printf("  %s#%d\t%s\n", i.Repository.FullName, i.Number, i.Title)
 				}
 			}
 			if empty {
@@ -150,7 +151,7 @@ func startCommand() *cli.Command {
 				return usageErrorf("#%d is a pull request. Use `%s pr checkout %d`", n, name, n)
 			}
 			if i.State == "closed" {
-				fmt.Fprintf(os.Stderr, "Note: #%d is closed\n", n)
+				terminal.Statusf("Note: #%d is closed\n", n)
 			}
 
 			if branch := existingTaskBranch(ctx, repo.Remote, n); branch != "" {
@@ -176,7 +177,7 @@ func startCommand() *cli.Command {
 			if err := gitInteractive(ctx, "switch", "--no-track", "-c", branch, repo.Remote+"/"+base); err != nil {
 				return err
 			}
-			fmt.Fprintf(os.Stderr, "Started #%d on %s from %s/%s. Push with `git push -u %s %s`\n", n, branch, repo.Remote, base, repo.Remote, branch)
+			terminal.Statusf("Started #%d on %s from %s/%s. Push with `git push -u %s %s`\n", n, branch, repo.Remote, base, repo.Remote, branch)
 			return nil
 		},
 	}

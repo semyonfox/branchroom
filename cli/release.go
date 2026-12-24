@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"gitea.dev/cli/internal/terminal"
 	"gitea.dev/modules/json"
 
 	"github.com/urfave/cli/v3"
@@ -65,7 +66,7 @@ func releaseCommand() *cli.Command {
 						return err
 					}
 					if len(releases) == 0 {
-						fmt.Fprintf(os.Stderr, "No releases in %s\n", repo)
+						terminal.Statusf("No releases in %s\n", repo)
 					}
 					for _, r := range releases {
 						kind := "release"
@@ -74,7 +75,7 @@ func releaseCommand() *cli.Command {
 						} else if r.Prerelease {
 							kind = "prerelease"
 						}
-						fmt.Printf("%s\t%s\t%s\t%d files\t%s\n", r.TagName, kind, r.Name, len(r.Assets), r.PublishedAt.Format(time.DateOnly))
+						terminal.Printf("%s\t%s\t%s\t%d files\t%s\n", r.TagName, kind, r.Name, len(r.Assets), r.PublishedAt.Format(time.DateOnly))
 					}
 					return nil
 				},
@@ -179,7 +180,7 @@ func downloadAsset(ctx context.Context, c *client, a asset, dir string) error {
 	if err := os.Rename(tmp.Name(), target); err != nil {
 		return fmt.Errorf("downloadAsset: %w", err)
 	}
-	fmt.Fprintf(os.Stderr, "Downloaded %s (%d bytes)\n", target, written)
+	terminal.Statusf("Downloaded %s (%d bytes)\n", target, written)
 	return nil
 }
 
@@ -222,7 +223,7 @@ func releaseCreate(ctx context.Context, cmd *cli.Command) error {
 			return fmt.Errorf("%w. The release exists, retry the upload by deleting it on %s and running create again", err, r.HTMLURL)
 		}
 	}
-	fmt.Println(r.HTMLURL)
+	terminal.Printf("%s\n", r.HTMLURL)
 	return nil
 }
 
@@ -251,7 +252,7 @@ func uploadAsset(ctx context.Context, c *client, repo repoRef, releaseID int64, 
 		return describe(err, "uploading "+file)
 	}
 	resp.Body.Close()
-	fmt.Fprintf(os.Stderr, "Uploaded %s\n", file)
+	terminal.Statusf("Uploaded %s\n", file)
 	return nil
 }
 

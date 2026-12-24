@@ -13,6 +13,8 @@ import (
 	"os"
 	"strings"
 
+	"gitea.dev/cli/internal/terminal"
+
 	"github.com/urfave/cli/v3"
 	"golang.org/x/term"
 )
@@ -101,7 +103,7 @@ func authLogin(ctx context.Context, cmd *cli.Command) error {
 	if browser {
 		token, err := deviceLogin(ctx, serverURL)
 		if errors.Is(err, errNoDeviceFlow) {
-			fmt.Fprintf(os.Stderr, "%s has browser sign-in for command-line clients turned off. Create a token in Settings > Applications instead\n", serverURL)
+			terminal.Statusf("%s has browser sign-in for command-line clients turned off. Create a token in Settings > Applications instead\n", serverURL)
 			browser = false
 		} else if err != nil {
 			return err
@@ -127,8 +129,8 @@ func authLogin(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 	path, _ := configPath()
-	fmt.Fprintf(os.Stderr, "Signed in to %s as %s. The sign-in is stored in %s\n", serverURL, u.Login, path)
-	fmt.Fprintf(os.Stderr, "Clones made with `%s clone` push with it already. For any others run `%s auth setup-git --host %s`\n", name, name, serverURL)
+	terminal.Statusf("Signed in to %s as %s. The sign-in is stored in %s\n", serverURL, u.Login, path)
+	terminal.Statusf("Clones made with `%s clone` push with it already. For any others run `%s auth setup-git --host %s`\n", name, name, serverURL)
 	return nil
 }
 
@@ -183,9 +185,9 @@ func authStatus(ctx context.Context, cmd *cli.Command) error {
 	} else {
 		for _, s := range out {
 			if s.Error != "" {
-				fmt.Printf("%s: %s\n", s.Host, s.Error)
+				terminal.Printf("%s: %s\n", s.Host, s.Error)
 			} else {
-				fmt.Printf("%s: signed in as %s (token from %s)\n", s.Host, s.User, s.Source)
+				terminal.Printf("%s: signed in as %s (token from %s)\n", s.Host, s.User, s.Source)
 			}
 		}
 	}
@@ -217,7 +219,7 @@ func authLogout(ctx context.Context, cmd *cli.Command) error {
 	}); err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "Signed out of %s. The access stays valid until you remove it in Settings > Applications\n", serverURL)
+	terminal.Statusf("Signed out of %s. The access stays valid until you remove it in Settings > Applications\n", serverURL)
 	return nil
 }
 
@@ -242,7 +244,7 @@ func authSetupGit(ctx context.Context, cmd *cli.Command) error {
 	if _, err := git(ctx, "config", "--global", "--add", key, helper); err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "git now uses your %s token for %s://%s\n", name, u.Scheme, u.Host)
+	terminal.Statusf("git now uses your %s token for %s://%s\n", name, u.Scheme, u.Host)
 	return nil
 }
 
