@@ -24,6 +24,8 @@ import (
 	webhook_module "gitea.dev/modules/webhook"
 	pull_service "gitea.dev/services/pull"
 	commitstatus_service "gitea.dev/services/repository/commitstatus"
+
+	"xorm.io/builder"
 )
 
 // CreateCommitStatusForRunJobs creates a commit status for the given job if it has a supported event and related commit.
@@ -287,9 +289,12 @@ func createWorkflowCommitStatus(ctx context.Context, repo *repo_model.Repository
 	// in-flight workflows at upgrade time.
 	legacyHash := git_model.HashCommitStatusContext(ctxName)
 
-	statuses, err := git_model.GetLatestCommitStatus(ctx, repo.ID, commitID, db.ListOptionsAll)
-	if err != nil {
-		return fmt.Errorf("GetLatestCommitStatus: %w", err)
+	commit := builder.Eq{"repo_id": repo.ID, "sha": commitID}
+	latest := builder.Select("MAX(`index`)").From("commit_status").
+		Where(commit).And(builder.In("context_hash", ctxHash, legacyHash)).GroupBy("context_hash")
+	var statuses []*git_model.CommitStatus
+	if err := db.GetEngine(ctx).Where(commit).And(builder.In("`index`", latest)).Find(&statuses); err != nil {
+		return fmt.Errorf("find latest status for %s: %w", ctxName, err)
 	}
 	for _, v := range statuses {
 		// Only adopt the legacy (Context-only) hash from a row the Actions user itself created before the
