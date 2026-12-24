@@ -205,10 +205,10 @@ func (s *queueState) filterOldRuns(ctx context.Context, entry *QueueEntry, statu
 	for _, stale := range discarded {
 		stale.ID, stale.State, stale.TargetURL = 0, commitstatus.CommitStatusPending, ""
 		for _, status := range history {
-			if status.ContextHash != stale.ContextHash || status.CreatedUnix < entry.ChecksStartedUnix {
+			if status.ContextHash != stale.ContextHash || status.CreatedUnix < entry.ChecksStartedUnix && !filteredSkip(status) {
 				continue
 			}
-			if status.CreatorID == user_model.ActionsUserID && current(status) {
+			if status.CreatorID == user_model.ActionsUserID && (filteredSkip(status) || current(status)) {
 				*stale = *status
 				break
 			}
