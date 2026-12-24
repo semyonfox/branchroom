@@ -51,17 +51,21 @@ var (
 
 func markPullRequestStatusAsChecking(ctx context.Context, pr *issues_model.PullRequest) bool {
 	pr.Status = issues_model.PullRequestStatusChecking
-	_, err := pr.UpdateColsIfNotMerged(ctx, "status")
+	updated, err := pr.UpdateColsIfNotMerged(ctx, "status")
 	if err != nil {
 		log.Error("UpdateColsIfNotMerged failed, pr: %-v, err: %v", pr, err)
 		return false
 	}
-	pr, err = issues_model.GetPullRequestByID(ctx, pr.ID)
+	if updated > 0 {
+		return true
+	}
+	// MySQL can report zero changed rows when the pull was already checking
+	checking, err := db.GetEngine(ctx).ID(pr.ID).Where("has_merged = ? AND status = ?", false, pr.Status).Exist(new(issues_model.PullRequest))
 	if err != nil {
-		log.Error("GetPullRequestByID failed, pr: %-v, err: %v", pr, err)
+		log.Error("Check pull request status for %-v: %v", pr, err)
 		return false
 	}
-	return pr.Status == issues_model.PullRequestStatusChecking
+	return checking
 }
 
 var AddPullRequestToCheckQueue = realAddPullRequestToCheckQueue
