@@ -30,7 +30,7 @@ func AddBranchroomCommitAgent(_ context.Context, x base.EngineMigration) error {
 	none1, none256 := git.Sha1ObjectFormat.EmptyObjectID().String(), git.Sha256ObjectFormat.EmptyObjectID().String()
 	_, err := x.Exec(`INSERT INTO branchroom_commit_agent (repo_id, sha, receipt_id)
 		SELECT repo_id, new_sha, MIN(id) FROM branchroom_push_receipt
-		WHERE new_sha NOT IN (?, ?) AND old_sha NOT IN (?, ?) AND NOT EXISTS (
+		WHERE new_sha NOT IN ('', ?, ?) AND old_sha NOT IN ('', ?, ?) AND NOT EXISTS (
 			SELECT 1 FROM branchroom_commit_agent AS marked WHERE marked.repo_id = branchroom_push_receipt.repo_id AND marked.sha = branchroom_push_receipt.new_sha
 		) GROUP BY repo_id, new_sha`, none1, none256, none1, none256)
 	return err
