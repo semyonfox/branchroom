@@ -249,6 +249,32 @@ func testGitHubSyncCode(t *testing.T) {
 	runGitHubSync(t, repo)
 	assert.Equal(t, topic, f.revParse("refs/heads/topic"))
 
+	// rewinding either branch must not silently restore the commits that were removed
+	f.edit(func(f *fakeGitHub) {
+		f.commit("here", fromGitHub, "here.txt", "here")
+		f.commit("there", fromGitHub, "there.txt", "there")
+		f.addPull(1, "Still open", "open", "main", mona)
+	})
+	require.Empty(t, runGitHubSync(t, repo).LastError)
+	open := localHead(t, repo, "open")
+	_, _, err = gitcmd.NewCommand("update-ref", "refs/heads/here").AddDynamicArguments(fromGitHub).WithRepo(repo).RunStdString(t.Context())
+	require.NoError(t, err)
+	f.git("update-ref", "refs/heads/there", fromGitHub)
+	f.git("update-ref", "-d", "refs/heads/open")
+	s = runGitHubSync(t, repo)
+	assert.Contains(t, s.LastError, "here: diverged")
+	assert.Contains(t, s.LastError, "there: diverged")
+	assert.Equal(t, fromGitHub, localHead(t, repo, "here"))
+	assert.Equal(t, fromGitHub, f.revParse("refs/heads/there"))
+	assert.Contains(t, s.LastError, "open: deleted_on_github")
+	assert.Empty(t, f.revParse("refs/heads/open"))
+	assert.Equal(t, open, localHead(t, repo, "open"))
+	f.edit(func(f *fakeGitHub) { f.issues[1].State, f.issues[1].Updated = "closed", f.tick() })
+	runGitHubSync(t, repo)
+	runGitHubSync(t, repo)
+	_, err = git.GetBranchCommitID(t.Context(), repo, "open")
+	assert.Error(t, err)
+
 	// a branch protected here is not deleted from GitHub, and GitHub's refs stay out of clones
 	require.NoError(t, db.Insert(t.Context(), &git_model.ProtectedBranch{RepoID: repo.ID, RuleName: "release", CanPush: true}))
 	release := f.commit("release", fromGitHub, "release.txt", "release")

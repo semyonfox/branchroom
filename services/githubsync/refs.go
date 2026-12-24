@@ -12,6 +12,7 @@ import (
 	"time"
 
 	git_model "gitea.dev/models/git"
+	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
@@ -193,6 +194,9 @@ func (rs *refSync) syncRef(ctx context.Context, st *repo_model.GitHubSyncRef, l,
 		return rs.stop(ctx, st, repo_model.GitHubRefDiverged, l, r) // a tag never moves on its own
 	case !rs.writes && b == l && !isAncestor(ctx, rs.repo, l, r):
 		return rs.follow(ctx, st, l, r) // rewritten on GitHub, and nothing here would be lost
+	case rs.writes && b != "" && ((l != b && !isAncestor(ctx, rs.repo, b, l)) || (r != b && !isAncestor(ctx, rs.repo, b, r))):
+		// a rewind also looks like a fast-forward in the opposite direction
+		return rs.stop(ctx, st, repo_model.GitHubRefDiverged, l, r)
 	case isAncestor(ctx, rs.repo, l, r):
 		return rs.pull(ctx, st, l, r)
 	case isAncestor(ctx, rs.repo, r, l):
@@ -265,7 +269,15 @@ func (rs *refSync) deleteHere(ctx context.Context, st *repo_model.GitHubSyncRef,
 		if err != nil {
 			return err
 		}
-		if protected || name.BranchName() == rs.repo.DefaultBranch {
+		head, err := issues_model.HasUnmergedPullRequestsByHeadInfo(ctx, rs.repo.ID, name.BranchName())
+		if err != nil {
+			return err
+		}
+		base, err := issues_model.HasUnmergedPullRequestsByBaseInfo(ctx, rs.repo.ID, name.BranchName())
+		if err != nil {
+			return err
+		}
+		if protected || head || base || name.BranchName() == rs.repo.DefaultBranch {
 			return rs.stop(ctx, st, repo_model.GitHubRefDeletedRemote, l, "")
 		}
 	}
