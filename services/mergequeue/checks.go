@@ -26,10 +26,10 @@ func requiredCheck(required []string, name string) bool {
 }
 
 func (s *queueState) groupChecks(ctx context.Context, built []*QueueEntry, required []string) (map[string][]*git_model.CommitStatus, error) {
-	if !s.rule.EnableStatusCheck && len(required) == 0 {
-		return nil, nil
-	}
 	checks := make(map[string][]*git_model.CommitStatus)
+	if !s.rule.EnableStatusCheck && len(required) == 0 {
+		return checks, nil
+	}
 	for chunk := range slices.Chunk(built, 500) {
 		shas := container.FilterSlice(chunk, func(entry *QueueEntry) (string, bool) { return entry.GroupHeadSHA, hasChecks(entry) })
 		if len(shas) == 0 {
@@ -82,8 +82,9 @@ func (s *queueState) groupJobs(ctx context.Context, latest map[string][]*git_mod
 			shas = append(shas, sha)
 		}
 	}
+	bySHA := make(map[string][]groupJob, len(shas))
 	if len(shas) == 0 {
-		return nil, nil
+		return bySHA, nil
 	}
 	var jobs []groupJob
 	if err := db.GetEngine(ctx).Table(new(actions_model.ActionRunJob)).
@@ -94,7 +95,6 @@ func (s *queueState) groupJobs(ctx context.Context, latest map[string][]*git_mod
 			"CASE WHEN action_run_job.deferred_matrix_payload IS NULL THEN 0 ELSE 1 END AS expanded").Find(&jobs); err != nil {
 		return nil, err
 	}
-	bySHA := make(map[string][]groupJob, len(shas))
 	for _, job := range jobs {
 		bySHA[job.CommitSHA] = append(bySHA[job.CommitSHA], job)
 	}

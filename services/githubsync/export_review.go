@@ -15,6 +15,7 @@ import (
 	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/timeutil"
 
 	"github.com/google/go-github/v93/github"
 )
@@ -162,13 +163,24 @@ func reviewText(body string, lines []*issues_model.Comment, hash string) (string
 	return "", false
 }
 
+// reviewEdited reads the time from the review's comment, an edit leaves the time of the review itself alone
+func reviewEdited(ctx context.Context, r *issues_model.Review) (timeutil.TimeStamp, error) {
+	edited := r.UpdatedUnix
+	_, err := db.GetEngine(ctx).Table("comment").Where("issue_id = ? AND review_id = ? AND type = ?", r.IssueID, r.ID, issues_model.CommentTypeReview).OrderBy("id").Cols("updated_unix").Get(&edited)
+	return edited, err
+}
+
 // updateReview sends an edit of a review's text, with the comments that went into it
 func (ex *exporter) updateReview(ctx context.Context, r *issues_model.Review, lines []*issues_model.Comment, item, parent *repo_model.GitHubSyncItem) error {
 	hash := contentHash(r.Content)
 	if item.FromGitHub || item.Hash == hash {
 		return nil
 	}
-	if r.UpdatedUnix < item.CreatedUnix {
+	edited, err := reviewEdited(ctx, r)
+	if err != nil {
+		return err
+	}
+	if edited < item.CreatedUnix {
 		gr, _, err := ex.client.PullRequests.GetReview(ctx, ex.s.Owner, ex.s.Name, int(parent.RemoteID), item.RemoteID)
 		if err != nil {
 			return classify(err)

@@ -97,6 +97,8 @@ func testGitHubSyncRestore(t *testing.T) {
 			_, err = db.GetEngine(ctx).ID(item.LocalID).Cols("content", "updated_unix").NoAutoTime().Update(&issues_model.Comment{Content: "Old comment", UpdatedUnix: old})
 		case repo_model.GitHubItemReview:
 			_, err = db.GetEngine(ctx).ID(item.LocalID).Cols("content", "updated_unix").NoAutoTime().Update(&issues_model.Review{Content: "Old review", UpdatedUnix: old})
+			require.NoError(t, err)
+			_, err = db.GetEngine(ctx).Where("review_id = ? AND type = ?", item.LocalID, issues_model.CommentTypeReview).Cols("content", "updated_unix").NoAutoTime().Update(&issues_model.Comment{Content: "Old review", UpdatedUnix: old})
 		}
 		require.NoError(t, err)
 	}
