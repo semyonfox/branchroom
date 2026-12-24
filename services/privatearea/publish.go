@@ -191,12 +191,15 @@ func (p *Publishing) inspect(ctx context.Context) error {
 		return nil
 	}
 
-	problem := ""
-	p.Checks, p.Missing, problem, err = pull_service.PublicationChecks(ctx, p.Parent, p.Hidden.ID, p.Pull.BaseBranch, p.Candidate.CandidateSHA)
+	checks, missing, problem, err := pull_service.PublicationChecks(ctx, p.Parent, p.Hidden.ID, p.Pull.BaseBranch, p.Candidate.CandidateSHA)
+	if err != nil {
+		return err
+	}
+	p.Checks, p.Missing = checks, missing
 	if problem != "" {
 		p.Problem = ProblemPrefix + problem
 	}
-	return err
+	return nil
 }
 
 // SuggestedMessage is the message of the current candidate, or one made from the pull request.
