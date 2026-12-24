@@ -4,9 +4,11 @@
 package repo
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	audit_model "gitea.dev/models/audit"
@@ -18,6 +20,7 @@ import (
 	"gitea.dev/modules/git"
 	issue_indexer "gitea.dev/modules/indexer/issues"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
 	"gitea.dev/routers/api/v1/utils"
 	"gitea.dev/services/audit"
@@ -190,6 +193,14 @@ func GetPullReviewComments(ctx *context.APIContext) {
 	//   type: integer
 	//   format: int64
 	//   required: true
+	// - name: page
+	//   in: query
+	//   type: integer
+	//   description: One-based page. Omit both page and limit to return all comments.
+	// - name: limit
+	//   in: query
+	//   type: integer
+	//   description: Number of comments per page
 	// responses:
 	//   "200":
 	//     "$ref": "#/responses/PullReviewCommentList"
@@ -207,6 +218,12 @@ func GetPullReviewComments(ctx *context.APIContext) {
 		return
 	}
 
+	ctx.SetTotalCountHeader(int64(len(apiComments)))
+	if ctx.FormString("page") != "" || ctx.FormString("limit") != "" {
+		opts := utils.GetListOptions(ctx)
+		slices.SortFunc(apiComments, func(a, b *api.PullReviewComment) int { return cmp.Compare(a.ID, b.ID) })
+		apiComments = util.PaginateSlice(apiComments, opts.Page, opts.PageSize)
+	}
 	ctx.JSON(http.StatusOK, apiComments)
 }
 

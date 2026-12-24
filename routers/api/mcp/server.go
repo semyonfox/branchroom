@@ -193,31 +193,26 @@ func newServer(c *client) *mcp.Server {
 		if err != nil {
 			return result("", err)
 		}
+		if a.Page < 0 || a.Limit < 0 {
+			return result("", errors.New("page and limit cannot be negative"))
+		}
 		if a.StackOnly {
 			return result(c.json(ctx, "GET", path+fmt.Sprintf("/stack?page=%d&limit=%d", a.Page, a.Limit), nil))
 		}
 		var bundle struct {
-			Pull      api.PullRequest                   `json:"pull"`
-			Readiness pullReadiness                     `json:"readiness"`
-			Reviews   []api.PullReview                  `json:"reviews"`
-			Threads   map[int64][]api.PullReviewComment `json:"threads"`
-			Findings  []api.Finding                     `json:"findings,omitempty"`
+			Pull         api.PullRequest                   `json:"pull"`
+			Readiness    pullReadiness                     `json:"readiness"`
+			ReviewsTotal int64                             `json:"reviews_total"`
+			Reviews      []api.PullReview                  `json:"reviews"`
+			Threads      map[int64][]api.PullReviewComment `json:"threads"`
+			Findings     []api.Finding                     `json:"findings,omitempty"`
 		}
-		for _, part := range []struct {
-			suffix string
-			target any
-		}{
-			{"", &bundle.Pull},
-			{fmt.Sprintf("/reviews?page=%d&limit=%d", a.Page, a.Limit), &bundle.Reviews},
-			{"/readiness", &bundle.Readiness.PullRequestReadiness},
-		} {
-			text, err := c.json(ctx, "GET", path+part.suffix, nil)
-			if err != nil {
-				return result("", err)
-			}
-			if err := json.Unmarshal([]byte(text), part.target); err != nil {
-				return result("", err)
-			}
+		if err := c.readParts(ctx, path, a.Page, a.Limit,
+			part{"", &bundle.Pull, nil},
+			part{"/reviews", &bundle.Reviews, &bundle.ReviewsTotal},
+			part{"/readiness", &bundle.Readiness.PullRequestReadiness, nil},
+		); err != nil {
+			return result("", err)
 		}
 		repoPath, err := a.repository.path()
 		if err != nil {
@@ -229,7 +224,7 @@ func newServer(c *client) *mcp.Server {
 			if review.CodeCommentsCount == 0 {
 				continue
 			}
-			text, err := c.json(ctx, "GET", fmt.Sprintf("%s/reviews/%d/comments", path, review.ID), nil)
+			text, err := c.json(ctx, "GET", fmt.Sprintf("%s/reviews/%d/comments?page=1", path, review.ID), nil)
 			if err != nil {
 				return result("", err)
 			}
@@ -272,6 +267,9 @@ func newServer(c *client) *mcp.Server {
 		path, err := a.path("pulls")
 		if err != nil {
 			return result("", err)
+		}
+		if a.Page < 0 || a.Limit < 0 {
+			return result("", errors.New("page and limit cannot be negative"))
 		}
 		if a.ReviewID <= 0 {
 			return result("", errors.New("review_id must be positive"))

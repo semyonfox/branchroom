@@ -40,3 +40,20 @@ func TestMCPTaskFields(t *testing.T) {
 		}
 	}
 }
+
+func TestMCPReviewPages(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	token := getUserToken(t, "user2", "all")
+	args := map[string]any{"owner": "user2", "repo": "repo1", "index": 3, "review_id": 10, "limit": 1, "page": 2}
+	text, failed := callMCPTool(t, token, "review_threads", args)
+	assert.False(t, failed, text)
+	assert.JSONEq(t, "[]", text)
+	delete(args, "review_id")
+	args["page"] = 1
+	text, failed = callMCPTool(t, token, "read_pr", args)
+	assert.False(t, failed, text)
+	assert.Contains(t, text, `"reviews_total":8`)
+	args["page"] = -1
+	_, failed = callMCPTool(t, token, "read_pr", args)
+	assert.True(t, failed)
+}

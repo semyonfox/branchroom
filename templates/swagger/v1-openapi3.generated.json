@@ -36454,6 +36454,22 @@
               "format": "int64",
               "type": "integer"
             }
+          },
+          {
+            "description": "One-based page. Omit both page and limit to return all comments.",
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Number of comments per page",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer"
+            }
           }
         ],
         "responses": {

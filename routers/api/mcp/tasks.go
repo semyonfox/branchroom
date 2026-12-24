@@ -23,6 +23,8 @@ import (
 )
 
 type taskFields struct {
+	Page        int      `json:"page,omitempty"`
+	Limit       int      `json:"limit,omitempty"`
 	Owner       string   `json:"owner,omitempty"`
 	Repo        string   `json:"repo,omitempty"`
 	Index       int64    `json:"index,omitempty"`
@@ -57,7 +59,7 @@ type taskFields struct {
 const issueFields = "owner repo title body priority assignees labels milestone projects due_date issue_type recur_rule start_date is_question custom_fields"
 
 var taskFieldNames = map[string]string{
-	"read":               "owner repo index",
+	"read":               "owner repo index page limit",
 	"create":             issueFields + " parent_index",
 	"update":             issueFields + " index state answer_comment_id",
 	"pr_update":          "owner repo index title body state base draft reviewers",
@@ -140,27 +142,20 @@ func addTaskTools(s *mcp.Server, c *client) {
 		case "read":
 			path := fmt.Sprintf("%s/issues/%d", repoPath, f.Index)
 			var bundle struct {
-				Issue        api.Issue      `json:"issue"`
-				SubIssues    []api.IssueRef `json:"sub_issues"`
-				Dependencies []api.Issue    `json:"dependencies"`
-				Comments     []api.Comment  `json:"comments"`
+				Issue             api.Issue      `json:"issue"`
+				SubIssues         []api.IssueRef `json:"sub_issues"`
+				DependenciesTotal int64          `json:"dependencies_total"`
+				CommentsTotal     int64          `json:"comments_total"`
+				Dependencies      []api.Issue    `json:"dependencies"`
+				Comments          []api.Comment  `json:"comments"`
 			}
-			for _, part := range []struct {
-				suffix string
-				target any
-			}{
-				{"", &bundle.Issue},
-				{"/sub_issues", &bundle.SubIssues},
-				{"/dependencies", &bundle.Dependencies},
-				{"/comments", &bundle.Comments},
-			} {
-				text, err := c.json(ctx, "GET", path+part.suffix, nil)
-				if err != nil {
-					return result("", err)
-				}
-				if err := json.Unmarshal([]byte(text), part.target); err != nil {
-					return result("", err)
-				}
+			if err := c.readParts(ctx, path, f.Page, f.Limit,
+				part{"", &bundle.Issue, nil},
+				part{"/sub_issues", &bundle.SubIssues, nil},
+				part{"/dependencies", &bundle.Dependencies, &bundle.DependenciesTotal},
+				part{"/comments", &bundle.Comments, &bundle.CommentsTotal},
+			); err != nil {
+				return result("", err)
 			}
 			text, err := json.Marshal(bundle)
 			return result(string(text), err)
