@@ -100,10 +100,15 @@ func testGitHubSyncDiscussions(t *testing.T) {
 	sendOnce()
 	f.edit(func(f *fakeGitHub) {
 		n := f.notes[f.nextID]
+		copied := *n
+		copied.ID, copied.User = 1000, mona
+		copied.Body = strings.Replace(n.Body, "Sent once", "Another reply", 1)
+		f.notes[copied.ID] = &copied
 		n.Body = strings.Replace(n.Body, "Sent once", "Edited before retry", 1)
 	})
 	assert.Empty(t, runGitHubSync(t, repo).LastError)
-	require.Len(t, f.notes, 3)
+	require.Len(t, f.notes, 4)
+	unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: local.ID, OriginalAuthor: mona.Login, Content: "Another reply"})
 	assert.Contains(t, f.notes[f.nextID].Body, "Edited before retry")
 	unittest.AssertCount(t, &issues_model.Comment{IssueID: local.ID, Content: "Edited before retry"}, 1)
 

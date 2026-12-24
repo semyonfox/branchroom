@@ -26,16 +26,13 @@ func (im *importer) adopt(ctx context.Context, kind string, localID, remoteID in
 	if err != nil {
 		return nil, err
 	}
-	if item != nil {
-		if item.RemoteID != 0 {
-			return nil, nil //nolint:nilnil // already linked to another item
-		}
-		item.RemoteID, item.Hash = remoteID, cmp.Or(item.Hash, hash) // older pending writes have no hash
-		return item, repo_model.UpdateGitHubSyncItem(ctx, item)
+	if item == nil {
+		item = &repo_model.GitHubSyncItem{RepoID: im.repo.ID, Kind: kind, LocalID: localID, Hash: hash}
+	} else if item.RemoteID != 0 {
+		return nil, nil //nolint:nilnil // already linked to another item
 	}
 
-	// a backup may predate the pending row. Markers are public, so verify the work and who sent it
-	item = &repo_model.GitHubSyncItem{RepoID: im.repo.ID, Kind: kind, LocalID: localID, RemoteID: remoteID, Hash: hash}
+	// markers are public, even when a write is pending
 	poster, err := im.matchLocal(ctx, item, source)
 	if err != nil || poster <= 0 {
 		return nil, err
@@ -58,7 +55,12 @@ func (im *importer) adopt(ctx context.Context, kind string, localID, remoteID in
 	if !sent {
 		return nil, nil //nolint:nilnil // a copied marker
 	}
-	return item, repo_model.InsertGitHubSyncItem(ctx, item)
+	item.RemoteID = remoteID
+	if item.ID == 0 {
+		return item, repo_model.InsertGitHubSyncItem(ctx, item)
+	}
+	item.Hash = cmp.Or(item.Hash, hash) // older pending writes have no hash
+	return item, repo_model.UpdateGitHubSyncItem(ctx, item)
 }
 
 func (im *importer) matchLocal(ctx context.Context, item *repo_model.GitHubSyncItem, source markerSource) (int64, error) {
@@ -66,6 +68,8 @@ func (im *importer) matchLocal(ctx context.Context, item *repo_model.GitHubSyncI
 	if id <= 0 || source.author <= 0 {
 		return 0, nil
 	}
+	// only a missing mapping needs matching text. A pending export may already have been edited
+	restoring := item.ID == 0
 	query := db.GetEngine(ctx).ID(id).Where("original_author_id = 0")
 	switch kind {
 	case repo_model.GitHubItemIssue:
@@ -73,6 +77,9 @@ func (im *importer) matchLocal(ctx context.Context, item *repo_model.GitHubSyncI
 		ok, err := query.And("repo_id = ? AND is_pull = ?", im.repo.ID, source.pull).Get(issue)
 		if err != nil || !ok {
 			return 0, err
+		}
+		if !restoring {
+			return issue.PosterID, nil
 		}
 		// the issue may have closed or reopened since the backup
 		here := textOf(issue)
@@ -83,11 +90,17 @@ func (im *importer) matchLocal(ctx context.Context, item *repo_model.GitHubSyncI
 		}
 		return issue.PosterID, nil
 	case repo_model.GitHubItemReview:
+		if source.commit == "" {
+			return 0, nil
+		}
 		review := new(issues_model.Review)
 		ok, err := query.And("issue_id = ? AND commit_id = ?", source.issue, source.commit).
 			In("type", issues_model.ReviewTypeComment, issues_model.ReviewTypeApprove, issues_model.ReviewTypeReject).Get(review)
 		if err != nil || !ok {
 			return 0, err
+		}
+		if !restoring {
+			return review.ReviewerID, nil
 		}
 		item.Hash = contentHash(review.Content)
 		if item.Hash != hash {
@@ -100,17 +113,19 @@ func (im *importer) matchLocal(ctx context.Context, item *repo_model.GitHubSyncI
 			}
 		}
 		return review.ReviewerID, nil
-	default:
+	case repo_model.GitHubItemComment, repo_model.GitHubItemCode:
 		tp := issues_model.CommentTypeComment
 		if kind == repo_model.GitHubItemCode {
 			tp = issues_model.CommentTypeCode
 		}
 		comment := new(issues_model.Comment)
 		ok, err := query.And("issue_id = ? AND type = ?", source.issue, tp).Get(comment)
-		if err != nil || !ok || contentHash(comment.Content) != hash {
+		if err != nil || !ok || (restoring && contentHash(comment.Content) != hash) {
 			return 0, err
 		}
 		return comment.PosterID, nil
+	default:
+		return 0, nil
 	}
 }
 
