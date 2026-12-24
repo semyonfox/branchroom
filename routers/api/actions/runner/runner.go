@@ -279,15 +279,22 @@ func (s *Service) UpdateTask(
 		},
 		SentOutputs: sentOutputs,
 	}
-	if !applied {
-		return response, nil
-	}
-
 	if err := task.LoadJob(ctx); err != nil {
 		return nil, status.Errorf(codes.Internal, "load job: %v", err)
 	}
 	if err := task.Job.LoadAttributes(ctx); err != nil {
 		return nil, status.Errorf(codes.Internal, "load run: %v", err)
+	}
+
+	if !applied {
+		// a repeated report repairs what a crash cut short, but starts no downstream workflow twice and never touches a newer attempt
+		if task.Job.TaskID == task.ID && task.Job.RunAttemptID == task.Job.Run.LatestAttemptID {
+			actions_service.CreateCommitStatusForRunJobs(ctx, task.Job.Run, task.Job)
+			if err := actions_service.EmitJobsIfReadyByRun(task.Job.RunID); err != nil {
+				log.Error("Emit ready jobs of run %d: %v", task.Job.RunID, err)
+			}
+		}
+		return response, nil
 	}
 
 	actions_service.CreateCommitStatusForRunJobs(ctx, task.Job.Run, task.Job)
