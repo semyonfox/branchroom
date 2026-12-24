@@ -356,7 +356,7 @@
   "services/repository/private_area.go": 2,
   "services/repository/provenance.go": 3,
   "services/secrets/push_scan.go": 7,
-  "services/taskagent/notifier.go": 3,
+  "services/taskagent/notifier.go": 4,
   "services/taskagent/run.go": 17,
   "templates/repo/commit_origin.tmpl": 1,
   "templates/repo/issue/inbox_queue_bar.tmpl": 1,
