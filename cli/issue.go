@@ -37,7 +37,12 @@ type label struct {
 	Name string `json:"name"`
 }
 
-var limitFlag = &cli.IntFlag{Name: "limit", Aliases: []string{"L"}, Value: 30, Usage: "how many to list"}
+var limitFlag = &cli.IntFlag{Name: "limit", Aliases: []string{"L"}, Value: 30, Usage: "how many to list", Validator: func(limit int) error {
+	if limit < 1 {
+		return usageErrorf("--limit must be positive")
+	}
+	return nil
+}}
 
 func stateFlag(usage string) *cli.StringFlag {
 	return &cli.StringFlag{Name: "state", Value: "open", Usage: usage, Validator: func(s string) error {
@@ -52,7 +57,7 @@ func stateFlag(usage string) *cli.StringFlag {
 func numberArg(cmd *cli.Command, what string) (int64, error) {
 	arg := strings.TrimPrefix(cmd.Args().First(), "#")
 	if arg == "" {
-		return 0, usageErrorf("give the %s number, e.g. `%s %s 12`", what, name, cmd.FullName())
+		return 0, usageErrorf("give the %s number, e.g. `%s 12`", what, cmd.FullName())
 	}
 	n, err := strconv.ParseInt(arg, 10, 64)
 	if err != nil || n < 1 {

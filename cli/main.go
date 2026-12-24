@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 
 	"gitea.dev/cli/stack"
@@ -40,6 +42,9 @@ func run(ctx context.Context, args []string) int {
 	if e, ok := errors.AsType[*apiError](err); ok {
 		return e.exitCode()
 	}
+	if errors.Is(err, stack.ErrUsage) {
+		return exitUsage
+	}
 	if errors.Is(err, stack.ErrBlocked) {
 		return exitBlocked
 	}
@@ -47,7 +52,7 @@ func run(ctx context.Context, args []string) int {
 }
 
 func newApp() *cli.Command {
-	return &cli.Command{
+	app := &cli.Command{
 		Name:    name,
 		Usage:   "Work with Cearta issues, pull requests, CI and releases",
 		Version: version,
@@ -69,7 +74,6 @@ func newApp() *cli.Command {
 			authCommand(),
 			cloneCommand(),
 			inboxCommand(),
-			cloneCommand(),
 			startCommand(),
 			issueCommand(),
 			prCommand(),
@@ -82,6 +86,56 @@ func newApp() *cli.Command {
 			stack.Command(connect),
 		},
 	}
+	_ = app.Walk(func(cmd *cli.Command) error {
+		cmd.OnUsageError = app.OnUsageError
+		if cmd.Action == nil {
+			cmd.Action = func(_ context.Context, cmd *cli.Command) error {
+				if cmd.Args().Present() {
+					return usageErrorf("unknown command %q. Run `%s --help`", cmd.Args().First(), cmd.FullName())
+				}
+				return cli.ShowSubcommandHelp(cmd)
+			}
+		} else {
+			cmd.Before = checkArguments
+		}
+		return nil
+	})
+	return app
+}
+
+func checkArguments(ctx context.Context, cmd *cli.Command) (context.Context, error) {
+	// ArgsUsage uses brackets for optional arguments and ... for a repeated final argument
+	args := strings.Fields(cmd.ArgsUsage)
+	minArgs, maxArgs := len(args), len(args)
+	if optional := slices.IndexFunc(args, func(arg string) bool { return strings.HasPrefix(arg, "[") }); optional >= 0 {
+		minArgs = optional
+	}
+	if strings.Contains(cmd.ArgsUsage, "...") {
+		maxArgs = -1
+	}
+	if n := cmd.Args().Len(); n < minArgs || (maxArgs >= 0 && n > maxArgs) {
+		return ctx, usageErrorf("usage: %s", strings.TrimSpace(cmd.FullName()+" "+cmd.ArgsUsage))
+	}
+	switch cmd.Name {
+	case "logs":
+		if cmd.Args().Present() {
+			if id, err := strconv.ParseInt(cmd.Args().First(), 10, 64); err != nil || id < 1 {
+				return ctx, usageErrorf("give a positive run ID from `%s ci list`", name)
+			}
+		}
+	case "merge":
+		if style := cmd.String("style"); style != "" && !slices.Contains([]string{"merge", "rebase", "rebase-merge", "squash", "fast-forward-only"}, style) {
+			return ctx, usageErrorf("unknown merge style %q", style)
+		}
+		if cmd.FullName() == name+" pr merge" && cmd.IsSet("head") && len(cmd.String("head")) < 7 {
+			return ctx, usageErrorf("--head needs at least 7 characters of the commit")
+		}
+	}
+	if cmd.Args().Present() && (strings.Trim(args[0], "[]") == "NUMBER" || args[0] == "ISSUE") {
+		_, err := numberArg(cmd, "issue or pull request")
+		return ctx, err
+	}
+	return ctx, nil
 }
 
 type rootKey struct{}

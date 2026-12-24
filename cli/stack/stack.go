@@ -91,7 +91,7 @@ func open(ctx context.Context, cmd *cli.Command, connect func(context.Context) (
 	} else if owner, name, ok := strings.Cut(repo, "/"); ok && owner != "" && name != "" && !strings.Contains(name, "/") {
 		repo = url.PathEscape(owner) + "/" + url.PathEscape(name)
 	} else {
-		return nil, fmt.Errorf("--repo must be owner/name, not %q", repo)
+		return nil, fmt.Errorf("%w: --repo must be owner/name, got %q", ErrUsage, repo)
 	}
 	server, err := connect(ctx)
 	if err != nil {

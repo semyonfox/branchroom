@@ -407,9 +407,6 @@ func prMerge(ctx context.Context, cmd *cli.Command) error {
 	}
 
 	reviewed, source := cmd.String("head"), "--head"
-	if reviewed != "" && len(reviewed) < 7 {
-		return usageErrorf("--head needs at least 7 characters of the commit")
-	}
 	if reviewed == "" && currentBranch(ctx) == p.Head.Ref && p.Head.Repo != nil && strings.EqualFold(p.Head.Repo.FullName, repo.String()) {
 		if reviewed, err = git(ctx, "rev-parse", "HEAD"); err != nil {
 			return err

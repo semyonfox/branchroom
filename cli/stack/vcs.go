@@ -68,7 +68,7 @@ func detect(dir string) (backend, error) {
 			return newGit(d)
 		}
 		if filepath.Dir(d) == d {
-			return nil, errors.New("not inside a Git, jj or Sapling checkout")
+			return nil, fmt.Errorf("%w: run this inside a Git, jj or Sapling checkout", ErrUsage)
 		}
 	}
 }
@@ -211,7 +211,7 @@ func (b *gitBackend) below(ctx context.Context, tips map[string]string, branch, 
 func (b *gitBackend) layers(ctx context.Context, trunk string, parents map[string]string) ([]layer, error) {
 	current, err := b.gitWork(ctx, "symbolic-ref", "--quiet", "--short", "HEAD")
 	if err != nil {
-		return nil, errors.New("check out the branch of a layer first")
+		return nil, fmt.Errorf("%w: check out the branch of a layer first", ErrUsage)
 	}
 	current = strings.TrimSpace(current)
 	tips, err := b.branchTips(ctx)
@@ -231,7 +231,7 @@ func (b *gitBackend) layers(ctx context.Context, trunk string, parents map[strin
 		return base, nil
 	}
 	if current == trunk {
-		return nil, fmt.Errorf("%s is the default branch, check out a layer", trunk)
+		return nil, fmt.Errorf("%w: %s is the default branch, check out a layer", ErrUsage, trunk)
 	}
 	chain := []string{current}
 	for branch := current; ; {

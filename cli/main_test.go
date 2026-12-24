@@ -233,3 +233,35 @@ func TestCloneAndWorktree(t *testing.T) {
 	assert.Equal(t, "main", currentBranch(t.Context()))
 	assert.FileExists(t, "notes.txt")
 }
+
+func cliOutput(t *testing.T, args ...string) (int, string, string) {
+	t.Helper()
+	dir := t.TempDir()
+	out, err := os.Create(filepath.Join(dir, "stdout"))
+	require.NoError(t, err)
+	defer out.Close()
+	diag, err := os.Create(filepath.Join(dir, "stderr"))
+	require.NoError(t, err)
+	defer diag.Close()
+	defer func(stdout, stderr *os.File) { os.Stdout, os.Stderr = stdout, stderr }(os.Stdout, os.Stderr)
+	os.Stdout, os.Stderr = out, diag
+	code := run(t.Context(), append([]string{name}, args...))
+	stdout, err := os.ReadFile(out.Name())
+	require.NoError(t, err)
+	stderr, err := os.ReadFile(diag.Name())
+	require.NoError(t, err)
+	return code, string(stdout), string(stderr)
+}
+
+func TestCLIUsage(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv(envConfig, t.TempDir())
+	t.Setenv(envHost, "")
+	t.Setenv(envToken, "")
+	for _, args := range []string{"unknown", "pr unknown", "pr list --json --bad", "issue create", "issue view", "issue view 0", "issue close 1 2", "agent stop", "ci logs 0", "pr ask 1", "pr merge --head abc", "pr list --limit 0", "ci list --limit xyz", "issue list --state unknown", "stack sync extra", "stack submit --repo invalid", "release download", "api", "version extra", "auth logout --bad"} {
+		code, out, diag := cliOutput(t, strings.Fields(args)...)
+		if code != exitUsage || out != "" || diag == "" {
+			t.Errorf("%s returned %d, stdout length %d, stderr %q", args, code, len(out), diag)
+		}
+	}
+}

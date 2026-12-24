@@ -21,6 +21,8 @@ type API interface {
 // ErrBlocked marks a merge refused because the stack is not in the state the caller reviewed
 var ErrBlocked = errors.New("not merged")
 
+var ErrUsage = errors.New("invalid stack command")
+
 type client struct {
 	api  API
 	repo string // owner/name, already path-escaped
