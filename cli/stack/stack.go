@@ -298,7 +298,12 @@ func (s *session) publish(ctx context.Context, layers []layer, pulls map[string]
 		if have == l.Commit {
 			continue
 		}
-		if have != "" && !slices.Contains(known[l.Branch], have) && !g.isAncestor(ctx, have, l.Commit) && !g.reflogHas(ctx, l.Branch, have) {
+		history := known[l.Branch]
+		switch {
+		case have == "", len(history) > 0 && history[len(history)-1] == have:
+		case g.isAncestor(ctx, have, l.Commit):
+		case len(history) == 0 && g.reflogHas(ctx, l.Branch, have):
+		default:
 			return fmt.Errorf("someone else pushed %s to %s, nothing was pushed. Fetch it and build on it, or rename your layer", short(have), l.Branch)
 		}
 		updates[l.Branch] = l.Commit

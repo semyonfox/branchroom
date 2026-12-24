@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	api "gitea.dev/modules/structs"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -142,5 +144,32 @@ func TestGitRestack(t *testing.T) {
 		assert.Equal(t, "b", git("branch", "--show-current"))
 		assert.Equal(t, layers[0].Commit, git("for-each-ref", "--format=%(objectname)", "refs/heads/keep-a"))
 		assert.Equal(t, layers[1].Commit, git("rev-parse", "keep-b"))
+	}
+}
+
+func TestGitStackRemoteRewrite(t *testing.T) {
+	vcs, _, git := gitStack(t)
+	remote := t.TempDir()
+	git("init", "--bare", remote)
+	git("remote", "add", "origin", remote)
+	s := session{vcs: vcs, trunk: "main"}
+	pulls := map[string]*api.PullRequest{}
+	parents := map[string]string{"a": "main", "b": "a", "c": "b"}
+	for branch, base := range parents {
+		pulls[branch] = &api.PullRequest{Base: &api.PRBranchInfo{Ref: base}}
+	}
+	publish := func() error {
+		layers, err := vcs.layers(t.Context(), "main", parents)
+		require.NoError(t, err)
+		return s.publish(t.Context(), layers, pulls)
+	}
+	first := git("rev-parse", "c")
+	require.NoError(t, publish())
+	git("commit", "--amend", "-m", "amended c")
+	require.NoError(t, publish())
+	for _, other := range []string{git("commit-tree", "c^{tree}", "-p", "b", "-m", "someone else's amendment"), first} {
+		git("push", "--force", "origin", other+":refs/heads/c")
+		assert.ErrorContains(t, publish(), "someone else pushed")
+		assert.Equal(t, other, git("--git-dir="+remote, "rev-parse", "c"))
 	}
 }
