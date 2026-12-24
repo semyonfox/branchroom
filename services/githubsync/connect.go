@@ -34,6 +34,9 @@ func checkAllowed(ctx context.Context, mode repo_model.GitHubSyncMode, repo *rep
 	if (mode.WritesCode() || mode.WritesDiscussions()) && !gh.GetPrivate() && !publicHere {
 		return ErrVisibility
 	}
+	if gh.GetArchived() && (mode.WritesCode() || mode.WritesDiscussions()) {
+		return util.NewInvalidArgumentErrorf("the GitHub repository is archived, follow it read-only or unarchive it on GitHub")
+	}
 	if mode.WritesCode() && !gh.GetPermissions().GetPush() {
 		return ErrNoPushAccess
 	}

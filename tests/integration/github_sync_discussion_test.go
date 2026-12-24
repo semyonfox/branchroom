@@ -199,19 +199,34 @@ func testGitHubSyncMoved(t *testing.T) {
 	// a renamed repository stays the same one, also when it is connected again
 	f.edit(func(f *fakeGitHub) {
 		clear(f.gone)
-		f.rename("gh-moved-on")
+		f.rename(f.owner, "gh-moved-on")
 	})
 	MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/gh-moved/issues", &api.CreateIssueOption{Title: "Made here"}).AddTokenAuth(token), http.StatusCreated)
 	s := runGitHubSync(t, repo)
 	assert.Empty(t, s.LastError)
 	assert.Equal(t, "octo/gh-moved-on", s.FullName())
 	require.NoError(t, githubsync.Disconnect(ctx, repo))
-	f.edit(func(f *fakeGitHub) { f.rename("gh-moved-twice") })
+	f.edit(func(f *fakeGitHub) { f.rename(f.owner, "gh-moved-twice") })
 	_, err = githubsync.Connect(ctx, user, repo, githubsync.ConnectOptions{Repository: "octo/gh-moved-twice", Token: f.token, Mode: repo_model.GitHubSyncAll})
 	require.NoError(t, err)
 	assert.Empty(t, runGitHubSync(t, repo).LastError)
 	unittest.AssertCount(t, &issues_model.Issue{RepoID: repo.ID}, 3)
 	assert.Len(t, f.issues, 3)
+
+	f.edit(func(f *fakeGitHub) { f.rename("newowner", f.name) })
+	s = runGitHubSync(t, repo)
+	assert.Empty(t, s.LastError)
+	assert.Equal(t, "newowner/gh-moved-twice", s.FullName())
+
+	f.edit(func(f *fakeGitHub) { f.name = "missing" })
+	assert.Contains(t, runGitHubSync(t, repo).LastError, githubsync.ErrNotFound.Error())
+	f.edit(func(f *fakeGitHub) { f.name, f.archive = "gh-moved-twice", true })
+	assert.Contains(t, runGitHubSync(t, repo).LastError, "archived")
+	require.NoError(t, githubsync.SetMode(ctx, repo, repo_model.GitHubSyncFollow))
+	assert.Empty(t, runGitHubSync(t, repo).LastError)
+	f.edit(func(f *fakeGitHub) { f.archive = false })
+	require.NoError(t, githubsync.SetMode(ctx, repo, repo_model.GitHubSyncAll))
+	runGitHubSync(t, repo)
 
 	// another repository under the same name is a stranger
 	f.edit(func(f *fakeGitHub) {

@@ -30,7 +30,7 @@ func (f *fakeGitHub) api(w http.ResponseWriter, r *http.Request) {
 		}
 		http.Redirect(w, r, to, status)
 	}
-	if was := "/api/v3/repos/" + f.owner + "/" + f.was; f.was != "" && (path == was || strings.HasPrefix(path, was+"/")) {
+	if was := "/api/v3/repos/" + f.was; f.was != "" && (path == was || strings.HasPrefix(path, was+"/")) {
 		redirect("/api/v3/repositories/" + strconv.FormatInt(f.id, 10) + strings.TrimPrefix(path, was) + "?" + r.URL.RawQuery)
 		return
 	}
@@ -67,7 +67,7 @@ func (f *fakeGitHub) api(w http.ResponseWriter, r *http.Request) {
 		f.posts = append(f.posts, r.Method+" elsewhere")
 		out = f.issueJSON(&fakeIssue{Number: 9, Title: "Moved", State: "open", Created: f.clock, Updated: f.clock})
 	case path == prefix && r.Method == http.MethodGet:
-		out = map[string]any{"id": f.id, "name": f.name, "full_name": f.owner + "/" + f.name, "private": f.private, "default_branch": "main", "permissions": map[string]bool{"push": true, "pull": true}}
+		out = map[string]any{"id": f.id, "name": f.name, "full_name": f.owner + "/" + f.name, "private": f.private, "archived": f.archive, "default_branch": "main", "permissions": map[string]bool{"push": true, "pull": true}}
 	case !strings.HasPrefix(path, prefix+"/"):
 		status = http.StatusNotFound
 	case parts[0] == "issues" && len(parts) == 1 && r.Method == http.MethodGet:

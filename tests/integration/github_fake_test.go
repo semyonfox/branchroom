@@ -38,6 +38,7 @@ type fakeGitHub struct {
 	mu      sync.Mutex
 	token   string
 	private bool
+	archive bool
 	clock   time.Time
 	nextID  int64
 	issues  map[int]*fakeIssue
@@ -167,7 +168,7 @@ func (f *fakeGitHub) auth(basic bool, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		tokens, limited, slow, stall := append(slices.Collect(maps.Keys(f.people)), f.token), f.limited, f.slow, f.stall
-		if was := "/git/" + f.owner + "/" + f.was + ".git"; basic && f.was != "" && strings.HasPrefix(r.URL.Path, was) {
+		if was := "/git/" + f.was + ".git"; basic && f.was != "" && strings.HasPrefix(r.URL.Path, was) {
 			http.Redirect(w, r, "/git/"+f.owner+"/"+f.name+".git"+strings.TrimPrefix(r.URL.Path, was)+"?"+r.URL.RawQuery, http.StatusMovedPermanently)
 			f.mu.Unlock()
 			return
@@ -407,9 +408,10 @@ func (f *fakeGitHub) addIssue(number int, title string, user fakeUser) *fakeIssu
 }
 
 // rename moves the repository, its old name keeps redirecting
-func (f *fakeGitHub) rename(name string) {
+func (f *fakeGitHub) rename(owner, name string) {
 	from := f.bare()
-	f.was, f.name = f.name, name
+	f.was, f.owner, f.name = f.owner+"/"+f.name, owner, name
+	require.NoError(f.t, os.MkdirAll(filepath.Dir(f.bare()), 0o700))
 	require.NoError(f.t, os.Rename(from, f.bare()))
 }
 
