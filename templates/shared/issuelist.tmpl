@@ -37,13 +37,13 @@
 					{{$sep := HTMLFormat `<span aria-hidden="true">%s</span>` "·"}}
 					<a class="index flex-text-inline" href="{{if $issue.Link}}{{$issue.Link}}{{else}}{{$root.Link}}/{{$issue.Index}}{{end}}">
 						{{if eq $listType "dashboard"}}
-							{{$issue.Repo.FullName}}#{{$issue.Index}}
+							{{$issue.Repo.ShownName ctx}}#{{$issue.Index}}
 						{{else}}
 							#{{$issue.Index}}
 						{{end}}
 					</a>
 
-					<div class="flex-text-inline">{{template "shared/issue_last_event" $issue}}</div>
+					<span>{{template "shared/issue_last_event" $issue}}</span>
 					{{if $root.TaskMetaMap}}
 						{{$tm := index $root.TaskMetaMap $issue.ID}}
 						{{if and $tm $tm.IssueType}}<span class="task-type-pill">{{$tm.IssueType}}</span>{{end}}

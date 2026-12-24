@@ -33,6 +33,7 @@ type Report struct {
 	State       ReportState        `xorm:"VARCHAR(16) NOT NULL"`
 	AreaID      int64              `xorm:"NOT NULL DEFAULT 0"`
 	CreatedUnix timeutil.TimeStamp `xorm:"INDEX created NOT NULL"`
+	UpdatedUnix timeutil.TimeStamp `xorm:"updated NOT NULL"` // when it was accepted or declined
 }
 
 func (Report) TableName() string { return "branchroom_report" }

@@ -25,21 +25,21 @@
 					{{else if $p.CanPublish}}
 						<form action="{{$.PublishLink}}/publish" method="post">
 							<input type="hidden" name="commit_id" value="{{.CandidateSHA}}">
-							<button class="ui primary button">{{ctx.Locale.Tr "repo.private.publish_now"}}</button>
+							<button type="submit" class="ui primary button">{{ctx.Locale.Tr "repo.private.publish_now"}}</button>
 						</form>
 					{{end}}
 				{{end}}
 			</section>
 		{{end}}
 		{{if not $p.CanPublish}}
-			<p>{{ctx.Locale.Tr "repo.private.publish_not_you"}}</p>
+			<p>{{if .Publishers}}{{ctx.Locale.Tr "repo.private.publish_by" .Publishers}}{{else}}{{ctx.Locale.Tr "repo.private.publish_by_nobody"}}{{end}}</p>
 		{{else if not (or $p.Pull.HasMerged $p.Pull.Issue.IsClosed)}}
 			<form class="ui form" action="{{.PublishLink}}" method="post">
 				<div class="required field">
 					<label>{{ctx.Locale.Tr "repo.private.publish_message"}}</label>
 					<textarea name="message" required rows="6">{{.PublishMessage}}</textarea>
 				</div>
-				<button class="ui {{if not $p.Candidate}}primary {{end}}button">{{if $p.Candidate}}{{ctx.Locale.Tr "repo.private.publish_prepare_again"}}{{else}}{{ctx.Locale.Tr "repo.private.publish_prepare"}}{{end}}</button>
+				<button type="submit" class="ui {{if not $p.Candidate}}primary {{end}}button">{{if $p.Candidate}}{{ctx.Locale.Tr "repo.private.publish_prepare_again"}}{{else}}{{ctx.Locale.Tr "repo.private.publish_prepare"}}{{end}}</button>
 			</form>
 		{{end}}
 	</div>

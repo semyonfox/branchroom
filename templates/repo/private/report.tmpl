@@ -16,12 +16,13 @@
 				<p class="tw-whitespace-pre-wrap tw-break-anywhere">{{.Body}}</p>
 			</section>
 		{{end}}
+		{{if not .Report.IsReader}}<p>{{if .MailerEnabled}}{{ctx.Locale.Tr "repo.private.report_wait_mail"}}{{else}}{{ctx.Locale.Tr "repo.private.report_wait"}}{{end}}</p>{{end}}
 		<form class="ui form" action="{{.RepoLink}}/-/reports/{{.Report.PublicKey}}/comment" method="post">
 			<div class="required field">
 				<label>{{ctx.Locale.Tr "repo.private.report_reply"}}</label>
 				<textarea name="content" required rows="5"></textarea>
 			</div>
-			<button class="ui small primary button">{{ctx.Locale.Tr "repo.issues.create_comment"}}</button>
+			<button type="submit" class="ui small primary button">{{ctx.Locale.Tr "repo.issues.create_comment"}}</button>
 		</form>
 		{{if and .Report.IsReader (eq .Report.State "new")}}
 			<div class="divider"></div>
@@ -33,8 +34,16 @@
 						{{range .PrivateAreas}}{{if .CanWrite}}<option value="{{.ID}}">{{.Name}}</option>{{end}}{{end}}
 					</select>
 				</div>
-				<button class="ui small primary button">{{ctx.Locale.Tr "repo.private.report_accept"}}</button>
-				<button class="ui small button" formaction="{{.RepoLink}}/-/reports/{{.Report.PublicKey}}/decline">{{ctx.Locale.Tr "repo.private.report_decline"}}</button>
+				{{if .CanTurnOnPrivateAreas}}
+					<div class="field">
+						<label>{{ctx.Locale.Tr "repo.private.report_people"}}</label>
+						<input name="people" maxlength="1000" autocomplete="off" value="{{range $i, $reader := .ReportReaders}}{{if $i}}, {{end}}{{$reader.Name}}{{end}}">
+						<p class="help">{{ctx.Locale.Tr "repo.private.report_people_help"}}</p>
+					</div>
+				{{end}}
+				<p>{{ctx.Locale.Tr "repo.private.report_accept_help"}}</p>
+				<button type="submit" class="ui small primary button">{{ctx.Locale.Tr "repo.private.report_accept"}}</button>
+				<button type="submit" class="ui small button" formaction="{{.RepoLink}}/-/reports/{{.Report.PublicKey}}/decline">{{ctx.Locale.Tr "repo.private.report_decline"}}</button>
 			</form>
 		{{end}}
 	</div>

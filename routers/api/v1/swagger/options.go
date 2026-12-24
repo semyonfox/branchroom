@@ -316,4 +316,9 @@ type swaggerParameterBodies struct {
 
 	// in:body
 	MergeUpstreamRequest api.MergeUpstreamRequest
+
+	// in:body
+	PreparePrivatePublicationOption api.PreparePrivatePublicationOption
+	// in:body
+	PublishPrivatePublicationOption api.PublishPrivatePublicationOption
 }

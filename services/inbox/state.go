@@ -5,32 +5,27 @@ package inbox
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"time"
 
 	"gitea.dev/models/db"
+	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/cache"
 	"gitea.dev/modules/log"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/translation"
 	"gitea.dev/modules/util"
 	issue_service "gitea.dev/services/issue"
 	"gitea.dev/services/notifications"
+	pull_service "gitea.dev/services/pull"
 
 	"xorm.io/builder"
 )
-
-type UserInboxState struct {
-	UserID       int64  `xorm:"pk"`
-	IssueID      int64  `xorm:"pk"`
-	State        string `xorm:"VARCHAR(16) NOT NULL"`
-	SnoozedUntil int64
-	UpdatedUnix  int64
-}
-
-func init() { db.RegisterModel(new(UserInboxState)) }
 
 func stateIDs(userID int64, state string) *builder.Builder {
 	cond := builder.Or(builder.Eq{"state": "done"}.And(builder.Expr("user_inbox_state.updated_unix >= issue.updated_unix")), builder.Eq{"state": "snoozed"}.And(builder.Gt{"snoozed_until": time.Now().Unix()}))
@@ -38,6 +33,36 @@ func stateIDs(userID int64, state string) *builder.Builder {
 		cond = cond.And(builder.Eq{"state": state})
 	}
 	return builder.Select("issue_id").From("user_inbox_state").Where(builder.Eq{"user_id": userID}.And(cond))
+}
+
+// a commit status leaves issue.updated_unix alone, so a check that fails after "done" has to be looked for.
+// This only narrows it to the repository, failedSince looks at the pull request's own checks
+const repoFailedSinceDone = "EXISTS (SELECT 1 FROM user_inbox_state INNER JOIN commit_status ON commit_status.repo_id = issue.repo_id AND commit_status.updated_unix >= user_inbox_state.updated_unix WHERE user_inbox_state.user_id = ? AND user_inbox_state.issue_id = issue.id AND commit_status.state IN ('failure', 'error'))"
+
+func loadDoneAt(ctx context.Context, userID int64, issues issues_model.IssueList) (map[int64]timeutil.TimeStamp, error) {
+	ids := make([]int64, 0, len(issues))
+	updated := make(map[int64]timeutil.TimeStamp, len(issues))
+	for _, issue := range issues {
+		ids = append(ids, issue.ID)
+		updated[issue.ID] = issue.UpdatedUnix
+	}
+	var states []*issues_model.UserInboxState
+	if err := db.GetEngine(ctx).Where(builder.Eq{"user_id": userID, "state": "done"}).In("issue_id", ids).Find(&states); err != nil {
+		return nil, fmt.Errorf("loadDoneAt: %w", err)
+	}
+	doneAt := make(map[int64]timeutil.TimeStamp, len(states))
+	for _, state := range states {
+		if at := timeutil.TimeStamp(state.UpdatedUnix); at >= updated[state.IssueID] {
+			doneAt[state.IssueID] = at
+		}
+	}
+	return doneAt, nil
+}
+
+func failedSince(r *pull_service.Readiness, at timeutil.TimeStamp) bool {
+	return r != nil && slices.ContainsFunc(r.Statuses, func(s *git_model.CommitStatus) bool {
+		return (s.State.IsFailure() || s.State.IsError()) && s.UpdatedUnix >= at
+	})
 }
 
 func activeState(userID int64, state string) builder.Cond {
@@ -89,7 +114,7 @@ func applyItem(ctx context.Context, doer *user_model.User, id int64, opts api.In
 	}
 	switch opts.Action {
 	case "done", "snooze-day", "snooze-week":
-		state := &UserInboxState{UserID: doer.ID, IssueID: id, State: "done", UpdatedUnix: time.Now().Unix()}
+		state := &issues_model.UserInboxState{UserID: doer.ID, IssueID: id, State: "done", UpdatedUnix: time.Now().Unix()}
 		if opts.Action != "done" {
 			state.State = "snoozed"
 			duration := 24 * time.Hour
@@ -99,7 +124,7 @@ func applyItem(ctx context.Context, doer *user_model.User, id int64, opts api.In
 			state.SnoozedUntil = time.Now().Add(duration).Unix()
 		}
 		err := db.WithTx(ctx, func(ctx context.Context) error {
-			if _, err := db.GetEngine(ctx).Where("user_id = ? AND issue_id = ?", doer.ID, id).Delete(new(UserInboxState)); err != nil {
+			if _, err := db.GetEngine(ctx).Where("user_id = ? AND issue_id = ?", doer.ID, id).Delete(new(issues_model.UserInboxState)); err != nil {
 				return err
 			}
 			return db.Insert(ctx, state)

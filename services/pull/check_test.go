@@ -274,6 +274,19 @@ func TestGetReadiness(t *testing.T) {
 	assert.Empty(t, r.Blockers)
 	assert.Equal(t, "advisory failed. This does not block merging.", sentence())
 
+	for status, want := range map[issues_model.PullRequestStatus]string{
+		issues_model.PullRequestStatusConflict:  "Conflicts with master.",
+		issues_model.PullRequestStatusAncestor:  "Everything in it is already in master.",
+		issues_model.PullRequestStatusUnrelated: "It shares no history with master.",
+		issues_model.PullRequestStatusError:     "Checking for conflicts with master failed.",
+	} {
+		pr.Status = status
+		line, err := GetStatusLine(t.Context(), doer, pr, &Readiness{Blockers: []ReadinessBlocker{BlockerConflict}})
+		require.NoError(t, err)
+		assert.Equal(t, want, line.English())
+	}
+	pr.Status = issues_model.PullRequestStatusMergeable
+
 	before = r.Fingerprint
 	require.NoError(t, pull.ScheduleAutoMerge(t.Context(), doer, pr.ID, repo_model.MergeStyleMerge, "", false))
 	r, err = GetReadiness(t.Context(), pr)

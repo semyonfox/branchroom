@@ -8,6 +8,7 @@
 			{{template "base/alert" .}}
 			<form class="ui form left-right-form form-fetch-action" action="{{.Link}}" method="post">
 				{{template "repo/migrate/common-init" (dict "ServiceType" .service)}}
+				{{if .GitHubSyncEnabled}}<p>{{ctx.Locale.Tr "repo.migrate.github.sync_hint"}}</p>{{end}}
 
 				{{template "repo/migrate/common-clone-addr"}}
 

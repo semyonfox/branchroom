@@ -26,7 +26,10 @@
 		{{else if .IsLastAdmin}}
 			<p>{{ctx.Locale.Tr "admin.users.leaving.last_admin"}}</p>
 		{{else}}
-			<button type="button" class="ui red button show-modal" data-modal="#end-access-modal">{{ctx.Locale.Tr "admin.users.leaving.end"}}</button>
+			<div class="flex-text-block">
+				<button type="button" class="ui red button show-modal" data-modal="#end-access-modal">{{ctx.Locale.Tr "admin.users.leaving.end"}}</button>
+				<a href="{{AppSubUrl}}/-/admin/monitor/audit_logs?action=user:offboard">{{ctx.Locale.Tr "admin.users.leaving.audit"}}</a>
+			</div>
 		{{end}}
 	</div>
 	<h4 class="ui top attached header">{{ctx.Locale.Tr "admin.users.leaving.by_hand"}}</h4>

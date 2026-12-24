@@ -772,12 +772,6 @@
   background: var(--color-body);
 }
 
-@media (max-width: 480px) {
-  .repository .diff-detail-box {
-    flex-wrap: wrap;
-  }
-}
-
 .repository .diff-detail-box .diff-detail-stats strong {
   margin-left: 0.25rem;
   margin-right: 0.25rem;
@@ -820,6 +814,17 @@
 .repository .diff-detail-box .ui.button {
   padding: 0 12px;
   height: 30px;
+}
+
+@media (max-width: 480px) {
+  .repository .diff-detail-box .ui.button {
+    padding: 0 8px;
+  }
+
+  /* the bar is one sticky row, so the refresh button takes the place of the count */
+  .diff-detail-actions:has(> .orange.button:not(.tw-hidden)) .diff-viewed-summary {
+    display: none;
+  }
 }
 
 .repository .diff-file-box .header {

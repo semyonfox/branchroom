@@ -8,14 +8,17 @@ import (
 	"path/filepath"
 	"testing"
 
+	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
 	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/commitstatus"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
+	repo_module "gitea.dev/modules/repository"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/util"
 	"gitea.dev/services/automergequeue"
@@ -87,6 +90,12 @@ func TestAutoMergeDisabledOrCanceled(t *testing.T) {
 	assert.Equal(t, "invalid subject: Internal Server Error", unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: pr.IssueID, Type: issues_model.CommentTypePRUnScheduledToAutoMerge, Content: "push_rejected"}).CommentMetaData.MergeFailureMessage)
 
 	require.NoError(t, ScheduleAutoMerge(t.Context(), writer, pr, repo_model.MergeStyleMerge, "", "title", false))
+	pr.BaseBranch = "master"
+	require.NoError(t, pr.UpdateCols(t.Context(), "status", "base_branch"))
+	queuedCount = 0
+	skipped := &git_model.CommitStatus{State: commitstatus.CommitStatusSkipped}
+	NewNotifier().CreateCommitStatus(t.Context(), pr.BaseRepo, &repo_module.PushCommit{Sha1: staleHead.CurrentSHA}, writer, skipped)
+	assert.Equal(t, 1, queuedCount, "a skipped check passes, so it can be the last one to wait for")
 	require.NoError(t, issue_service.ChangeTitle(t.Context(), pr.Issue, writer, "WIP: "+pr.Issue.Title))
 	unittest.AssertNotExistsBean(t, &pull_model.AutoMerge{PullID: pr.ID})
 	unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: pr.IssueID, Type: issues_model.CommentTypePRUnScheduledToAutoMerge, Content: "work_in_progress"})

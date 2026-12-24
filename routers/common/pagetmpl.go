@@ -11,6 +11,7 @@ import (
 	activities_model "gitea.dev/models/activities"
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
+	access_model "gitea.dev/models/perm/access"
 	"gitea.dev/models/unit"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
@@ -40,6 +41,11 @@ func getActiveStopwatch(ctx *context.Context) *StopwatchTmplInfo {
 	}
 
 	if sw == nil || sw.ID == 0 {
+		return nil
+	}
+
+	// it may have started before access to the repository ended
+	if perm, err := access_model.GetDoerRepoPermission(ctx, issue.Repo, ctx.Doer); err != nil || !perm.CanReadIssuesOrPulls(issue.IsPull) {
 		return nil
 	}
 

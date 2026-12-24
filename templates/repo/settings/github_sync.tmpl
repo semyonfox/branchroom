@@ -15,16 +15,17 @@
 			<div class="ui attached segment">
 				<table class="ui very basic compact table github-sync-status">
 					<tbody>
-						<tr><th scope="row" class="tw-text-left">{{ctx.Locale.Tr "repo.settings.github_sync.repository"}}</th><td><a href="https://github.com/{{$sync.FullName}}" rel="noopener noreferrer" target="_blank">{{$sync.FullName}}</a></td></tr>
-						<tr><th scope="row" class="tw-text-left">{{ctx.Locale.Tr "repo.settings.github_sync.in_charge"}}</th><td>{{ctx.Locale.Tr (printf "repo.settings.github_sync.mode.%s" $sync.Mode)}}</td></tr>
+						<tr><th scope="row" class="tw-text-left">{{ctx.Locale.Tr "repo.settings.github_sync.repository"}}</th><td><a href="{{.GitHubURL}}{{$sync.FullName}}" rel="noopener noreferrer" target="_blank">{{$sync.FullName}}</a></td></tr>
+						<tr><th scope="row" class="tw-text-left">{{ctx.Locale.Tr "repo.settings.github_sync.direction"}}</th><td>{{ctx.Locale.Tr (printf "repo.settings.github_sync.mode.%s" $sync.Mode)}}</td></tr>
 						<tr><th scope="row" class="tw-text-left">{{ctx.Locale.Tr "repo.settings.github_sync.last_commit"}}</th><td>{{if $sync.LastCommit}}<a class="ui sha label" href="{{.RepoLink}}/commit/{{$sync.LastCommit}}">{{ShortSha $sync.LastCommit}}</a>{{else}}-{{end}}</td></tr>
-						<tr><th scope="row" class="tw-text-left">{{ctx.Locale.Tr "repo.settings.github_sync.last_sync"}}</th><td>{{if $sync.LastSyncUnix}}{{DateUtils.TimeSince $sync.LastSyncUnix}}{{else}}{{ctx.Locale.Tr "repo.settings.github_sync.never"}}{{end}}</td></tr>
+						<tr><th scope="row" class="tw-text-left">{{ctx.Locale.Tr "repo.settings.github_sync.last_sync"}}</th><td>{{if $sync.LastSyncUnix}}{{DateUtils.TimeSince $sync.LastSyncUnix}}{{else}}{{ctx.Locale.Tr "repo.settings.github_sync.never"}}{{end}}{{if .SyncCopied}}, {{ctx.Locale.TrN .SyncCopied "repo.settings.github_sync.copied_1" "repo.settings.github_sync.copied_n" .SyncCopied}}{{end}}{{if .SyncRunning}} ({{ctx.Locale.Tr "repo.settings.github_sync.running"}}){{end}}</td></tr>
 						{{if .PausedUntil}}
 							<tr><th scope="row" class="tw-text-left">{{ctx.Locale.Tr "repo.settings.github_sync.paused"}}</th><td>{{DateUtils.FullTime .PausedUntil}}</td></tr>
 						{{end}}
 					</tbody>
 				</table>
-				{{if .Problems}}
+				{{if eq (print $sync.Mode) "work"}}<p>{{ctx.Locale.Tr "repo.settings.github_sync.work_next" (print AppSubUrl "/user/settings/github")}}</p>{{end}}
+				{{if and .Problems (not .PausedUntil)}}
 					<div class="ui warning message">
 						<p>{{ctx.Locale.Tr "repo.settings.github_sync.problems"}} {{DateUtils.TimeSince $sync.LastErrorUnix}}</p>
 						<ul>{{range $problem := .Problems}}<li>{{$problem}}</li>{{end}}</ul>
@@ -59,6 +60,21 @@
 					<a class="ui button" href="{{.RepoLink}}/settings/github_sync/switch">{{ctx.Locale.Tr "repo.settings.github_sync.switch.open"}}</a>
 				</div>
 			{{end}}
+			<h4 class="ui top attached header">{{ctx.Locale.Tr "repo.settings.github_sync.renew"}}</h4>
+			<div class="ui attached segment">
+				<p>{{ctx.Locale.Tr "repo.settings.github_sync.renew_desc"}}</p>
+				<form class="ui form" method="post" action="{{.RepoLink}}/settings/github_sync">
+					<input type="hidden" name="action" value="connect">
+					<input type="hidden" name="github_repository" value="{{$sync.FullName}}">
+					<input type="hidden" name="mode" value="{{$sync.Mode}}">
+					<div class="required field">
+						<label for="github-sync-new-token">{{ctx.Locale.Tr "repo.settings.github_sync.token"}}</label>
+						<input id="github-sync-new-token" name="token" type="password" required autocomplete="off">
+						<p class="help">{{ctx.Locale.Tr "repo.settings.github_sync.token_help"}}</p>
+					</div>
+					<button type="submit" class="ui button">{{ctx.Locale.Tr "repo.settings.github_sync.renew_button"}}</button>
+				</form>
+			</div>
 			<h4 class="ui top attached header">{{ctx.Locale.Tr "repo.settings.github_sync.webhook"}}</h4>
 			<div class="ui attached segment">
 				<p>{{ctx.Locale.Tr "repo.settings.github_sync.webhook_desc"}}</p>
@@ -79,19 +95,19 @@
 			</div>
 		{{else}}
 			<div class="ui attached segment">
-				<p>{{ctx.Locale.Tr "repo.settings.github_sync.desc"}}</p>
+				<p>{{ctx.Locale.Tr "repo.settings.github_sync.desc"}} {{ctx.Locale.Tr "repo.settings.github_sync.start"}}</p>
 				<form class="ui form" method="post" action="{{.RepoLink}}/settings/github_sync">
 					<input type="hidden" name="action" value="connect">
 					<div class="required field">
 						<label for="github-sync-repository">{{ctx.Locale.Tr "repo.settings.github_sync.repository"}}</label>
-						<input id="github-sync-repository" name="github_repository" placeholder="owner/name" value="{{if .GitHubSync}}{{.GitHubSync.FullName}}{{end}}" required autocomplete="off">
+						<input id="github-sync-repository" name="github_repository" placeholder="owner/name" value="{{.FormRepository}}" required autocomplete="off">
 					</div>
 					<div class="required field">
 						<label for="github-sync-token">{{ctx.Locale.Tr "repo.settings.github_sync.token"}}</label>
 						<input id="github-sync-token" name="token" type="password" required autocomplete="off">
 						<p class="help">{{ctx.Locale.Tr "repo.settings.github_sync.token_help"}}</p>
 					</div>
-					{{template "repo/settings/github_sync_modes" (dict "Mode" "work" "IsMirror" .Repository.IsMirror "Modes" .GitHubSyncModes)}}
+					{{template "repo/settings/github_sync_modes" (dict "Mode" .FormMode "IsMirror" .Repository.IsMirror "Modes" .GitHubSyncModes)}}
 					<button type="submit" class="ui primary button">{{ctx.Locale.Tr "repo.settings.github_sync.connect"}}</button>
 				</form>
 			</div>

@@ -20,6 +20,9 @@ import (
 
 // must not run before a required second factor passed, see finishTwoFactorSignIn
 func oauth2SignInSync(ctx *context.Context, source *oauth2.Source, u *user_model.User, gothUser *goth.User) {
+	if u.ProhibitLogin {
+		return // the next page refuses a blocked account, its keys and admin rights must not come back before that
+	}
 	oauth2UpdateAvatarIfNeed(ctx, gothUser.AvatarURL, u)
 
 	// sync full name

@@ -5,14 +5,18 @@ package preview
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 
 	actions_model "gitea.dev/models/actions"
+	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/timeutil"
+	"gitea.dev/modules/util"
 	notify_service "gitea.dev/services/notify"
 )
 
@@ -73,6 +77,41 @@ func (*notifier) IssueChangeLabels(ctx context.Context, doer *user_model.User, i
 	}
 	if hasPreviewLabel(added) {
 		startByLabel(ctx, doer, issue.PullRequest)
+	} else if err := Stop(ctx, issue.PullRequest); err != nil {
+		log.Error("stop preview of %-v: %v", issue.PullRequest, err)
+	}
+}
+
+// clearedPreviewLabel reports whether the last thing that happened to a preview label was its removal, after p last started
+func clearedPreviewLabel(ctx context.Context, p *actions_model.Preview, issueID int64) (bool, error) {
+	var started timeutil.TimeStamp
+	if run, err := actions_model.GetRunByRepoAndID(ctx, p.RepoID, p.StartRunID); err == nil {
+		started = run.Created
+	} else if !errors.Is(err, util.ErrNotExist) {
+		return false, err
+	}
+	last := new(issues_model.Comment)
+	has, err := db.GetEngine(ctx).Table("comment").Join("INNER", "label", "label.id = comment.label_id").
+		Where("comment.issue_id = ? AND comment.type = ? AND LOWER(label.name) = ?", issueID, issues_model.CommentTypeLabel, Label).
+		Desc("comment.id").Cols("comment.content", "comment.created_unix").Get(last)
+	return has && last.Content == "" && last.CreatedUnix >= started, err
+}
+
+// IssueClearLabels isn't told which labels there were
+func (*notifier) IssueClearLabels(ctx context.Context, _ *user_model.User, issue *issues_model.Issue) {
+	if !issue.IsPull {
+		return
+	}
+	if err := issue.LoadPullRequest(ctx); err != nil {
+		log.Error("LoadPullRequest: %v", err)
+	} else if p, err := actions_model.GetPreviewByPullID(ctx, issue.PullRequest.ID); err != nil {
+		log.Error("GetPreviewByPullID: %v", err)
+	} else if p == nil {
+		return
+	} else if cleared, err := clearedPreviewLabel(ctx, p, issue.ID); err != nil {
+		log.Error("clearedPreviewLabel: %v", err)
+	} else if !cleared {
+		return
 	} else if err := Stop(ctx, issue.PullRequest); err != nil {
 		log.Error("stop preview of %-v: %v", issue.PullRequest, err)
 	}

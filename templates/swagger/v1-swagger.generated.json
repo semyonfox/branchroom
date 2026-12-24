@@ -19859,6 +19859,160 @@
         }
       }
     },
+    "/repos/{owner}/{repo}/pulls/{index}/publication": {
+      "get": {
+        "description": "The repository is the one that private-areas lists for the area. Everything else answers 404.",
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Get the public commit prepared from a private pull request, and its tests",
+        "operationId": "repoGetPrivatePublication",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "index of the private pull request",
+            "name": "index",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/PrivatePublication"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "post": {
+        "description": "Replaces a commit that was prepared before.",
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Make the public commit of a private pull request and test it, without publishing it",
+        "operationId": "repoPreparePrivatePublication",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "index of the private pull request",
+            "name": "index",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/PreparePrivatePublicationOption"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "$ref": "#/responses/PrivatePublication"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/repos/{owner}/{repo}/pulls/{index}/publication/publish": {
+      "post": {
+        "description": "Needs the publish role and permission to push to the public branch. All checks have to pass first.",
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Publish exactly the prepared commit of a private pull request",
+        "operationId": "repoPublishPrivatePublication",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repo",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "description": "index of the private pull request",
+            "name": "index",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/PublishPrivatePublicationOption"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/PrivatePublication"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
     "/repos/{owner}/{repo}/pulls/{index}/readiness": {
       "get": {
         "description": "Send the last fingerprint as If-None-Match to get 304 when nothing changed.",
@@ -30923,6 +31077,9 @@
     "CreateMilestoneOption": {
       "description": "CreateMilestoneOption options for creating a milestone",
       "type": "object",
+      "required": [
+        "title"
+      ],
       "properties": {
         "description": {
           "description": "Description provides details about the milestone",
@@ -36349,6 +36506,18 @@
       },
       "x-go-package": "gitea.dev/modules/structs"
     },
+    "PreparePrivatePublicationOption": {
+      "description": "PreparePrivatePublicationOption options for preparing the public commit of a private pull request",
+      "type": "object",
+      "properties": {
+        "message": {
+          "description": "the message everyone will see, defaults to the title of the pull request",
+          "type": "string",
+          "x-go-name": "Message"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
     "PrivateArea": {
       "type": "object",
       "title": "PrivateArea is a private space of a repository that the caller may see.",
@@ -36406,6 +36575,82 @@
         "ssh_url": {
           "type": "string",
           "x-go-name": "SSHURL"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "PrivatePublication": {
+      "type": "object",
+      "title": "PrivatePublication is the public commit prepared from a private pull request.",
+      "properties": {
+        "base_commit_id": {
+          "type": "string",
+          "x-go-name": "BaseCommitID"
+        },
+        "blocker": {
+          "description": "why the commit can't be published now, empty when it can or when there is none yet",
+          "type": "string",
+          "enum": [
+            "",
+            "closed",
+            "archived",
+            "target_moved",
+            "head_moved",
+            "no_tests",
+            "tests_failed",
+            "tests_running"
+          ],
+          "x-go-name": "Blocker"
+        },
+        "branch": {
+          "description": "the public branch the commit goes to",
+          "type": "string",
+          "x-go-name": "Branch"
+        },
+        "can_publish": {
+          "description": "whether the caller has the publish role",
+          "type": "boolean",
+          "x-go-name": "CanPublish"
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/CommitStatus"
+          },
+          "x-go-name": "Checks"
+        },
+        "commit_id": {
+          "description": "the commit everyone will see, empty until one was prepared",
+          "type": "string",
+          "x-go-name": "CommitID"
+        },
+        "head_commit_id": {
+          "description": "what the commit was made from: the private branch and the public branch at that time",
+          "type": "string",
+          "x-go-name": "HeadCommitID"
+        },
+        "message": {
+          "description": "the commit message, or a suggestion for it until a commit was prepared",
+          "type": "string",
+          "x-go-name": "Message"
+        },
+        "missing_checks": {
+          "description": "required checks that haven't reported yet",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-go-name": "MissingChecks"
+        },
+        "published_at": {
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "Published"
+        },
+        "repository": {
+          "description": "full name of the public repository",
+          "type": "string",
+          "x-go-name": "Repository"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
@@ -36725,6 +36970,21 @@
       },
       "x-go-package": "gitea.dev/modules/structs"
     },
+    "PublishPrivatePublicationOption": {
+      "description": "PublishPrivatePublicationOption options for publishing the public commit of a private pull request",
+      "type": "object",
+      "required": [
+        "commit_id"
+      ],
+      "properties": {
+        "commit_id": {
+          "description": "the full ID of the prepared commit. Anything else is refused.",
+          "type": "string",
+          "x-go-name": "CommitID"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
     "PullPreview": {
       "description": "PullPreview is the before and after deployment of a pull request",
       "type": "object",
@@ -36996,6 +37256,26 @@
       },
       "x-go-package": "gitea.dev/modules/structs"
     },
+    "PullRequestApprover": {
+      "description": "PullRequestApprover can give a review a pull request still needs",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "x-go-name": "Name"
+        },
+        "requested": {
+          "description": "already asked for a review",
+          "type": "boolean",
+          "x-go-name": "Requested"
+        },
+        "team": {
+          "type": "boolean",
+          "x-go-name": "Team"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
     "PullRequestAutoMerge": {
       "description": "PullRequestAutoMerge represents a pull request scheduled to auto merge when all checks succeed",
       "type": "object",
@@ -37138,12 +37418,20 @@
       "description": "PullRequestReadiness reports whether a pull request can merge and every reason it can't yet",
       "type": "object",
       "properties": {
+        "approvers": {
+          "description": "a few people and teams who can give the missing review. empty for a viewer who can't choose reviewers",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PullRequestApprover"
+          },
+          "x-go-name": "Approvers"
+        },
         "base": {
           "type": "string",
           "x-go-name": "Base"
         },
         "blockers": {
-          "description": "any of closed, draft, mergeability_checking, conflict, checks_failing, checks_pending, changes_requested,\napprovals_missing, review_requests_pending, code_owner_reviews_missing, branch_outdated, path_reviews_missing, protected_files_changed, dependencies_open,\ngithub_in_charge, github_merge_pending, github_not_ready and private_publish",
+          "description": "any of closed, draft, mergeability_checking, conflict, checks_failing, checks_pending, changes_requested,\napprovals_missing, review_requests_pending, code_owner_reviews_missing, branch_outdated, path_reviews_missing, protected_files_changed, dependencies_open,\ngithub_in_charge, github_merge_pending, github_missing, github_not_ready and private_publish",
           "type": "array",
           "items": {
             "type": "string"
@@ -40495,6 +40783,12 @@
         "items": {
           "$ref": "#/definitions/PrivateArea"
         }
+      }
+    },
+    "PrivatePublication": {
+      "description": "PrivatePublication",
+      "schema": {
+        "$ref": "#/definitions/PrivatePublication"
       }
     },
     "Project": {

@@ -96,12 +96,16 @@ func (im *importer) author(ctx context.Context, u *github.User) (posterID int64,
 // claimAuthors gives what was imported before its author linked a GitHub account to that person.
 // Reviews stay GitHub's, so linking an account never makes an old approval count here.
 func (im *importer) claimAuthors(ctx context.Context) error {
+	posters := builder.NewCond().And(builder.Eq{"poster_id": user_model.GhostUserID})
+	if im.repo.OriginalServiceType == structs.GithubService && strings.HasPrefix(im.repo.OriginalURL, GitBaseURL) {
+		posters = builder.NewCond() // a migration gives everything to the person who started it
+	}
 	issues := builder.Select("id").From("issue").Where(builder.Eq{"repo_id": im.repo.ID})
 	for table, cond := range map[string]builder.Cond{
 		"issue":   builder.Eq{"repo_id": im.repo.ID},
 		"comment": builder.In("issue_id", issues).And(builder.Eq{"type": issues_model.CommentTypeComment}),
 	} {
-		cond = cond.And(builder.Eq{"poster_id": user_model.GhostUserID})
+		cond = cond.And(posters)
 		var remoteIDs []int64
 		if err := db.GetEngine(ctx).Table(table).Where(cond.And(builder.Neq{"original_author_id": 0})).Distinct("original_author_id").Find(&remoteIDs); err != nil {
 			return err

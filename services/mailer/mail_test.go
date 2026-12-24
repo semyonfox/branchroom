@@ -221,6 +221,14 @@ func TestMailOnlyWhatNeedsYou(t *testing.T) {
 		require.NoError(t, MailParticipantsComment(t.Context(), tc.comment, activities_model.ActionCommentPull, pull, tc.mentions))
 		assert.Equal(t, tc.expected, recipients)
 	}
+
+	// the same comment on a question is an answer
+	require.NoError(t, issues_model.SetIssueIsQuestion(t.Context(), pull, true))
+	recipients = nil
+	question := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: pull.ID})
+	answer := &issues_model.Comment{Type: issues_model.CommentTypeComment, Issue: question, IssueID: question.ID, Poster: doer, PosterID: doer.ID, Content: "text"}
+	require.NoError(t, MailParticipantsComment(t.Context(), answer, activities_model.ActionCommentIssue, question, nil))
+	assert.Equal(t, []string{author.Email}, recipients)
 }
 
 func TestMailsSkipBots(t *testing.T) {

@@ -5,12 +5,16 @@ package mergequeue
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"time"
 
+	actions_model "gitea.dev/models/actions"
+	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	pull_model "gitea.dev/models/pull"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/commitstatus"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/timeutil"
@@ -35,6 +39,7 @@ func (s *queueState) readyBatches(ctx context.Context, built []*QueueEntry, requ
 	var ready, start int
 	var failed []*QueueEntry
 	var silent bool
+	var err error
 	var reason issues_model.MergeQueueRemovalReason
 	for i, entry := range built {
 		if !hasChecks(entry) {
@@ -43,7 +48,6 @@ func (s *queueState) readyBatches(ctx context.Context, built []*QueueEntry, requ
 		state := commitstatus.CommitStatusSuccess
 		var statuses []*git_model.CommitStatus
 		if s.rule.EnableStatusCheck || len(required) > 0 {
-			var err error
 			if statuses, err = pull_service.GetLatestPullCommitStatuses(ctx, s.repo.ID, entry.GroupHeadSHA); err != nil {
 				return nil, err
 			}
@@ -69,7 +73,10 @@ func (s *queueState) readyBatches(ctx context.Context, built []*QueueEntry, requ
 		if batchReason != "" {
 			nextState = util.Iif(entry.State == pull_model.MergeQueueStateQueued, entry.State, pull_model.MergeQueueStateUnmergeable)
 			if inOrder {
-				failed, reason, silent = batch, batchReason, len(statuses) == 0
+				failed, reason = batch, batchReason
+				if silent, err = s.noCheckStarted(ctx, entry, statuses); err != nil {
+					return nil, err
+				}
 			}
 		}
 		if entry.State != nextState {
@@ -87,7 +94,7 @@ func (s *queueState) readyBatches(ctx context.Context, built []*QueueEntry, requ
 		return group, s.requestBatchChecks(ctx, failed) // a fresh run on its own, so a flaky batch can't remove it
 	case len(failed) == 1:
 		return group, s.dropEntry(ctx, ready, reason, "")
-	case silent: // no check answered at all, so testing halves would only wait for the same silence
+	case silent: // no check started at all, so testing halves would only wait for the same silence
 		for i := range failed {
 			if err := s.dropEntry(ctx, ready+len(failed)-1-i, reason, ""); err != nil {
 				return group, err
@@ -96,6 +103,22 @@ func (s *queueState) readyBatches(ctx context.Context, built []*QueueEntry, requ
 		return group, nil
 	}
 	return group, s.splitBatch(ctx, failed)
+}
+
+// noCheckStarted tells a missing runner from a hanging check. Queued Actions jobs post a pending check before any runner takes them
+func (s *queueState) noCheckStarted(ctx context.Context, entry *QueueEntry, statuses []*git_model.CommitStatus) (bool, error) {
+	if slices.ContainsFunc(statuses, func(status *git_model.CommitStatus) bool {
+		return status.CreatorID != user_model.ActionsUserID || !status.State.IsPending()
+	}) {
+		return false, nil
+	}
+	started, err := db.GetEngine(ctx).
+		Where("repo_id = ? AND commit_sha = ? AND created >= ? AND started > 0", s.repo.ID, entry.GroupHeadSHA, entry.ChecksStartedUnix).
+		Exist(new(actions_model.ActionRunJob))
+	if err != nil {
+		return false, fmt.Errorf("noCheckStarted: %w", err)
+	}
+	return !started, nil
 }
 
 // splitBatch tests the first half on its own, the second half follows once that has landed

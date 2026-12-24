@@ -3,14 +3,14 @@ import type {DecorationSet, EditorView} from '@codemirror/view';
 import type {CodemirrorModules} from './main.ts';
 
 export type ConflictSegment = {text?: string, conflict?: boolean, ours?: string, theirs?: string};
-export type ConflictChoice = 'ours' | 'theirs' | 'both';
+export type ConflictChoice = 'ours' | 'theirs' | 'both' | 'swapped';
 
 // the lines of our side are [from, mid), the ones of the other side are [mid, to). The document has no marker lines
 export type ConflictRegion = {id: number, from: number, mid: number, to: number, edited: boolean};
 
 export type ConflictTexts = {
   fromOurs: string, fromTheirs: string,
-  keepOurs: string, keepTheirs: string, keepBoth: string, keepEdit: string,
+  keepOurs: string, keepTheirs: string, keepBoth: string, keepSwapped: string, keepEdit: string,
   number: string, // with %d
   noLines: string,
 };
@@ -79,6 +79,11 @@ export function conflictEditing(cm: CodemirrorModules, initial: ConflictRegion[]
     let changes = view.state.changes();
     if (choice === 'ours') changes = view.state.changes({from: mid, to});
     else if (choice === 'theirs') changes = view.state.changes({from, to: mid});
+    else if (choice === 'swapped') {
+      const [ours, theirs] = [view.state.sliceDoc(from, mid), view.state.sliceDoc(mid, to)];
+      const swapped = theirs.endsWith('\n') ? theirs + ours : `${theirs}\n${ours.replace(/\n$/, '')}`; // the file's last line may have no newline
+      changes = view.state.changes({from, to, insert: swapped});
+    }
     const doc = changes.apply(view.state.doc);
     const rest = regions.filter((item) => item.id !== id).map((item) => ({...mapRegion(item, changes, doc), edited: item.edited}));
     view.dispatch({
@@ -95,6 +100,7 @@ export function conflictEditing(cm: CodemirrorModules, initial: ConflictRegion[]
     id: number;
     side: 'ours' | 'theirs';
     empty: boolean;
+    otherEmpty: boolean;
     edited: boolean;
 
     constructor(region: ConflictRegion, side: 'ours' | 'theirs') {
@@ -102,11 +108,12 @@ export function conflictEditing(cm: CodemirrorModules, initial: ConflictRegion[]
       this.id = region.id;
       this.side = side;
       this.empty = side === 'ours' ? region.from === region.mid : region.mid === region.to;
+      this.otherEmpty = side === 'ours' ? region.mid === region.to : region.from === region.mid;
       this.edited = region.edited;
     }
 
     override eq(other: SideWidget) {
-      return this.id === other.id && this.side === other.side && this.empty === other.empty && this.edited === other.edited;
+      return this.id === other.id && this.side === other.side && this.empty === other.empty && this.otherEmpty === other.otherEmpty && this.edited === other.edited;
     }
 
     override toDOM(view: EditorView) {
@@ -131,6 +138,7 @@ export function conflictEditing(cm: CodemirrorModules, initial: ConflictRegion[]
       const choices: Array<[ConflictChoice, string]> = [
         ['ours', texts.keepOurs], ['theirs', texts.keepTheirs], ['both', this.edited ? texts.keepEdit : texts.keepBoth],
       ];
+      if (!this.edited && !this.empty && !this.otherEmpty) choices.push(['swapped', texts.keepSwapped]);
       for (const [choice, label] of choices) {
         const button = document.createElement('button');
         button.type = 'button';

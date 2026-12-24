@@ -40,7 +40,7 @@ A classic token needs the `repo` scope. A fine-grained token needs read access t
 - GitHub's maintain role becomes write and triage becomes read.
 - Required status checks from GitHub Actions are renamed to match how checks are named here, which is `workflow / job (event)`.
 - Rulesets are not copied, only branch protection rules. The report lists them.
-- There are no environments here, so their secrets, variables and approval rules are not copied.
+- Environments are not copied. The report lists them. Create them here under **Settings**, **Actions**, **Environments** and enter their secrets, variables and approval rules again.
 - The report also lists organisation secrets and variables the repository uses.
 
 ## From Gitea, Forgejo and Codeberg

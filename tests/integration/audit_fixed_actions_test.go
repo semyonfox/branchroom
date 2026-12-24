@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
 	actions_model "gitea.dev/models/actions"
@@ -15,6 +16,7 @@ import (
 	branchroom_model "gitea.dev/models/branchroom"
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
+	packages_model "gitea.dev/models/packages"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
@@ -28,6 +30,8 @@ import (
 	"gitea.dev/modules/test"
 	"gitea.dev/services/automerge"
 	"gitea.dev/services/automergequeue"
+	packages_service "gitea.dev/services/packages"
+	"gitea.dev/services/privatearea"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -75,6 +79,18 @@ func TestAuditLogFixedActions(t *testing.T) {
 		}
 		pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{BaseRepoID: 1, Index: 3})
 		var remembered *http.Cookie
+
+		headSHA, err := git.GetFullCommitID(t.Context(), repo, "refs/heads/main")
+		require.NoError(t, err)
+		scan := &branchroom_model.Scan{RepoID: repo.ID, ReporterID: 2, Ref: "refs/heads/main", Source: "scanner", HeadSHA: headSHA}
+		require.NoError(t, db.Insert(t.Context(), scan))
+		finding := &branchroom_model.Finding{ScanID: scan.ID, Fingerprint: strings.Repeat("a", 64), State: branchroom_model.FindingOpen, Severity: branchroom_model.FindingError}
+		require.NoError(t, db.Insert(t.Context(), finding))
+		setFinding := func(state string) func(*testing.T) {
+			return apiCall("PATCH", fmt.Sprintf("user2/audited/findings/%d", finding.ID), map[string]string{"state": state}, http.StatusOK)
+		}
+		var areaParent *repo_model.Repository
+		var area *branchroom_model.Area
 
 		for _, tc := range []struct {
 			action audit_model.Action
@@ -150,6 +166,25 @@ func TestAuditLogFixedActions(t *testing.T) {
 				agent := unittest.AssertExistsAndLoadBean(t, &branchroom_model.TaskAgent{RepoID: repo.ID, UserID: bot.ID})
 				webPost(fmt.Sprintf("/user2/audited/settings/agents/%d/delete", agent.ID), nil, http.StatusOK)(t)
 			}},
+			{audit_model.RepositoryFindingDismiss, setFinding("dismissed")},
+			{audit_model.RepositoryFindingReopen, setFinding("open")},
+			{audit_model.UserPackageVisibility, func(t *testing.T) {
+				pkg := &packages_model.Package{OwnerID: 2, RepoID: 2, Type: packages_model.TypeGeneric, Name: "audited", LowerName: "audited"} // closed like its private repository
+				require.NoError(t, db.Insert(t.Context(), pkg))
+				for range 2 {
+					require.NoError(t, packages_service.SetPackageClosed(t.Context(), pkg, false, user2))
+				}
+			}},
+			{audit_model.PrivateAreaCreate, func(t *testing.T) {
+				areaParent, area = newPrivateArea(t, privatearea.CreateOptions{Name: "audited", Role: branchroom_model.AreaRoleRead})
+			}},
+			{audit_model.PrivateAreaPersonSet, func(t *testing.T) {
+				require.NoError(t, privatearea.SetPerson(t.Context(), areaParent, area, user2, user2, branchroom_model.AreaRolePublish, 0))
+			}},
+			{audit_model.PrivateAreaPersonRemove, func(t *testing.T) {
+				require.NoError(t, privatearea.RemovePerson(t.Context(), area, user2, user2.ID))
+			}},
+			{audit_model.PrivateAreaDelete, func(t *testing.T) { require.NoError(t, privatearea.Delete(t.Context(), area, user2)) }},
 			{audit_model.PullRequestAutoMergeSchedule, func(t *testing.T) {
 				require.NoError(t, automerge.ScheduleAutoMerge(t.Context(), user2, pr, repo_model.MergeStyleMerge, "", "", false))
 			}},

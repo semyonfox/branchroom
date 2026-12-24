@@ -11,6 +11,7 @@ import (
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/repository"
+	"gitea.dev/modules/setting"
 	notify_service "gitea.dev/services/notify"
 )
 
@@ -20,8 +21,13 @@ type areaNotifier struct {
 
 var _ notify_service.Notifier = &areaNotifier{}
 
-func Init() error {
+func Init(ctx context.Context) error {
 	notify_service.RegisterNotifier(&areaNotifier{})
+	if setting.Branchroom.PrivateAreas {
+		if _, err := ensureHolder(ctx); err != nil { // a runner can be registered for it before the first area exists
+			log.Error("Init: private areas can't be used: %v", err)
+		}
+	}
 	return nil
 }
 
@@ -35,6 +41,10 @@ func syncAfterPush(ctx context.Context, repo *repo_model.Repository) {
 }
 
 func (*areaNotifier) PushCommits(ctx context.Context, _ *user_model.User, repo *repo_model.Repository, _ *repository.PushUpdateOptions, _ *repository.PushCommits) {
+	syncAfterPush(ctx, repo)
+}
+
+func (*areaNotifier) ChangeDefaultBranch(ctx context.Context, repo *repo_model.Repository) {
 	syncAfterPush(ctx, repo)
 }
 

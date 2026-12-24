@@ -19,9 +19,9 @@ import (
 	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/commitstatus"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/timeutil"
-	inbox_service "gitea.dev/services/inbox"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
@@ -396,7 +396,7 @@ func TestAPIInboxState(t *testing.T) {
 	apply("done")
 	assert.NotContains(t, read("yours"), item.ID)
 	assert.Contains(t, read("done"), item.ID)
-	state := new(inbox_service.UserInboxState)
+	state := new(issues_model.UserInboxState)
 	exists, err := db.GetEngine(t.Context()).Where("user_id = ? AND issue_id = ?", 2, item.ID).Get(state)
 	require.NoError(t, err)
 	require.True(t, exists)
@@ -407,8 +407,46 @@ func TestAPIInboxState(t *testing.T) {
 	apply("snooze-day")
 	assert.NotContains(t, read("yours"), item.ID)
 	assert.Contains(t, read("snoozed"), item.ID)
-	_, err = db.GetEngine(t.Context()).Where("user_id = ? AND issue_id = ?", 2, item.ID).Cols("snoozed_until").Update(&inbox_service.UserInboxState{SnoozedUntil: 1})
+	_, err = db.GetEngine(t.Context()).Where("user_id = ? AND issue_id = ?", 2, item.ID).Cols("snoozed_until").Update(&issues_model.UserInboxState{SnoozedUntil: 1})
 	require.NoError(t, err)
 	assert.Contains(t, read("yours"), item.ID)
 	assert.NotContains(t, read("snoozed"), item.ID)
+
+	// a check that fails after an own pull request was marked done brings it back
+	item = unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 3})
+	_, err = db.GetEngine(t.Context()).ID(item.ID).Cols("is_closed", "poster_id").Update(&issues_model.Issue{PosterID: 2})
+	require.NoError(t, err)
+	require.Contains(t, read("needs"), item.ID)
+	apply("done")
+	require.NotContains(t, read("needs"), item.ID)
+	status := api.CreateStatusOption{State: commitstatus.CommitStatusFailure, Context: "ci"}
+	head := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo1/pulls/3").AddTokenAuth(token), http.StatusOK), &api.PullRequest{}).Head.Sha
+	MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/statuses/"+head, status).AddTokenAuth(token), http.StatusCreated)
+	assert.Contains(t, read("needs"), item.ID)
+
+	_, err = db.GetEngine(t.Context()).ID(item.RepoID).Cols("is_archived").Update(&repo_model.Repository{IsArchived: true})
+	require.NoError(t, err)
+	assert.NotContains(t, read("needs"), item.ID, "nothing can be done in an archived repository")
+}
+
+func TestNotificationAfterLosingIssues(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	// user4 keeps the code of the private org3/repo3 and loses its issues
+	require.NoError(t, db.Insert(t.Context(), &activities_model.Notification{UserID: 4, RepoID: 3, IssueID: 6, Status: activities_model.NotificationStatusUnread, Source: activities_model.NotificationSourceIssue, UpdatedBy: 2}))
+	session := loginUser(t, "user4")
+	token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeReadNotification)
+	read := func() (web, rest string) {
+		return session.MakeRequest(t, NewRequest(t, "GET", "/notifications"), http.StatusOK).Body.String(),
+			MakeRequest(t, NewRequest(t, "GET", "/api/v1/notifications").AddTokenAuth(token), http.StatusOK).Body.String()
+	}
+	web, rest := read()
+	assert.Contains(t, web, "issue6")
+	assert.Contains(t, rest, "issue6")
+	_, err := db.Exec(t.Context(), "UPDATE team SET authorize = ? WHERE id = ?", perm_model.AccessModeNone, 2)
+	require.NoError(t, err)
+	_, err = db.GetEngine(t.Context()).In("type", unit.TypeIssues, unit.TypePullRequests).Delete(&organization.TeamUnit{TeamID: 2})
+	require.NoError(t, err)
+	web, rest = read()
+	assert.NotContains(t, web, "issue6")
+	assert.NotContains(t, rest, "issue6")
 }

@@ -33,10 +33,11 @@
 				</a>
 			{{end}}
 			{{if and .PageIsPullFiles $.SignedUserID (not .DiffNotAvailable)}}
-				<div class="tw-flex tw-items-center tw-flex-col tw-whitespace-nowrap tw-mr-1 tw-min-w-0">
-					<label class="gt-ellipsis tw-max-w-full" for="viewed-files-summary" id="viewed-files-summary-label" data-text-changed-template="{{ctx.Locale.Tr "repo.pulls.viewed_files_label"}}">
+				<div class="diff-viewed-summary tw-flex tw-items-center tw-flex-col tw-whitespace-nowrap tw-mr-1 tw-min-w-0">
+					<label class="not-mobile gt-ellipsis tw-max-w-full" for="viewed-files-summary" id="viewed-files-summary-label" data-text-changed-template="{{ctx.Locale.Tr "repo.pulls.viewed_files_label"}}">
 						{{ctx.Locale.Tr "repo.pulls.viewed_files_label" .NumViewedFiles .DiffShortStat.NumFiles}}
 					</label>
+					<label class="only-mobile tw-text-12" for="viewed-files-summary" id="viewed-files-summary-short" data-text-changed-template="{{ctx.Locale.Tr "repo.pulls.viewed_files_short"}}">{{ctx.Locale.Tr "repo.pulls.viewed_files_short" .NumViewedFiles .DiffShortStat.NumFiles}}</label>
 					<progress class="tw-max-w-full" id="viewed-files-summary" value="{{.NumViewedFiles}}" max="{{.DiffShortStat.NumFiles}}"></progress>
 				</div>
 			{{end}}

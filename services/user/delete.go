@@ -72,6 +72,13 @@ func deleteUser(ctx context.Context, u *user_model.User, purge bool) (err error)
 	}
 	// ***** END: Follow *****
 
+	// IDs can be used again after a restore, so nothing that gives access may outlive the account
+	if _, err = e.Where(builder.In("token_id", builder.Select("id").From("access_token").Where(builder.Eq{"uid": u.ID}))).Delete(new(branchroom_model.TokenIdentity)); err != nil {
+		return err
+	}
+	if err = branchroom_model.RevokeGrantsOfDeleted(ctx, branchroom_model.SubjectTypeUser, u.ID); err != nil {
+		return err
+	}
 	if err = db.DeleteBeans(ctx,
 		&auth_model.AccessToken{UID: u.ID},
 		&repo_model.Collaboration{UserID: u.ID},
@@ -102,8 +109,13 @@ func deleteUser(ctx context.Context, u *user_model.User, purge bool) (err error)
 		&auth_model.WebAuthnCredential{UserID: u.ID},
 		&activities_model.Notification{UserID: u.ID},
 		&issues_model.IssueWatch{UserID: u.ID},
+		&issues_model.UserInboxState{UserID: u.ID},
+		&actions_model.ActionEnvironmentToken{CreatedByID: u.ID},
 	); err != nil {
 		return fmt.Errorf("deleteBeans: %w", err)
+	}
+	if err := repo_model.ForgetGitHubTokensOf(ctx, u.ID); err != nil {
+		return err
 	}
 	if err := actions_model.DeleteRunnerGroupsByOwner(ctx, u.ID); err != nil {
 		return err

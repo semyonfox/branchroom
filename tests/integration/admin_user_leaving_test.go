@@ -35,7 +35,7 @@ import (
 func TestAdminUserLeaving(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 	defer test.MockVariableValue(&setting.Audit.RecordOutput, setting.AuditRecordOutputDatabase)()
-	defer test.MockVariableValue(&setting.Branchroom.Enabled, true)()
+	defer test.MockVariableValue(&setting.Branchroom.PrivateAreas, true)()
 
 	leaver := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "user4"})
 	admin := loginUser(t, "user1")
@@ -71,7 +71,10 @@ func TestAdminUserLeaving(t *testing.T) {
 	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
 	require.NoError(t, pull_model.ScheduleAutoMerge(ctx, leaver, pr.ID, repo_model.MergeStyleMerge, "", false))
 	require.NoError(t, db.Insert(ctx,
+		&repo_model.GitHubSync{RepoID: 1, ConnectedByID: leaver.ID, Token: "sealed"},
 		&auth_model.OAuth2Grant{UserID: leaver.ID, ApplicationID: app.ID},
+		&repo_model.GitHubAccount{UserID: leaver.ID, RemoteID: 1, Login: "leaver", Token: "sealed"},
+		&branchroom_model.ReportReader{RepoID: 1, UserID: leaver.ID},
 		&auth_model.WebAuthnCredential{UserID: leaver.ID, Name: "passkey", LowerName: "passkey", CredentialID: []byte("leaving")},
 		&asymkey_model.PublicKey{OwnerID: leaver.ID, Name: "laptop", Fingerprint: "SHA256:leaving", Content: "ssh-ed25519 AAAA", Mode: perm.AccessModeWrite, Type: asymkey_model.KeyTypeUser},
 		&pull_model.MergeQueueEntry{RepoID: 1, BaseBranch: "master", PullID: 5, EnqueuerID: leaver.ID, HeadSHA: "x", State: pull_model.MergeQueueStateQueued},

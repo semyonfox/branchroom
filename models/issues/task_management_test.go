@@ -15,6 +15,7 @@ import (
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/unittest"
+	user_model "gitea.dev/models/user"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -82,10 +83,22 @@ func TestSubIssuesLifecycleAndInvariants(t *testing.T) {
 	_, err = db.GetEngine(ctx).ID(2).Cols("is_closed").Update(&issues_model.Issue{IsClosed: true})
 	require.NoError(t, err)
 
-	summaries, err := issues_model.GetSubIssueSummaries(ctx, []int64{1, 999})
+	summaries, err := issues_model.GetSubIssueSummaries(ctx, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5}), []int64{1, 999})
 	require.NoError(t, err)
 	assert.Equal(t, issues_model.SubIssueSummary{Total: 2, Completed: 1}, summaries[1])
 	assert.Zero(t, summaries[999].Total)
+
+	// issue 4 is in the private user2/repo2
+	require.NoError(t, issues_model.AddSubIssue(ctx, 1, 4))
+	for doerID, total := range map[int64]int{0: 2, 5: 2, 2: 3} {
+		var doer *user_model.User
+		if doerID != 0 {
+			doer = unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: doerID})
+		}
+		summaries, err = issues_model.GetSubIssueSummaries(ctx, doer, []int64{1})
+		require.NoError(t, err)
+		assert.Equal(t, total, summaries[1].Total, "user %d", doerID)
+	}
 
 	require.NoError(t, issues_model.RemoveSubIssue(ctx, 1, 2))
 	assert.ErrorIs(t, issues_model.RemoveSubIssue(ctx, 1, 2), issues_model.ErrSubIssueNotExist)

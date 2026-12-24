@@ -169,6 +169,13 @@ func RevokeGrant(ctx context.Context, grantID, revokedByID int64, now timeutil.T
 	return nil
 }
 
+// RevokeGrantsOfDeleted ends every grant to a deleted user or team, the rows stay as history.
+func RevokeGrantsOfDeleted(ctx context.Context, subjectType SubjectType, subjectID int64) error {
+	_, err := db.GetEngine(ctx).Where("subject_type = ? AND subject_id = ? AND revoked_unix = 0", subjectType, subjectID).
+		Cols("revoked_unix").Update(&Grant{RevokedUnix: timeutil.TimeStampNow()})
+	return err
+}
+
 // UserAccess describes a direct or inherited active grant for offboarding.
 type UserAccess struct {
 	Grant           `xorm:"extends"`

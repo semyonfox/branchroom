@@ -58,6 +58,9 @@ func prepareHomeInbox(ctx *context.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := prepareInboxItems(ctx, inbox); err != nil {
+		return err
+	}
 	ctx.Data["Inbox"] = inbox
 	ctx.Data["InboxViews"] = inbox_service.Views
 	return nil

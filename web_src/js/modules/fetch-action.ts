@@ -54,6 +54,11 @@ function toggleLoadingIndicator(el: HTMLElement, opt: FetchActionOpts, isLoading
       // for button or input element, we can directly disable it, it looks better than adding a loading spinner
       if ('disabled' in indicatorEl) {
         indicatorEl.disabled = true;
+        const busyText = indicatorEl.getAttribute('data-busy-text');
+        if (busyText) {
+          indicatorEl.setAttribute('data-idle-text', indicatorEl.textContent.trim());
+          indicatorEl.textContent = busyText;
+        }
       } else {
         indicatorEl.classList.add('is-loading');
         if (indicatorEl.clientHeight < 50) indicatorEl.classList.add('loading-icon-2px');
@@ -61,6 +66,8 @@ function toggleLoadingIndicator(el: HTMLElement, opt: FetchActionOpts, isLoading
     } else {
       if ('disabled' in indicatorEl) {
         indicatorEl.disabled = false;
+        const idleText = indicatorEl.getAttribute('data-idle-text');
+        if (idleText) indicatorEl.textContent = idleText;
       } else {
         indicatorEl.classList.remove('is-loading', 'loading-icon-2px');
       }
@@ -79,8 +86,12 @@ export function handleFetchActionSuccessJson(el: HTMLElement, respJson: {redirec
   }
 }
 
+function isJsonResponse(resp: Response) {
+  return Boolean(resp.headers.get('content-type')?.includes('application/json'));
+}
+
 async function handleFetchActionSuccess(el: HTMLElement, opt: FetchActionOpts, resp: Response) {
-  const isRespJson = resp.headers.get('content-type')?.includes('application/json');
+  const isRespJson = isJsonResponse(resp);
   const respText = await resp.text();
   const respJson = isRespJson ? JSON.parse(respText) : null;
   if (isRespJson) {
@@ -184,7 +195,13 @@ export async function performFetchActionRequest(el: HTMLElement, opt: FetchActio
 export async function performFetchAction(el: HTMLElement, opt: FetchActionOpts) {
   if (!await confirmFetchAction(opt.formSubmitter ?? el)) return;
   const resp = await performFetchActionRequest(el, opt);
-  if (resp) await handleFetchActionSuccess(el, opt, resp);
+  if (!resp) return;
+  if (isJsonResponse(resp)) {
+    // the browser is about to load another page, stay busy until it is there or the user comes back to this one
+    toggleLoadingIndicator(el, opt, true);
+    window.addEventListener('pageshow', () => toggleLoadingIndicator(el, opt, false), {once: true});
+  }
+  await handleFetchActionSuccess(el, opt, resp);
 }
 
 type SubmitFormFetchActionOpts = {
@@ -221,7 +238,7 @@ function prepareFormFetchActionOpts(formEl: HTMLFormElement, opts: SubmitFormFet
     url: reqUrl,
     data: reqBody,
     formSubmitter: opts.formSubmitter,
-    loadingIndicator: '$this', // for form submit, by default, the loading indicator is the whole form
+    loadingIndicator: formEl.getAttribute('data-fetch-indicator') ?? '$this', // for form submit, by default, the loading indicator is the whole form
     successSync: formEl.getAttribute('data-fetch-sync') ?? '', // by default, no fetch sync for form submit
   };
 }

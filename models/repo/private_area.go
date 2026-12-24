@@ -73,3 +73,12 @@ func (repo *Repository) PrivateArea(ctx context.Context) (*PrivateAreaInfo, erro
 	}
 	return &PrivateAreaInfo{Area: area, Parent: parent}, nil
 }
+
+// ShownName is the full name, or for a private area the public repository and the name people gave the area.
+func (repo *Repository) ShownName(ctx context.Context) (string, error) {
+	area, err := repo.PrivateArea(ctx)
+	if err != nil || area == nil {
+		return repo.FullName(), err
+	}
+	return area.Parent.FullName() + " / " + area.Name, nil
+}

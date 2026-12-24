@@ -13,7 +13,9 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	repo_model "gitea.dev/models/repo"
@@ -22,6 +24,7 @@ import (
 	"gitea.dev/modules/secret"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/timeutil"
+	"gitea.dev/modules/util"
 
 	"github.com/google/go-github/v93/github"
 	lru "github.com/hashicorp/golang-lru/v2"
@@ -38,6 +41,9 @@ var (
 	ErrTokenRejected = errors.New("GitHub rejected the token")
 	ErrNotFound      = errors.New("the GitHub repository was not found, or the token can not read it")
 	ErrForbidden     = errors.New("the token is not allowed to do this on GitHub")
+	errNoToken       = util.NewInvalidArgumentErrorf("the token was deleted together with the access of the person who connected this repository, connect it again")
+	errReplaced      = util.NewInvalidArgumentErrorf("another repository on GitHub has this name now, nothing is synced with it until you connect it again")
+	errGone          = errors.New("it was deleted on GitHub or moved to another repository there")
 )
 
 // rateLimitError carries when GitHub accepts requests again
@@ -126,14 +132,31 @@ func (t *politeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return resp, nil
 }
 
+var repoPath = regexp.MustCompile(`/repos/[^/]+/[^/]+$`)
+
+// checkRedirect finds a renamed repository again and follows nothing else. GitHub also redirects from an issue that was
+// transferred, and a write that follows would end up in another repository, or as a read that looks like it worked.
+func checkRedirect(_ *http.Request, via []*http.Request) error {
+	if len(via) < 5 && via[0].Method == http.MethodGet && repoPath.MatchString(via[0].URL.Path) {
+		return nil
+	}
+	return http.ErrUseLastResponse
+}
+
 func newClient(token string) (*github.Client, error) {
+	if token == "" || strings.ContainsFunc(token, func(r rune) bool { return r <= ' ' || r > '~' }) {
+		return nil, ErrTokenRejected // it could not even be sent
+	}
 	// the migration egress policy applies blocked hosts and the allow list on every connection
 	transport := &politeTransport{next: egress.NewMigrationPolicy().WrapTransport(policy.DefaultHTTPTransport())}
-	httpClient := &http.Client{Transport: transport, Timeout: time.Minute}
+	httpClient := &http.Client{Transport: transport, Timeout: time.Minute, CheckRedirect: checkRedirect}
 	return github.NewClient(github.WithHTTPClient(httpClient), github.WithAuthToken(token), github.WithEnterpriseURLs(APIBaseURL, APIBaseURL))
 }
 
 func clientFor(s *repo_model.GitHubSync) (*github.Client, error) {
+	if s.Token == "" {
+		return nil, errNoToken
+	}
 	token, err := decrypt(s.Token)
 	if err != nil {
 		return nil, fmt.Errorf("clientFor: %w", err)
@@ -173,6 +196,9 @@ func classify(err error) error {
 		}
 		return &rateLimitError{until: time.Now().Add(wait)}
 	}
+	if _, ok := errors.AsType[*github.RedirectionError](err); ok {
+		return errGone
+	}
 	var resp *github.ErrorResponse
 	if errors.As(err, &resp) && resp.Response != nil {
 		switch resp.Response.StatusCode {
@@ -182,8 +208,19 @@ func classify(err error) error {
 			return ErrNotFound
 		case http.StatusForbidden:
 			return ErrForbidden
+		case http.StatusGone:
+			return errGone
+		case http.StatusTooManyRequests:
+			wait, _ := strconv.Atoi(resp.Response.Header.Get("Retry-After"))
+			return &rateLimitError{until: time.Now().Add(max(time.Minute, time.Duration(wait)*time.Second))}
 		}
-		return fmt.Errorf("GitHub answered %d: %s", resp.Response.StatusCode, resp.Message)
+		messages := []string{resp.Message}
+		for _, detail := range resp.Errors {
+			if detail.Message != "" {
+				messages = append(messages, detail.Message)
+			}
+		}
+		return fmt.Errorf("GitHub answered %d: %s", resp.Response.StatusCode, strings.Join(messages, ", "))
 	}
 	return err
 }
@@ -193,6 +230,42 @@ func pausedUntil(err error) (timeutil.TimeStamp, bool) {
 		return timeutil.TimeStamp(rate.until.Unix()), true
 	}
 	return 0, false
+}
+
+// refusedOutright says that GitHub certainly did not store what it was sent
+func refusedOutright(err error) bool {
+	if resp, ok := errors.AsType[*github.ErrorResponse](err); ok && resp.Response != nil {
+		return resp.Response.StatusCode >= 400 && resp.Response.StatusCode < 500
+	}
+	_, redirected := errors.AsType[*github.RedirectionError](err)
+	_, paused := pausedUntil(classify(err))
+	return redirected || paused
+}
+
+// openRepo starts everything that talks to a connected repository. It follows a rename on GitHub, and refuses when the
+// name belongs to another repository now or when people there could see what is private here.
+func openRepo(ctx context.Context, s *repo_model.GitHubSync, repo *repo_model.Repository, mode repo_model.GitHubSyncMode) (*github.Client, *github.Repository, error) {
+	client, err := clientFor(s)
+	if err != nil {
+		return nil, nil, err
+	}
+	gh, err := remoteRepo(ctx, client, s)
+	if err != nil {
+		return nil, nil, err
+	}
+	if s.RemoteID != 0 && s.RemoteID != gh.GetID() {
+		return nil, nil, errReplaced
+	}
+	if s.RemoteID == 0 || s.FullName() != gh.GetFullName() {
+		if s.Owner, s.Name, err = parseName(gh.GetFullName()); err != nil {
+			return nil, nil, err
+		}
+		s.RemoteID = gh.GetID()
+		if err := repo_model.UpdateGitHubSyncCols(ctx, s, "owner", "name", "remote_id"); err != nil {
+			return nil, nil, err
+		}
+	}
+	return client, gh, checkWritable(ctx, mode, repo, gh)
 }
 
 // remoteRepo is what sync needs to know about the GitHub repository before it writes there

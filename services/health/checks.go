@@ -244,7 +244,7 @@ func checkQueues(ctx context.Context, locale translation.Locale) ([]Row, error) 
 	}
 	slices.Sort(broken)
 	slices.Sort(stalled)
-	row := Row{Key: "queues", State: OK, Fact: locale.Tr("admin.health.queues.ok", waiting), Link: adminLink("/monitor/queue")}
+	row := Row{Key: "queues", State: OK, Fact: locale.TrN(waiting, "admin.health.queues.ok_1", "admin.health.queues.ok_n", waiting), Link: adminLink("/monitor/queue")}
 	switch {
 	case len(broken) > 0:
 		row.State, row.Fact, row.Next = Broken, locale.Tr("admin.health.queues.broken", someNames(broken), brokenErr.Error()), locale.Tr("admin.health.queues.broken.next")
@@ -368,9 +368,9 @@ func checkGitHubSync(ctx context.Context, locale translation.Locale) ([]Row, err
 	if err != nil {
 		return nil, err
 	}
-	row := Row{Key: "github_sync", State: OK, Fact: locale.Tr("admin.health.github_sync.ok", len(repos))}
+	row := Row{Key: "github_sync", State: OK, Fact: locale.TrN(len(repos), "admin.health.github_sync.ok_1", "admin.health.github_sync.ok_n", len(repos))}
 	if !setting.Mirror.Enabled {
-		row.State, row.Fact, row.Next = Broken, locale.Tr("admin.health.github_sync.disabled", len(repos)), locale.Tr("admin.health.github_sync.disabled.next")
+		row.State, row.Fact, row.Next = Broken, locale.TrN(len(repos), "admin.health.github_sync.disabled_1", "admin.health.github_sync.disabled_n", len(repos)), locale.Tr("admin.health.github_sync.disabled.next")
 		return []Row{row}, nil
 	}
 	var failed []string
@@ -473,7 +473,7 @@ func checkSignIn(ctx context.Context, locale translation.Locale) ([]Row, error) 
 				return nil, err
 			}
 			if count > 0 {
-				row.State, row.Fact, row.Next = Warn, locale.Tr("admin.health.sign_in.no_refresh", count, source.Name), locale.Tr("admin.health.sign_in.no_refresh.next")
+				row.State, row.Fact, row.Next = Warn, locale.TrN(count, "admin.health.sign_in.no_refresh_1", "admin.health.sign_in.no_refresh_n", count, source.Name), locale.Tr("admin.health.sign_in.no_refresh.next")
 			}
 		}
 		rows = append(rows, row)

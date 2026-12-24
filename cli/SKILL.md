@@ -19,7 +19,7 @@ Read with `--json` and parse that, not the text output:
 - `cearta queue` for the merge queue in landing order
 - `cearta api '/repos/{owner}/{repo}/pulls/N/findings'` for what bots and scanners found on a pull request
 
-`cearta clone OWNER/NAME` also fetches the private branches and folders this account may see. Work on a branch that starts with `private/` is private: `cearta pr create` opens its pull request where only the named people see it. Never push such work under another branch name, and leave publishing it to a person.
+`cearta clone OWNER/NAME` also fetches the private branches and folders this account may see. Work on a branch that starts with `private/` is private: `cearta pr create` opens its pull request where only the named people see it. Never push such work under another branch name, and leave publishing it to a person. `cearta pr publish --json` shows the commit that would become public, its tests and the `blocker`, `cearta pr publish --prepare -m "..."` makes that commit.
 
 Work on an issue:
 

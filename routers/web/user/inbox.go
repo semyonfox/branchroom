@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	issues_model "gitea.dev/models/issues"
+	repo_model "gitea.dev/models/repo"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/templates"
@@ -38,12 +40,61 @@ func renderInbox(ctx *context.Context, view string) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
+	if err := prepareInboxItems(ctx, result); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
 	ctx.Data["PageIsDashboard"] = true
 	ctx.Data["Title"] = ctx.Locale.TrString("inbox.title")
 	ctx.Data["Inbox"] = result
 	ctx.Data["InboxView"] = view
 	ctx.Data["InboxViews"] = inbox_service.Views
 	ctx.HTML(http.StatusOK, templates.TplName("user/inbox/page"))
+}
+
+// prepareInboxItems replaces what only programs should read: the generated names of private areas, and questions sent as issues
+func prepareInboxItems(ctx *context.Context, result *api.Inbox) error {
+	names := map[string]string{}
+	var issues issues_model.IssueList
+	for _, group := range result.Groups {
+		for i := range group.Items {
+			item := &group.Items[i]
+			if item.Kind == "issue" {
+				issues = append(issues, &issues_model.Issue{ID: item.ID})
+			}
+			owner, name, _ := strings.Cut(item.Repo, "/")
+			if owner != repo_model.PrivateAreaOwner {
+				continue
+			}
+			if names[name] == "" {
+				repo, err := repo_model.GetRepositoryByOwnerAndName(ctx, owner, name)
+				if err != nil {
+					return err
+				}
+				if names[name], err = repo.ShownName(ctx); err != nil {
+					return err
+				}
+			}
+			item.Repo = names[name]
+		}
+	}
+	if err := issues.LoadQuestions(ctx); err != nil {
+		return err
+	}
+	questions := container.Set[int64]{}
+	for _, issue := range issues {
+		if issue.Question != nil {
+			questions.Add(issue.ID)
+		}
+	}
+	for _, group := range result.Groups {
+		for i := range group.Items {
+			if group.Items[i].Kind == "issue" && questions.Contains(group.Items[i].ID) {
+				group.Items[i].Kind = "question"
+			}
+		}
+	}
+	return nil
 }
 
 func InboxAction(ctx *context.Context) {

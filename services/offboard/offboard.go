@@ -60,13 +60,17 @@ var steps = []step{
 	}},
 	{"tokens", countRows[auth_model.AccessToken]("uid"), endTokens},
 	{"keys", countRows[asymkey_model.PublicKey]("owner_id"), endKeys},
+	{"github_tokens", countGitHubTokens, endGitHubTokens},
 	{"passkeys", countRows[auth_model.WebAuthnCredential]("user_id"), endPasskeys},
 	{"applications", countApplications, endApplications},
 	{"private_areas", countPrivateAreas, func(ctx context.Context, doer, u *user_model.User) error {
-		if !setting.Branchroom.Enabled {
+		if !setting.Branchroom.Enabled && !setting.Branchroom.PrivateAreas {
 			return nil
 		}
 		return branchroom_service.RevokeAllDirectUserGrants(ctx, u.ID, branchroom_service.ActorFromUser(doer))
+	}},
+	{"report_readers", countRows[branchroom_model.ReportReader]("user_id"), func(ctx context.Context, _, u *user_model.User) error {
+		return db.DeleteBeans(ctx, &branchroom_model.ReportReader{UserID: u.ID})
 	}},
 	{"merges", countMerges, endMerges},
 	{"environment_tokens", countRows[actions_model.ActionEnvironmentToken]("created_by_id"), endEnvironmentTokens},
@@ -85,7 +89,7 @@ type Access struct {
 
 // HasHelp tells the page which kinds need a line of explanation
 func (a Access) HasHelp() bool {
-	return slices.Contains([]string{"sessions", "applications", "private_areas", "organisations"}, a.Key)
+	return slices.Contains([]string{"sessions", "github_tokens", "applications", "private_areas", "organisations"}, a.Key)
 }
 
 // FindAccess lists what the button would end
@@ -137,6 +141,15 @@ func countRows[T any](column string) func(context.Context, *user_model.User) (in
 	return func(ctx context.Context, u *user_model.User) (int64, error) {
 		return db.GetEngine(ctx).Where(builder.Eq{column: u.ID}).Count(new(T))
 	}
+}
+
+func countGitHubTokens(ctx context.Context, u *user_model.User) (int64, error) {
+	accounts, err := countRows[repo_model.GitHubAccount]("user_id")(ctx, u)
+	if err != nil {
+		return 0, err
+	}
+	projects, err := db.GetEngine(ctx).Where(builder.Eq{"connected_by_id": u.ID}.And(builder.Neq{"token": ""})).Count(new(repo_model.GitHubSync))
+	return accounts + projects, err
 }
 
 func countSignIn(_ context.Context, u *user_model.User) (int64, error) {
@@ -232,7 +245,7 @@ func endApplications(ctx context.Context, doer, u *user_model.User) error {
 }
 
 func countPrivateAreas(ctx context.Context, u *user_model.User) (count int64, err error) {
-	if !setting.Branchroom.Enabled {
+	if !setting.Branchroom.Enabled && !setting.Branchroom.PrivateAreas {
 		return 0, nil
 	}
 	grants, err := branchroom_model.FindUserAccess(ctx, u.ID)
@@ -242,6 +255,21 @@ func countPrivateAreas(ctx context.Context, u *user_model.User) (count int64, er
 		}
 	}
 	return count, err
+}
+
+// endGitHubTokens drops the tokens the person pasted, which would keep sending comments and commits to GitHub
+func endGitHubTokens(ctx context.Context, doer, u *user_model.User) error {
+	if err := repo_model.ForgetGitHubTokensOf(ctx, u.ID); err != nil {
+		return err
+	}
+	if count, err := countRows[repo_model.GitHubAccount]("user_id")(ctx, u); err != nil || count == 0 {
+		return err
+	}
+	if err := repo_model.DeleteGitHubAccount(ctx, u.ID); err != nil {
+		return err
+	}
+	audit.RecordAs(ctx, doer, audit_model.UserGitHubAccountUnlink, u)
+	return nil
 }
 
 func countMerges(ctx context.Context, u *user_model.User) (int64, error) {

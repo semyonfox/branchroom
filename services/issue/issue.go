@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 
+	actions_model "gitea.dev/models/actions"
 	activities_model "gitea.dev/models/activities"
 	branchroom_model "gitea.dev/models/branchroom"
 	"gitea.dev/models/db"
@@ -289,6 +290,19 @@ func deleteIssue(ctx context.Context, issue *issues_model.Issue) ([]string, erro
 			attachmentPaths = append(attachmentPaths, issue.Attachments[i].RelativePath())
 		}
 
+		if issue.IsPull {
+			ofPull := builder.In("pull_id", builder.Select("id").From("pull_request").Where(builder.Eq{"issue_id": issue.ID}))
+			for _, bean := range []any{new(repo_model.GitHubPull), new(repo_model.GitHubMerge), new(branchroom_model.AreaPublication)} {
+				if _, err := db.GetEngine(ctx).Where(ofPull).Delete(bean); err != nil {
+					return nil, err
+				}
+			}
+			// one that still runs goes once its host is cleaned
+			if _, err := db.GetEngine(ctx).Where(ofPull).And("state = ?", actions_model.PreviewStopped).Delete(new(actions_model.Preview)); err != nil {
+				return nil, err
+			}
+		}
+
 		// delete all database data still assigned to this issue
 		if err := db.DeleteBeans(ctx,
 			&issues_model.ContentHistory{IssueID: issue.ID},
@@ -314,6 +328,7 @@ func deleteIssue(ctx context.Context, issue *issues_model.Issue) ([]string, erro
 			&issues_model.IssueTaskMeta{IssueID: issue.ID},
 			&issues_model.IssueFieldValue{IssueID: issue.ID},
 			&issues_model.Question{IssueID: issue.ID},
+			&issues_model.UserInboxState{IssueID: issue.ID},
 		); err != nil {
 			return nil, err
 		}

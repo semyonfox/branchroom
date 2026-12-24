@@ -39,7 +39,9 @@ func UpdateRepositoryLink(ctx context.Context, pkg *packages_model.Package, repo
 	if pkg.RepoID != 0 && !canDoerManagePackage(ctx, pkg, doer) {
 		return util.ErrPermissionDenied
 	}
-	return packages_model.SetRepositoryLink(ctx, pkg.ID, repo.ID)
+	return auditVisibility(ctx, pkg, doer, func() error {
+		return packages_model.SetRepositoryLink(ctx, pkg.ID, repo.ID)
+	})
 }
 
 func LinkToRepository(ctx context.Context, pkg *packages_model.Package, repo *repo_model.Repository, doer *user_model.User) error {
@@ -85,5 +87,7 @@ func UnlinkFromRepository(ctx context.Context, pkg *packages_model.Package, doer
 	if !canDoerManagePackage(ctx, pkg, doer) {
 		return util.ErrPermissionDenied
 	}
-	return packages_model.UnlinkRepository(ctx, pkg.ID)
+	return auditVisibility(ctx, pkg, doer, func() error {
+		return packages_model.UnlinkRepository(ctx, pkg.ID)
+	})
 }

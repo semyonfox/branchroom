@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	branchroom_model "gitea.dev/models/branchroom"
+	"gitea.dev/models/db"
+	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
@@ -74,13 +76,19 @@ func SyncPublic(ctx context.Context, parent *repo_model.Repository, area *branch
 			return nil
 		}
 		current, err := listRefs(ctx, hidden, baseRef.String())
-		if err != nil || current[baseRef.String()] == base {
+		if err != nil || current[baseRef.String()] == base && !hidden.IsEmpty && hidden.DefaultBranch == parent.DefaultBranch {
 			return err
 		}
 		if err := git.UpdateRef(ctx, hidden, baseRef.String(), base); err != nil {
 			return err
 		}
 		if hidden.IsEmpty || hidden.DefaultBranch != parent.DefaultBranch {
+			if !hidden.IsEmpty { // an area only publishes to the public default branch, so its open pull requests move along
+				if _, err := db.GetEngine(ctx).Where("base_repo_id = ? AND base_branch = ? AND has_merged = ?", hidden.ID, hidden.DefaultBranch, false).
+					Cols("base_branch").Update(&issues_model.PullRequest{BaseBranch: parent.DefaultBranch}); err != nil {
+					return fmt.Errorf("SyncPublic: %w", err)
+				}
+			}
 			hidden.IsEmpty, hidden.DefaultBranch = false, parent.DefaultBranch
 			if err := repo_model.UpdateRepositoryColsNoAutoTime(ctx, hidden, "is_empty", "default_branch"); err != nil {
 				return err

@@ -93,6 +93,19 @@ func TestOIDCSyncAppliesClaims(t *testing.T) {
 	assert.False(t, inTeam(), "a group taken away at the provider goes at the next sync")
 	assert.True(t, active())
 
+	block := func(prohibit bool) {
+		user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: link.UserID})
+		user.ProhibitLogin = prohibit
+		require.NoError(t, user_model.UpdateUserCols(t.Context(), user, "prohibit_login"))
+	}
+	groups = []string{"staff", "writers"}
+	block(true)
+	require.NoError(t, auth_service.SyncExternalUsers(t.Context(), true))
+	assert.False(t, inTeam(), "a blocked account must not get its teams back from a sync")
+	doOIDCSignIn(t, "oidc-sync")
+	assert.False(t, inTeam(), "or from trying to sign in")
+	block(false)
+
 	groups = []string{"writers"}
 	require.NoError(t, auth_service.SyncExternalUsers(t.Context(), true))
 	assert.False(t, active(), "the required claim is gone")

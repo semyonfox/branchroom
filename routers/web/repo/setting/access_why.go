@@ -15,6 +15,7 @@ import (
 	"gitea.dev/modules/timeutil"
 	branchroom_service "gitea.dev/services/branchroom"
 	"gitea.dev/services/context"
+	"gitea.dev/services/privatearea"
 )
 
 const tplAccessWhy templates.TplName = "repo/settings/access/why"
@@ -69,5 +70,39 @@ func AccessWhy(ctx *context.Context) {
 			})
 		}
 	}
+	if person != nil {
+		if err := loadHiddenAreasOf(ctx, person); err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+	}
 	ctx.HTML(http.StatusOK, tplAccessWhy)
+}
+
+type hiddenArea struct {
+	Name string
+	*branchroom_model.AreaMember
+}
+
+// loadHiddenAreasOf only looks at the areas the viewer manages, and says nothing when there are none
+func loadHiddenAreasOf(ctx *context.Context, person *user_model.User) error {
+	areas, err := privatearea.FindManageable(ctx, ctx.Repo.Repository, ctx.Doer)
+	if err != nil || len(areas) == 0 {
+		return err
+	}
+	var hidden []hiddenArea
+	for _, area := range areas {
+		members, err := branchroom_model.FindAreaMembers(ctx, area.ScopeID, timeutil.TimeStampNow())
+		if err != nil {
+			return err
+		}
+		for _, member := range members {
+			if member.UserID == person.ID {
+				hidden = append(hidden, hiddenArea{area.Name, member})
+			}
+		}
+	}
+	ctx.Data["ShowPrivateAreas"] = true
+	ctx.Data["HiddenAreas"] = hidden
+	return nil
 }

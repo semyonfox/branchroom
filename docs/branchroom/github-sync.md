@@ -6,9 +6,9 @@ Open the repository settings and choose **GitHub sync**. Only repository admins 
 
 ## Connect
 
-Enter the GitHub repository as `owner/name`, a token and who is in charge. A pull mirror can only connect to the GitHub repository it mirrors. Any other repository can connect to one that has the same history, for example one you migrated without the mirror option.
+Enter the GitHub repository as `owner/name` or its address, a token and who is in charge. A pull mirror can only connect to the GitHub repository it mirrors. Any other repository can connect to one that has the same history, for example one you migrated without the mirror option. An empty repository works too, but one created with a README has a history of its own and its default branch will not sync. A private GitHub repository only connects to one that is private here.
 
-After connecting, Cearta shows a webhook secret once. Add a webhook on GitHub with the payload URL shown on the settings page, content type `application/json`, that secret and every event. Without a webhook, Cearta still checks GitHub every ten minutes. Connect again to get a new secret.
+After connecting, Cearta shows a webhook secret once. Add a webhook on GitHub with the payload URL shown on the settings page, content type `application/json`, that secret and every event. Without a webhook, Cearta still checks GitHub every ten minutes.
 
 ## Who is in charge
 
@@ -25,7 +25,7 @@ The two both-ways modes are experimental. They have only been tested against a c
 
 While GitHub is in charge:
 
-- New issues and pull requests are refused here, so GitHub's numbers stay free.
+- New issues and pull requests are opened on GitHub, so its numbers stay free. The buttons here take you there.
 - Pushes, branch and tag changes and merges are refused here on every route, including the merge queue and scheduled merges. Push to GitHub and the commits arrive here.
 - What was written here before stays here and is not sent later.
 
@@ -35,7 +35,7 @@ A pull mirror keeps pulling Git exactly as before while it is read only. The oth
 
 To act on GitHub from here, each person links their own account under **Settings, GitHub account** with a personal access token. A fine-grained token needs write access to contents, issues and pull requests. A classic token needs the `repo` scope. The token is stored encrypted, never shown again and deleted when you unlink it or your account is deleted.
 
-Without a linked account you can read everything, but a comment, review or merge is refused with a link to that page. Nothing is ever sent as somebody else. When GitHub stops accepting your token, only your own changes wait until you add a new one.
+Without a linked account you can read everything, but a comment, review or merge is refused with a link to that page. Nothing is ever sent as somebody else. When GitHub stops accepting your token, only your own changes wait until you add a new one. The page of the issue or pull request says so.
 
 Linking also gives you what you wrote on GitHub, and requests for your review and mentions of your GitHub name reach your inbox.
 
@@ -51,9 +51,9 @@ The merge button asks GitHub to merge in your name. The page shows that it is wa
 
 **Switch over from GitHub** in the settings shows a checklist. The first four points have to be fixed before you can switch, the rest are for you to judge. Type the repository name to confirm. One last sync runs, and if it finds a problem nothing changes. Then the GitHub token is deleted and all work happens here. Drafts on GitHub get a `WIP:` prefix.
 
-You can keep a copy on GitHub. It overwrites GitHub's branches and tags with every push here and deletes branches that are not here. An SSH address uses the repository owner's SSH key.
+You can keep a copy on GitHub. It overwrites GitHub's branches and tags with every push here and deletes branches that are not here. A branch that GitHub protects is only copied when its rules let this account push to it. An SSH address uses the repository owner's SSH key.
 
-**Go back to GitHub** pushes the commits made here to GitHub, never by force, and puts GitHub in charge again. If a branch has different commits on each side, it stops there. Issues, pull requests and comments made here since the switch stay here. The page lists the issues and pull requests once, including those merged here that may still be open on GitHub.
+**Go back to GitHub** pushes the commits made here to GitHub, never by force, and puts GitHub in charge again. If a branch has different commits on each side, or GitHub's rules refuse the push, it stops there. Issues, pull requests and comments made here since the switch stay here. The page lists the issues and pull requests once, including those merged here that may still be open on GitHub.
 
 To rehearse, import the repository a second time under another name and work in that copy.
 
@@ -79,7 +79,7 @@ People who linked their GitHub account or signed in here with it appear as thems
 
 With both sides in charge:
 
-- Text written to GitHub ends with a line that says who wrote it on Cearta, and a hidden marker. An `@name` in it mentions that GitHub account.
+- Text written to GitHub ends with a line that says who wrote it on Cearta, and a hidden marker. An `@name` in it mentions that GitHub account, unless it is the name of somebody here who has a different name on GitHub.
 - When both sides edit the same text before a sync, the later edit wins. The earlier one stays in the edit history.
 - A pull request from a fork here, or an AGit pull request, is not opened on GitHub.
 - Someone who linked their GitHub account writes there as themselves, everybody else through the account that owns the token.
@@ -102,7 +102,7 @@ Checks may need a classic token, because fine-grained tokens can not read all ch
 
 ## Status
 
-The settings page shows the last imported commit, the last complete sync, which side is in charge, the problems from the last sync and every stopped branch or tag. Polling a repository where nothing changed does not count towards GitHub's hourly limit. Sync pauses when a fifth of that limit is left, so the owner of the token can still use GitHub, and carries on when GitHub resets it. A long history can take several hours to copy. A revoked token stops sync until you connect again with a new one.
+The settings page shows the last imported commit, the last complete sync, which side is in charge, the problems from the last sync and every stopped branch or tag. Polling a repository where nothing changed does not count towards GitHub's hourly limit. Sync pauses when a fifth of that limit is left, so the owner of the token can still use GitHub, and carries on when GitHub resets it. A long history can take several hours to copy. A revoked token stops sync until you save a new one under **Replace the token**. That also makes a new webhook secret.
 
 ## Disconnect
 

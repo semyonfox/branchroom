@@ -5,6 +5,7 @@ package actions
 
 import (
 	"errors"
+	"strings"
 
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
@@ -21,7 +22,16 @@ func RunnerGroupRequiredPost(ctx *context.Context) {
 	}
 	switch err := actions_model.SetReposRequiringRunnerGroup(ctx, group, ctx.FormStringInt64s("required_repos")); {
 	case err == nil:
-		audit.RecordScopedByID(ctx, group.OwnerID, 0, audit.RunnerGroupUpdate, "runner_group", group.Name, "required_by", ctx.FormString("required_repos"))
+		repos, err := actions_model.FindReposRequiringRunnerGroup(ctx, group)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		names := make([]string, 0, len(repos))
+		for _, repo := range repos {
+			names = append(names, repo.FullName())
+		}
+		audit.RecordScopedByID(ctx, group.OwnerID, 0, audit.RunnerGroupRequired, "runner_group", group.Name, "repositories", strings.Join(names, ", "))
 		ctx.Flash.Success(ctx.Tr("actions.runners.groups.update_success"))
 		ctx.JSONRedirect("")
 	case errors.Is(err, util.ErrPermissionDenied), errors.Is(err, util.ErrNotExist):

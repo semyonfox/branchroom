@@ -673,7 +673,7 @@ func (n *actionsNotifier) MergeGroupChanged(ctx context.Context, doer *user_mode
 	if action == api.HookMergeGroupDestroyed { // no merge_group runs, closing a fork pull request would otherwise run its code with base secrets
 		n.DeleteRef(ctx, doer, repo, git.RefName(entry.GroupRef))
 		if reason != "merged" {
-			if err := CancelPreviousJobs(ctx, repo.ID, entry.GroupRef, "", webhook_module.HookEventMergeGroup); err != nil {
+			if err := CancelPreviousJobs(ctx, repo.ID, entry.GroupRef, "", ""); err != nil { // also the push and create runs of the group
 				log.Error("CancelPreviousJobs of %s: %v", entry.GroupRef, err)
 			}
 		}

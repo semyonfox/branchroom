@@ -6,6 +6,7 @@ package githubsync
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	audit_model "gitea.dev/models/audit"
 	repo_model "gitea.dev/models/repo"
@@ -27,6 +28,7 @@ func LinkAccount(ctx context.Context, doer *user_model.User, token string) (*rep
 	if !setting.HasSecretKey() {
 		return nil, ErrNoSecretKey
 	}
+	token = strings.TrimSpace(token)
 	client, err := newClient(token)
 	if err != nil {
 		return nil, err

@@ -18,7 +18,7 @@ func NewJsonUtils() *JsonUtils {
 }
 
 func (su *JsonUtils) EncodeToString(v any) string {
-	out, err := json.Marshal(v)
+	out, err := json.MarshalDeterministic(v) // pages compare what they got before
 	if err != nil {
 		return ""
 	}

@@ -27,6 +27,7 @@ import (
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
+	"gitea.dev/services/githubsync"
 	notify_service "gitea.dev/services/notify"
 	pull_service "gitea.dev/services/pull"
 	repo_service "gitea.dev/services/repository"
@@ -281,6 +282,12 @@ func (s *queueState) invalidateFrom(ctx context.Context, index int) error {
 
 func (s *queueState) dropEntry(ctx context.Context, index int, reason issues_model.MergeQueueRemovalReason, failureMessage string) error {
 	entry := s.entries[index]
+	switch reason {
+	case issues_model.MergeQueueRemovedChecksFailed:
+		s.reportToGitHub(ctx, commitstatus.CommitStatusFailure, "Its checks failed in the merge queue", entry)
+	case issues_model.MergeQueueRemovedChecksTimeout, issues_model.MergeQueueRemovedPushRejected:
+		s.reportToGitHub(ctx, commitstatus.CommitStatusError, "The merge queue could not land it", entry)
+	}
 	if err := removeEntry(ctx, s.repo, entry.MergeQueueEntry, entry.PullRequest, entry.Enqueuer, reason, failureMessage); err != nil {
 		return err
 	}
@@ -290,6 +297,15 @@ func (s *queueState) dropEntry(ctx context.Context, index int, reason issues_mod
 	}
 	addToQueue(s.repo.ID, s.branch)
 	return nil
+}
+
+// reportToGitHub shows on GitHub what became of pull requests that were tested together, when the repository is connected
+func (s *queueState) reportToGitHub(ctx context.Context, state commitstatus.CommitStatusState, verdict string, entries ...*QueueEntry) {
+	pulls := make([]githubsync.BatchPull, 0, len(entries))
+	for _, entry := range entries {
+		pulls = append(pulls, githubsync.BatchPull{PullRequest: entry.PullRequest, HeadSHA: entry.HeadSHA})
+	}
+	githubsync.PostResultLater(ctx, s.repo, pulls, state, verdict)
 }
 
 func (s *queueState) mergeReadyEntries(ctx context.Context, base string) (bool, error) {
@@ -333,6 +349,8 @@ func (s *queueState) mergeReadyEntries(ctx context.Context, base string) (bool, 
 	} else if err != nil {
 		return false, err
 	}
+	landed := slices.DeleteFunc(slices.Clone(group), func(entry *QueueEntry) bool { return !entry.PullRequest.HasMerged })
+	s.reportToGitHub(ctx, commitstatus.CommitStatusSuccess, "Passed the merge queue", landed...)
 	for _, entry := range group {
 		if !entry.PullRequest.HasMerged {
 			continue

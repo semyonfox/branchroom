@@ -19,7 +19,7 @@
 									{{end}}
 								</div>
 								<div class="item-body tw-gap-2">
-									<span>{{$issue.Repo.FullName}}#{{$issue.Index}}</span>
+									<span>{{$issue.Repo.ShownName ctx}}#{{$issue.Index}}</span>
 									<span>{{template "shared/issue_last_event" $issue}}</span>
 									{{if $issue.IsPull}}{{template "shared/issue_approvals" dict "Issue" $issue}}{{end}}
 								</div>

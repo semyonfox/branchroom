@@ -395,12 +395,12 @@ func (s *session) status(ctx context.Context) error {
 		case have != "":
 			state = "local changes, run submit"
 		}
-		pr := ""
+		pr, title := "", l.Title
 		if p := pulls[l.Branch]; p != nil {
-			top = p
+			top, title = p, p.Title
 			pr = fmt.Sprintf("#%d -> %s  %s", p.Index, p.Base.Ref, p.HTMLURL)
 		}
-		printf("%s  %s  %s  %s\n", orNone(l.Branch), l.Title, state, pr)
+		printf("%s  %s  %s  %s\n", orNone(l.Branch), title, state, pr)
 	}
 	if top == nil {
 		return nil

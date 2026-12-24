@@ -128,7 +128,7 @@ func authLogin(ctx context.Context, cmd *cli.Command) error {
 	}
 	path, _ := configPath()
 	fmt.Fprintf(os.Stderr, "Signed in to %s as %s. The sign-in is stored in %s\n", serverURL, u.Login, path)
-	fmt.Fprintf(os.Stderr, "Run `%s auth setup-git --host %s` to let git push over HTTPS with it\n", name, serverURL)
+	fmt.Fprintf(os.Stderr, "Clones made with `%s clone` push with it already. For any others run `%s auth setup-git --host %s`\n", name, name, serverURL)
 	return nil
 }
 

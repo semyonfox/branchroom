@@ -21,9 +21,9 @@ var (
 )
 
 func GetGitHubSyncMode(ctx context.Context, repoID int64) (GitHubSyncMode, error) {
-	var mode GitHubSyncMode
+	var mode string // on MySQL xorm fills a named string type with a pointer's address
 	_, err := db.GetEngine(ctx).Table(new(GitHubSync)).Where("repo_id = ?", repoID).Cols("mode").Get(&mode)
-	return mode, err
+	return GitHubSyncMode(mode), err
 }
 
 func CheckLocalIssueAllowed(ctx context.Context, repoID int64) error {

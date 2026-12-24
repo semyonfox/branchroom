@@ -141,17 +141,51 @@ jobs:
 		assert.True(t, unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{ID: p.StartRunID}).Status.IsCancelled())
 		finish(runner.fetchTask(t), runnerv1.Result_RESULT_SUCCESS)
 
+		// clearing all labels removes it too
+		MakeRequest(t, NewRequestf(t, "DELETE", "/api/v1/repos/%s/issues/%d/labels/%d", repo.FullName(), second.Index, label.ID).AddTokenAuth(token), http.StatusNoContent)
+		addLabel()
+		oldStart := getPreview(second).StartRunID
+		finish(runner.fetchTask(t), runnerv1.Result_RESULT_FAILURE)
+		settings := session.MakeRequest(t, NewRequest(t, "GET", "/"+repo.FullName()+"/settings"), http.StatusOK)
+		assert.Equal(t, 1, NewHTMLParser(t, settings.Body).Find("#delete-repo-modal .previews-left").Length())
+		MakeRequest(t, NewRequestf(t, "DELETE", "/api/v1/repos/%s/issues/%d/labels", repo.FullName(), second.Index).AddTokenAuth(token), http.StatusNoContent)
+		require.Equal(t, actions_model.PreviewStopping, getPreview(second).State)
+		finish(runner.fetchTask(t), runnerv1.Result_RESULT_SUCCESS)
+		// a second attempt would bring the pair back without anything that ends it
+		session.MakeRequest(t, NewRequest(t, "POST", fmt.Sprintf("/%s/actions/runs/%d/rerun", repo.FullName(), oldStart)), http.StatusBadRequest)
+		runner.fetchNoTask(t)
+
+		// anyone who can read the repository can push to an agit pull request
+		_, err := db.GetEngine(t.Context()).ID(second.ID).Cols("flow").Update(&issues_model.PullRequest{Flow: issues_model.PullRequestFlowAGit})
+		require.NoError(t, err)
+		addLabel()
+		assert.Equal(t, preview.ReasonFork, getPreview(second).Reason)
+		runner.fetchNoTask(t)
+		assert.Contains(t, NewHTMLParser(t, session.MakeRequest(t, NewRequest(t, "GET", pullLink(second)), http.StatusOK).Body).Find("#pull-preview button").AttrOr("data-modal-confirm-content", ""), getPreview(second).HeadSHA[:10])
+		_, err = db.GetEngine(t.Context()).ID(second.ID).Cols("flow").Update(&issues_model.PullRequest{Flow: issues_model.PullRequestFlowGithub})
+		require.NoError(t, err)
+
 		// expiry
 		MakeRequest(t, NewRequestf(t, "DELETE", "/api/v1/repos/%s/issues/%d/labels/%d", repo.FullName(), second.Index, label.ID).AddTokenAuth(token), http.StatusNoContent)
 		addLabel()
 		finish(runner.fetchTask(t), runnerv1.Result_RESULT_FAILURE)
 		p = getPreview(second)
 		assert.Equal(t, actions_model.PreviewFailed, p.State)
-		_, err := db.GetEngine(t.Context()).ID(p.ID).Cols("expires_unix").Update(&actions_model.Preview{ExpiresUnix: 1})
+		_, err = db.GetEngine(t.Context()).ID(p.ID).Cols("expires_unix").Update(&actions_model.Preview{ExpiresUnix: 1})
 		require.NoError(t, err)
 		require.NoError(t, preview.RefreshAll(t.Context()))
 		assert.Equal(t, preview.ReasonExpired, getPreview(second).Reason)
 		finish(runner.fetchTask(t), runnerv1.Result_RESULT_SUCCESS)
 		assert.Equal(t, actions_model.PreviewStopped, getPreview(second).State)
+
+		// a deleted pull request keeps its preview until the host is clean
+		MakeRequest(t, NewRequestf(t, "DELETE", "/api/v1/repos/%s/issues/%d/labels/%d", repo.FullName(), second.Index, label.ID).AddTokenAuth(token), http.StatusNoContent)
+		addLabel()
+		finish(runner.fetchTask(t), runnerv1.Result_RESULT_SUCCESS)
+		MakeRequest(t, NewRequestf(t, "DELETE", "/api/v1/repos/%s/issues/%d", repo.FullName(), second.Index).AddTokenAuth(token), http.StatusNoContent)
+		require.NoError(t, preview.RefreshAll(t.Context()))
+		assert.Equal(t, actions_model.PreviewStopping, getPreview(second).State)
+		finish(runner.fetchTask(t), runnerv1.Result_RESULT_SUCCESS)
+		unittest.AssertNotExistsBean(t, &actions_model.Preview{PullID: second.ID})
 	})
 }

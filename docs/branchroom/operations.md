@@ -192,15 +192,16 @@ it, the archive holds restricted source, so keep it at least as protected as tha
 ## Test a restore
 
 A backup counts once it has been restored. `restore-check.sh` unpacks an archive into its own scratch directory, starts
-a separate site from it on `127.0.0.1` and checks the database, every repository, attachment and LFS file, clones over
-HTTP, private workspaces, and that `SECRET_KEY` opens the stored secrets. Then it removes the scratch directory.
+a separate site from it on `127.0.0.1` and checks the database, every repository, attachment, LFS file and package file,
+clones over HTTP, private workspaces, and that `SECRET_KEY` opens the stored secrets. Then it removes the scratch
+directory.
 
 ```sh
 GITEA=./gitea STATUS_DIR=./status contrib/branchroom/restore-check.sh /backups/cearta-20261224T030000Z.zip
 ```
 
 Run it every month, best on another machine, and copy `status/restore.json` to the site's `ops-status` directory. It
-needs free space for the unpacked archive, `sqlite3` and a dump for SQLite. On PostgreSQL or MySQL, make one with
+needs free space for the unpacked archive, `python3`, `sqlite3` and a dump for SQLite. On PostgreSQL or MySQL, make one with
 `--database sqlite3`, which tests the data but not the restore into your own database server. If `SECRET_KEY` is not in
 `app.ini`, pass it with `KEY_FILE`.
 
@@ -209,9 +210,9 @@ where the system allows that.
 
 ## Restore
 
-1. Restore the dump as for any Gitea instance. On SQLite, loading `gitea-db.sql` needs
-   `sqlite3` 3.50 or newer, because text with control characters is written with
-   `unistr()`. Ubuntu 24.04 ships 3.45.
+1. Restore the dump as for any Gitea instance. On SQLite, load `gitea-db.sql` with
+   `contrib/branchroom/load-dump.py gitea-db.sql gitea.db`. `sqlite3` itself can only do it
+   from version 3.50, and Ubuntu 24.04 ships 3.45.
 2. As the service account, move `branchroom/` from the unpacked dump to the new
    `RESTRICTED_ROOT`. `unzip` and `tar -xpf` keep its `0700` mode. Check it with
    `stat -c %a`, because Gitea will not serve stores from a root that others can read.
@@ -258,7 +259,7 @@ nothing they already created.
 
 Suspected disclosure of restricted source:
 
-1. Revoke the affected grants in **Settings > Cearta**. Each new request needs
+1. Revoke the affected grants in **Settings > Restricted workspaces**. Each new request needs
    an active grant. Remove any remaining access through teams or direct grants.
    An already authorised clone or fetch request may finish, but each later Git
    request is checked again. A push the server already claimed may finish.
@@ -269,7 +270,7 @@ Suspected disclosure of restricted source:
    To shut everything at once, set `[branchroom] ENABLED = false` and restart. Every
    Cearta route returns 404 and claimed pushes are rejected in the hook.
 4. Read the audit trail. Open the scope's **Audit evidence** page in the repository's
-   **Settings > Cearta**. Filter by actor, kind or UTC date range, check the chain
+   **Settings > Restricted workspaces**. Filter by actor, kind or UTC date range, check the chain
    status and select **Export evidence** to download JSON Lines. Exports contain
    the filtered events and decisions followed by a summary of the whole scope's
    chain verification. Each export is recorded in the audit trail. Decisions whose audit event is
@@ -335,8 +336,8 @@ until renewed or revoked.
 Site administrators can inspect direct and team grants on the user edit page and
 revoke all active direct grants. Each revocation is audited. Team access remains
 until membership or the team's grant is removed. Prohibiting login blocks access
-on the next request. Deleting an account also blocks access, while grant rows
-remain as audit history.
+on the next request. Deleting an account or a team revokes its grants and
+keeps the grant rows as audit history.
 
 Use **Remove person** to revoke all direct grants in this repository at once.
 The checked collaborator option also removes their repository collaboration.

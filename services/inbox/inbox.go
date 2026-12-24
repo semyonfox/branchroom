@@ -17,9 +17,11 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/optional"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/translation"
 	pull_service "gitea.dev/services/pull"
 
@@ -52,6 +54,7 @@ func get(ctx context.Context, locale translation.Locale, doer *user_model.User, 
 		}
 		return r, err
 	}
+	statuses := map[int64]pullStatus{}
 	since := time.Now().Add(-7 * 24 * time.Hour).Unix()
 	for _, kind := range kinds {
 		group := api.InboxGroup{Kind: kind, Items: []api.InboxItem{}}
@@ -71,7 +74,7 @@ func get(ctx context.Context, locale translation.Locale, doer *user_model.User, 
 		case "assigned":
 			cond = builder.In("issue.id", builder.Select("issue_id").From("issue_assignees").Where(builder.Eq{"assignee_id": doer.ID}))
 		case "agents":
-			cond = agentCandidates(since)
+			cond = agentCandidates(since).And(writableIssues(doer))
 		case "mentions":
 			cond = builder.In("issue.id", builder.Select("issue_id").From("notification").Where(builder.Eq{"user_id": doer.ID, "status": activities_model.NotificationStatusUnread})).And(builder.In("issue.id", builder.Select("issue_id").From("issue_user").Where(builder.Eq{"uid": doer.ID, "is_mentioned": true})))
 		}
@@ -84,10 +87,13 @@ func get(ctx context.Context, locale translation.Locale, doer *user_model.User, 
 		if kind == "triage" || kind == "yours" || kind == "assigned" {
 			opts.IsClosed = optional.Some(false)
 		}
-		if kind == "yourturn" || kind == "waiting" || kind == "assigned" {
-			opts.IsArchived = optional.Some(false)
+		if kind != "mentions" && kind != "done" && kind != "snoozed" {
+			// the IsArchived option makes SQLite walk every repository
+			cond = cond.And(builder.NotIn("issue.repo_id", builder.Select("id").From("repository").Where(builder.Eq{"is_archived": true})))
 		}
-		if kind != "done" && kind != "snoozed" {
+		if kind == "yourturn" {
+			cond = cond.And(builder.Or(builder.NotIn("issue.id", stateIDs(doer.ID, "")), activeState(doer.ID, "done").And(builder.Expr(repoFailedSinceDone, doer.ID))))
+		} else if kind != "done" && kind != "snoozed" {
 			cond = cond.And(builder.NotIn("issue.id", stateIDs(doer.ID, "")))
 		}
 		if kind == "triage" {
@@ -132,7 +138,7 @@ func get(ctx context.Context, locale translation.Locale, doer *user_model.User, 
 				nonPullIDs = append(nonPullIDs, issue.ID)
 			}
 		}
-		subSummaries, err := issues_model.GetSubIssueSummaries(ctx, nonPullIDs)
+		subSummaries, err := issues_model.GetSubIssueSummaries(ctx, doer, nonPullIDs)
 		if err != nil {
 			return nil, fmt.Errorf("get: %w", err)
 		}
@@ -145,16 +151,27 @@ func get(ctx context.Context, locale translation.Locale, doer *user_model.User, 
 		reviewed := map[int64]bool{}
 		agentReviews := map[int64]string{}
 		if kind == "decision" {
+			answered := container.Set[int64]{}
+			if len(ids) > 0 {
+				var answeredIDs []int64
+				if err := db.GetEngine(ctx).Table("review").Distinct("issue_id").In("issue_id", ids).And(builder.Eq{"reviewer_id": doer.ID, "dismissed": false}).
+					In("type", issues_model.ReviewTypeApprove, issues_model.ReviewTypeReject, issues_model.ReviewTypeComment).Find(&answeredIDs); err != nil {
+					return nil, fmt.Errorf("get: %w", err)
+				}
+				answered.AddMultiple(answeredIDs...)
+			}
 			headCond := builder.NewCond()
 			for _, issue := range issues {
-				r, err := loadReadiness(issue)
+				if !answered.Contains(issue.ID) {
+					continue // reading a head starts a git process
+				}
+				head, err := getHeadSHA(ctx, issue)
 				if err != nil {
 					return nil, fmt.Errorf("get: %w", err)
 				}
-				if r == nil {
-					continue
+				if head != "" {
+					headCond = headCond.Or(builder.Eq{"issue_id": issue.ID, "commit_id": head})
 				}
-				headCond = headCond.Or(builder.Eq{"issue_id": issue.ID, "commit_id": r.HeadSHA})
 			}
 			if headCond.IsValid() {
 				var reviewedIDs []int64
@@ -187,7 +204,16 @@ func get(ctx context.Context, locale translation.Locale, doer *user_model.User, 
 				}
 			}
 		}
+		var doneAt map[int64]timeutil.TimeStamp
+		if kind == "yourturn" {
+			if doneAt, err = loadDoneAt(ctx, doer.ID, issues); err != nil {
+				return nil, fmt.Errorf("get: %w", err)
+			}
+		}
 		for _, issue := range issues {
+			if kind == "decision" && (reviewed[issue.ID] || issue.PosterID == doer.ID) {
+				continue
+			}
 			item := api.InboxItem{ID: issue.ID, CreatedAt: issue.CreatedUnix.AsTime(), Kind: "issue", Repo: issue.Repo.FullName(), Index: issue.Index, Title: issue.Title, HTMLURL: issue.HTMLURL(ctx), UpdatedAt: issue.UpdatedUnix.AsTime(), Priority: issue.Priority, PriorityLabel: issues_model.PriorityName(issue.Priority)}
 			if sum, ok := subSummaries[issue.ID]; ok && sum.Total > 0 {
 				item.SubIssues = &api.SubIssuesSummary{Total: sum.Total, Completed: sum.Completed}
@@ -226,9 +252,6 @@ func get(ctx context.Context, locale translation.Locale, doer *user_model.User, 
 					item.Action = api.InboxAction{Label: locale.TrString("inbox.action.review"), URL: item.HTMLURL + "/files"}
 				}
 			case "decision":
-				if reviewed[issue.ID] || issue.PosterID == doer.ID {
-					continue
-				}
 				item.Reason = locale.TrString("inbox.reason.review_requested")
 				if reason := agentReviews[issue.ID]; reason != "" {
 					item.Reason = reason
@@ -245,9 +268,15 @@ func get(ctx context.Context, locale translation.Locale, doer *user_model.User, 
 					continue
 				}
 			case "yourturn", "waiting":
-				status, err := getPullStatus(ctx, locale, doer, permissions[issue.RepoID], issue, r, item.HTMLURL)
-				if err != nil {
-					return nil, fmt.Errorf("get: %w", err)
+				if at, done := doneAt[issue.ID]; done && !failedSince(r, at) {
+					continue
+				}
+				status, ok := statuses[issue.ID]
+				if !ok {
+					if status, err = getPullStatus(ctx, locale, doer, permissions[issue.RepoID], issue, r, item.HTMLURL); err != nil {
+						return nil, fmt.Errorf("get: %w", err)
+					}
+					statuses[issue.ID] = status
 				}
 				if status.Yours != (kind == "yourturn") {
 					continue

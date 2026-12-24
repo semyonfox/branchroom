@@ -182,7 +182,7 @@ func filterNotificationsByRepoAccess(ctx stdCtx.Context, doer *user_model.User, 
 		if err != nil {
 			return nil, nil, err
 		}
-		if !perm.HasAnyUnitAccessOrPublicAccess() {
+		if !notification.CanRead(perm) {
 			failures = append(failures, i)
 		}
 	}

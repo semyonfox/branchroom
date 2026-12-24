@@ -4,7 +4,7 @@
 # instance B at different paths, repairs hooks with gitea doctor and clones the work back.
 # restore-check.sh then has to pass on the same backup, and fail on a damaged one and on a wrong key.
 # DRILL_DIR is the directory the scratch directory is made in, /tmp unless set.
-# Needs curl, git, sqlite3 and unzip, and free ports 3301 and 3302.
+# Needs curl, git, python3, sqlite3 and unzip, and free ports 3301 and 3302.
 # usage: GITEA=./gitea contrib/branchroom/restore-drill.sh
 set -euo pipefail
 umask 077
@@ -131,7 +131,7 @@ mkdir -p "$B/data" "$B/repos"
 cp -a "$B/unpacked/data/." "$B/data/"
 cp -a "$B/unpacked/repos/." "$B/repos/"
 mv "$B/unpacked/branchroom" "$B/restricted"
-rm -f "$B/data/gitea.db" && sqlite3 "$B/data/gitea.db" < "$B/unpacked/gitea-db.sql"
+rm -f "$B/data/gitea.db" && "$HERE/load-dump.py" "$B/unpacked/gitea-db.sql" "$B/data/gitea.db"
 [ "$(stat -c %a "$B/restricted" "$B/restricted/.branchroom-hooks")" = "700
 700" ]
 echo "PASS: restored restricted root and hooks are mode 700"

@@ -14,7 +14,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
+	audit_model "gitea.dev/models/audit"
 	branchroom_model "gitea.dev/models/branchroom"
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
@@ -25,6 +27,7 @@ import (
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/globallock"
 	"gitea.dev/modules/util"
+	"gitea.dev/services/audit"
 	commitstatus_service "gitea.dev/services/repository/commitstatus"
 )
 
@@ -61,7 +64,8 @@ type Reported struct {
 }
 
 func (r *Report) normalize() error {
-	r.Source = strings.Join(strings.Fields(r.Source), " ")
+	r.Source = strings.Join(strings.Fields(cleanText(r.Source)), " ")
+	r.Category = cleanText(r.Category)
 	if r.Source == "" || len(r.Source) > maxSourceName {
 		return refuse("source must be 1 to %d characters", maxSourceName)
 	}
@@ -72,8 +76,8 @@ func (r *Report) normalize() error {
 		return refuse("a report can hold at most %d findings", MaxFindings)
 	}
 	for _, f := range r.Findings {
-		f.Message = strings.TrimSpace(strings.ToValidUTF8(strings.ReplaceAll(f.Message, "\x00", ""), ""))
-		f.Rule = util.TruncateRunes(strings.TrimSpace(f.Rule), 255)
+		f.Message = strings.TrimSpace(cleanText(f.Message))
+		f.Rule = util.TruncateRunes(strings.TrimSpace(cleanText(f.Rule)), 255)
 		if f.Message == "" {
 			f.Message = f.Rule
 		}
@@ -97,13 +101,18 @@ func (r *Report) normalize() error {
 	return nil
 }
 
-// cleanPath returns "" for a path outside the repository, the finding then belongs to no file
+// cleanText leaves out what PostgreSQL and MySQL refuse to store
+func cleanText(s string) string {
+	return strings.ToValidUTF8(strings.ReplaceAll(s, "\x00", ""), "")
+}
+
+// cleanPath returns "" for a path outside the repository or one the database can't store, the finding then belongs to no file
 func cleanPath(p string) string {
 	p = strings.ReplaceAll(p, "\\", "/")
 	for strings.HasPrefix(p, "./") {
 		p = strings.TrimPrefix(p, "./")
 	}
-	if p == "" || strings.HasPrefix(p, "/") || len(p) > 4096 || strings.ContainsAny(p, "\x00\r\n") || slices.Contains(strings.Split(p, "/"), "..") {
+	if p == "" || strings.HasPrefix(p, "/") || len(p) > 4096 || !utf8.ValidString(p) || strings.ContainsAny(p, "\x00\r\n") || slices.Contains(strings.Split(p, "/"), "..") {
 		return ""
 	}
 	return p
@@ -361,6 +370,7 @@ func ForRef(ctx context.Context, repoID int64, ref string) ([]*branchroom_model.
 // SetDismissed dismisses a finding as a false alarm or opens it again, and updates its check
 func SetDismissed(ctx context.Context, repo *repo_model.Repository, doer *user_model.User, id int64, dismiss bool) (*branchroom_model.Finding, error) {
 	var f *branchroom_model.Finding
+	changed := false
 	err := withLock(ctx, repo.ID, func(ctx context.Context) (err error) {
 		if f, err = branchroom_model.GetFinding(ctx, repo.ID, id); err != nil {
 			return err
@@ -371,6 +381,7 @@ func SetDismissed(ctx context.Context, repo *repo_model.Repository, doer *user_m
 		if f.State == branchroom_model.FindingFixed {
 			return refuse("finding %d is already fixed", id)
 		}
+		changed = dismiss != (f.State == branchroom_model.FindingDismissed)
 		f.State, f.DismissedBy = branchroom_model.FindingOpen, 0
 		if dismiss {
 			f.State, f.DismissedBy = branchroom_model.FindingDismissed, doer.ID
@@ -380,6 +391,10 @@ func SetDismissed(ctx context.Context, repo *repo_model.Repository, doer *user_m
 		}
 		return setCheck(ctx, repo, doer, f.Scan)
 	})
+	if err == nil && changed {
+		action := util.Iif(dismiss, audit_model.RepositoryFindingDismiss, audit_model.RepositoryFindingReopen)
+		audit.RecordAs(ctx, doer, action, repo, "finding", f.ID, "source", f.Scan.Source, "rule", f.Rule, "path", f.Path)
+	}
 	return f, err
 }
 

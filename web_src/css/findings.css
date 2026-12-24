@@ -7,6 +7,13 @@
   font-family: var(--fonts-regular);
 }
 
+/* findings are about the new side, a phone has no room to keep them in that half */
+@media (min-width: 768px) {
+  .code-diff-split .diff-finding {
+    margin-left: 50%;
+  }
+}
+
 .diff-finding-message {
   margin-top: 4px;
   overflow-wrap: anywhere;

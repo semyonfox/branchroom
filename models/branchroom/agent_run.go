@@ -154,7 +154,11 @@ func UpdateAgentRun(ctx context.Context, run *AgentRun, from []AgentRunStatus, c
 	if err != nil {
 		return false, fmt.Errorf("UpdateAgentRun: %w", err)
 	}
-	return affected > 0, nil
+	if affected > 0 || len(from) == 0 {
+		return affected > 0, nil
+	}
+	// MySQL doesn't count a row that already had these values
+	return db.GetEngine(ctx).Where("id = ? AND attempt = ?", run.ID, run.Attempt).In("status", from).Exist(new(AgentRun))
 }
 
 // RevokeAgentRunToken deletes the run's token so it stops working at once

@@ -11,6 +11,7 @@ import (
 	pull_model "gitea.dev/models/pull"
 	"gitea.dev/models/unittest"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 
@@ -52,6 +53,24 @@ func TestQueuedPullHeadAndBaseChanges(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, rewound, current)
 	assert.Empty(t, unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID}).MergedCommitID)
+
+	// the group ref moved after the checks ran, only the tested commit may land
+	landed := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 5})
+	require.NoError(t, landed.LoadIssue(ctx))
+	require.NoError(t, landed.LoadBaseRepo(ctx))
+	landed.BaseBranch = pr.BaseBranch
+	require.NoError(t, landed.UpdateCols(ctx, "base_branch"))
+	landedHead, err := git.GetFullCommitID(ctx, landed.BaseRepo, landed.GetGitHeadRefName())
+	require.NoError(t, err)
+	landedEntry := &MergeQueueEntry{PullRequest: landed, Enqueuer: entry.Enqueuer, MergeQueueEntry: &pull_model.MergeQueueEntry{
+		PullID: landed.ID, HeadSHA: landedHead, BaseSHA: rewound, GroupHeadSHA: parent, GroupRef: entry.GroupRef,
+	}}
+	require.NoError(t, git.ManagedConfigSet(ctx, pr.BaseRepo, "core.hooksPath", t.TempDir()))
+	require.NoError(t, MergeQueuePullRequests(ctx, []*MergeQueueEntry{landedEntry}))
+	require.NoError(t, gitcmd.NewCommand("config", "--unset", "core.hooksPath").WithRepo(pr.BaseRepo).RunWithStderr(ctx))
+	current, err = git.GetBranchCommitID(ctx, pr.BaseRepo, pr.BaseBranch)
+	require.NoError(t, err)
+	assert.Equal(t, parent, current)
 
 	require.NoError(t, git.RemoveRef(ctx, pr.BaseRepo, git.BranchPrefix+pr.BaseBranch))
 	require.ErrorAs(t, MergeQueuePullRequests(ctx, entries), new(*git.ErrPushOutOfDate))

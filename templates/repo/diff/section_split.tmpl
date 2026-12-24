@@ -139,7 +139,7 @@
 				{{$rightIdx := $line.RightIdx}}
 				{{if and $line.IsDiffLineDel $hasMatch}}{{$rightIdx = (index $section.Lines $line.Match).RightIdx}}{{end}}
 				{{with $lineFindings.At $file.Name $rightIdx}}
-					<tr><td colspan="4"></td><td class="diff-finding-cell" colspan="4">{{range .}}{{template "repo/diff/finding" dict "finding" . "source" .Scan.Source}}{{end}}</td></tr>
+					<tr><td class="diff-finding-cell" colspan="8">{{range .}}{{template "repo/diff/finding" dict "finding" . "source" .Scan.Source}}{{end}}</td></tr>
 				{{end}}
 			{{end}}
 		{{end}}

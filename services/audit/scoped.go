@@ -165,6 +165,15 @@ var (
 		System: audit_model.SystemVariableRemove,
 	}
 
+	RunnerGroupRequired = ScopedActions{
+		Org:    audit_model.OrganizationRunnerGroupRequired,
+		User:   audit_model.UserRunnerGroupRequired,
+		System: audit_model.SystemRunnerGroupRequired,
+	}
+	PackageVisibility = ScopedActions{
+		Org:  audit_model.OrganizationPackageVisibility,
+		User: audit_model.UserPackageVisibility,
+	}
 	PackageRemove = ScopedActions{
 		Org:  audit_model.OrganizationPackageRemove,
 		User: audit_model.UserPackageRemove,

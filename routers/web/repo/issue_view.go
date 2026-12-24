@@ -371,6 +371,7 @@ func ViewIssue(ctx *context.Context) {
 		prepareIssueViewSidebarTimeTracker,
 		prepareIssueViewSidebarDependency,
 		prepareIssueViewSidebarPin,
+		prepareGitHubNote,
 	}
 	if issue.IsPull {
 		prepareFuncs = append(prepareFuncs,
@@ -577,6 +578,14 @@ func prepareIssueViewSidebarTimeTracker(ctx *context.Context, issue *issues_mode
 			if err != nil {
 				ctx.ServerErrorAuto(err)
 				return
+			}
+			if exists {
+				perm, err := access_model.GetDoerRepoPermission(ctx, swIssue.Repo, ctx.Doer)
+				if err != nil {
+					ctx.ServerErrorAuto(err)
+					return
+				}
+				exists = perm.CanReadIssuesOrPulls(swIssue.IsPull) // it may have started before access ended
 			}
 			ctx.Data["HasUserStopwatch"] = exists
 			if exists {

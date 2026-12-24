@@ -5,6 +5,15 @@ package inbox
 
 import (
 	"context"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"maps"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
 	"testing"
 
 	branchroom_model "gitea.dev/models/branchroom"
@@ -39,6 +48,60 @@ func TestBlockedReason(t *testing.T) {
 	reason, _, err = blockedReason(t.Context(), translation.NewLocale("en-US"), doer, pr, &pull_service.Readiness{WaitingFor: []string{"niamh"}}, "")
 	require.NoError(t, err)
 	assert.Empty(t, reason, "waiting for somebody else's review is not the author's problem")
+	reason, _, err = blockedReason(t.Context(), translation.NewLocale("en-US"), doer, pr, &pull_service.Readiness{Queued: true, ReviewDecision: issues_model.PullReviewChangesRequested}, "")
+	require.NoError(t, err)
+	assert.Empty(t, reason, "the merge queue takes it from here")
+}
+
+// a new blocker needs its words and its place everywhere a pull request's state is shown
+func TestEveryBlockerIsCovered(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	var blockers []pull_service.ReadinessBlocker
+	files, err := filepath.Glob("../pull/*.go")
+	require.NoError(t, err)
+	for _, name := range files {
+		file, err := parser.ParseFile(token.NewFileSet(), name, nil, parser.SkipObjectResolution)
+		require.NoError(t, err)
+		ast.Inspect(file, func(node ast.Node) bool {
+			spec, ok := node.(*ast.ValueSpec)
+			if !ok {
+				return true
+			}
+			if kind, ok := spec.Type.(*ast.Ident); ok && kind.Name == "ReadinessBlocker" {
+				for _, value := range spec.Values {
+					literal, ok := value.(*ast.BasicLit)
+					require.True(t, ok)
+					code, err := strconv.Unquote(literal.Value)
+					require.NoError(t, err)
+					blockers = append(blockers, pull_service.ReadinessBlocker(code))
+				}
+			}
+			return true
+		})
+	}
+	require.NotEmpty(t, blockers)
+	assert.ElementsMatch(t, blockers, pull_service.BlockerOrder)
+	assert.ElementsMatch(t, blockers, slices.Collect(maps.Keys(yourBlockers)), "say in yourBlockers whether the author clears it")
+
+	cli, err := os.ReadFile("../../cli/pr.go")
+	require.NoError(t, err)
+	cliKeys := regexp.MustCompile(`"[a-z_]+":`).FindAllString(string(cli), -1)
+	locale := translation.NewLocale("en-US")
+	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
+	for _, blocker := range blockers {
+		pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
+		require.NoError(t, pr.LoadIssue(t.Context()))
+		pr.Issue.IsClosed = blocker == pull_service.BlockerClosed
+		line, err := pull_service.GetStatusLine(t.Context(), doer, pr, &pull_service.Readiness{Blockers: []pull_service.ReadinessBlocker{blocker}})
+		require.NoError(t, err)
+		assert.Equal(t, string(blocker), line.Code)
+		assert.NotEqual(t, locale.TrString("repo.pulls.status.blocked"), line.English(), "%s has no sentence in GetStatusLine", blocker)
+		assert.NotContains(t, line.English(), "repo.pulls.status.", "%s has no text", blocker)
+		for _, key := range []string{"inbox.queue_off_", "repo.pulls.stack.blocker."} {
+			assert.True(t, locale.HasKey(key+string(blocker)), key+string(blocker))
+		}
+		assert.Contains(t, cliKeys, strconv.Quote(string(blocker))+":", "%s has no text in the CLI", blocker)
+	}
 }
 
 func TestMain(m *testing.M) {

@@ -125,6 +125,16 @@ func TestPrivateArea(t *testing.T) {
 		require.Error(t, push(siteAdmin, secret))
 	})
 
+	t.Run("FollowsTheDefaultBranch", func(t *testing.T) {
+		first := parent.DefaultBranch
+		require.NoError(t, git.UpdateRef(ctx, parent, "refs/heads/next", "refs/heads/"+first))
+		for _, name := range []string{"next", first} {
+			parent.DefaultBranch = name
+			require.NoError(t, SyncPublic(ctx, parent, area))
+			assert.Equal(t, name, unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: hidden.ID}).DefaultBranch)
+		}
+	})
+
 	require.Error(t, RemovePerson(ctx, area, siteAdmin, member.ID), "the last person can't be removed")
 
 	require.NoError(t, repo_service.DeleteRepositoryDirectly(ctx, parent.ID))

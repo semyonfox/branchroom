@@ -99,6 +99,9 @@ func (im *importer) importResults(ctx context.Context, sha string, readable bool
 			return readable, classify(err)
 		}
 		for _, st := range combined.Statuses {
+			if st.GetContext() == BatchContext {
+				continue // this side's own result
+			}
 			state := commitstatus.CommitStatusState(st.GetState())
 			if !state.IsPending() && !state.IsSuccess() && !state.IsError() && !state.IsFailure() {
 				state = commitstatus.CommitStatusError

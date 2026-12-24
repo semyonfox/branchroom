@@ -27,7 +27,7 @@
 	</span>
 	{{if .StartHead}}
 		<button type="button" class="ui button link-action tw-shrink-0" data-url="{{$.Issue.Link}}/preview/start?head={{.StartHead}}"
-			{{if $.Issue.PullRequest.IsFromFork}}
+			{{if or $.Issue.PullRequest.IsFromFork $.Issue.PullRequest.IsAgitFlow}}
 				data-modal-confirm-header="{{ctx.Locale.Tr "repo.pulls.preview.start"}}"
 				data-modal-confirm-content="{{ctx.Locale.Tr "repo.pulls.preview.start_fork" (ShortSha .StartHead)}}"
 			{{end}}

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	audit_model "gitea.dev/models/audit"
+	branchroom_model "gitea.dev/models/branchroom"
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
@@ -197,6 +198,9 @@ func DeleteTeam(ctx context.Context, t *organization.Team) error {
 			return err
 		}
 
+		if err := branchroom_model.RevokeGrantsOfDeleted(ctx, branchroom_model.SubjectTypeTeam, t.ID); err != nil {
+			return err
+		}
 		if err := db.DeleteBeans(ctx,
 			&organization.Team{ID: t.ID},
 			&organization.TeamUser{OrgID: t.OrgID, TeamID: t.ID},

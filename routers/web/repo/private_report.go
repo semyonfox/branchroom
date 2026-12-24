@@ -8,7 +8,9 @@ import (
 	"net/http"
 
 	branchroom_model "gitea.dev/models/branchroom"
+	issues_model "gitea.dev/models/issues"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/util"
 	"gitea.dev/services/context"
@@ -55,7 +57,7 @@ func PrivateReportReaderAdd(ctx *context.Context) {
 
 func PrivateReportReaderRemove(ctx *context.Context) {
 	postReportReader(ctx, func(person *user_model.User) error {
-		return privatearea.RemoveReportReader(ctx, ctx.Repo.Repository, person.ID)
+		return privatearea.RemoveReportReader(ctx, ctx.Repo.Repository, person)
 	})
 }
 
@@ -154,10 +156,15 @@ func PrivateReport(ctx *context.Context) {
 			ctx.ServerErrorAuto(err)
 			return
 		}
+		if err := preparePrivateReportReaders(ctx); err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
 	}
 	ctx.Data["Title"] = ctx.Tr("repo.private.report")
 	ctx.Data["Report"] = report
 	ctx.Data["ReportComments"] = comments
+	ctx.Data["MailerEnabled"] = setting.MailService != nil && ctx.Doer.IsMailable() && ctx.Doer.EmailNotificationsPreference != user_model.EmailNotificationsDisabled
 	ctx.HTML(http.StatusOK, tplPrivateReport)
 }
 
@@ -171,8 +178,12 @@ func PrivateReportPost(ctx *context.Context) {
 		case "decline":
 			err = report.Decline(ctx, ctx.Repo.Repository)
 		case "accept":
-			issue, acceptErr := report.Accept(ctx, ctx.Repo.Repository, ctx.Doer, ctx.FormInt64("area_id"))
-			if err = acceptErr; err == nil {
+			var people []*user_model.User
+			if people, err = findPeople(ctx, ctx.FormString("people")); err != nil {
+				break
+			}
+			var issue *issues_model.Issue
+			if issue, err = report.Accept(ctx, ctx.Repo.Repository, ctx.Doer, ctx.FormInt64("area_id"), people); err == nil {
 				link = issue.Link()
 			}
 		default:

@@ -13,6 +13,7 @@ import (
 )
 
 type gitHubSyncExportMigration struct {
+	RemoteID    int64 `xorm:"NOT NULL DEFAULT 0"`
 	ExportAfter int64 `xorm:"NOT NULL DEFAULT 0"`
 	Imported    bool  `xorm:"NOT NULL DEFAULT false"`
 }

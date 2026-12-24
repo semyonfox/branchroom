@@ -6,10 +6,12 @@ package githubsync
 import (
 	"context"
 
+	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/timeutil"
 	notify_service "gitea.dev/services/notify"
 )
 
@@ -37,7 +39,17 @@ func (*notifier) UpdateComment(ctx context.Context, _ *user_model.User, c *issue
 		log.Error("LoadIssue: %v", err)
 		return
 	}
-	wake(ctx, c.Issue.RepoID)
+	mode, err := repo_model.GetGitHubSyncMode(ctx, c.Issue.RepoID)
+	if err != nil {
+		log.Error("GetGitHubSyncMode: %v", err)
+	} else if mode.WritesDiscussions() {
+		// the export looks for issues that changed, and an edit leaves the time of its issue alone
+		if _, err := db.GetEngine(ctx).ID(c.IssueID).Cols("updated_unix").NoAutoTime().Update(&issues_model.Issue{UpdatedUnix: timeutil.TimeStampNow()}); err != nil {
+			log.Error("UpdateComment: %v", err)
+			return
+		}
+		RequestSync(c.Issue.RepoID)
+	}
 }
 
 func (*notifier) PullRequestReview(ctx context.Context, pr *issues_model.PullRequest, _ *issues_model.Review, _ *issues_model.Comment, _ []*user_model.User) {

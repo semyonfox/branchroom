@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	audit_model "gitea.dev/models/audit"
 	branchroom_model "gitea.dev/models/branchroom"
 	"gitea.dev/models/db"
 	perm_model "gitea.dev/models/perm"
@@ -29,6 +30,7 @@ import (
 	"gitea.dev/modules/structs"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
+	audit_service "gitea.dev/services/audit"
 	repo_service "gitea.dev/services/repository"
 )
 
@@ -174,12 +176,16 @@ func Create(ctx context.Context, parent *repo_model.Repository, doer *user_model
 		if err := db.Insert(ctx, area); err != nil {
 			return err
 		}
-		return audit(ctx, area, doer, branchroom_model.ActionManagePolicy, "private_area_created")
+		return audit(ctx, area, doer, branchroom_model.ActionManagePolicy, "private_area_created", audit_model.PrivateAreaCreate)
 	}); err != nil {
 		return nil, err
 	}
 	for _, person := range opts.People {
-		if err = SetPerson(ctx, parent, area, doer, person, opts.Role, opts.ExpiresUnix); err != nil {
+		role := opts.Role
+		if person.ID == doer.ID && kind == branchroom_model.AreaKindBranch {
+			role = branchroom_model.AreaRolePublish // whoever starts it must be able to finish it
+		}
+		if err = SetPerson(ctx, parent, area, doer, person, role, opts.ExpiresUnix); err != nil {
 			return nil, err
 		}
 	}
@@ -272,7 +278,11 @@ func SetPerson(ctx context.Context, parent *repo_model.Repository, area *branchr
 				return err
 			}
 		}
-		return audit(ctx, area, doer, branchroom_model.ActionManagePolicy, "private_area_person_set")
+		ends := "none"
+		if expires != 0 {
+			ends = expires.FormatDate()
+		}
+		return audit(ctx, area, doer, branchroom_model.ActionManagePolicy, "private_area_person_set", audit_model.PrivateAreaPersonSet, "person", person.Name, "role", role, "ends", ends)
 	}); err != nil {
 		return err
 	}
@@ -291,7 +301,13 @@ func RemovePerson(ctx context.Context, area *branchroom_model.Area, doer *user_m
 		if err := revokeGrants(ctx, area, doer, personID); err != nil {
 			return err
 		}
-		return audit(ctx, area, doer, branchroom_model.ActionManagePolicy, "private_area_person_removed")
+		name := strconv.FormatInt(personID, 10)
+		if person, err := user_model.GetUserByID(ctx, personID); err == nil {
+			name = person.Name
+		} else if !user_model.IsErrUserNotExist(err) {
+			return err
+		}
+		return audit(ctx, area, doer, branchroom_model.ActionManagePolicy, "private_area_person_removed", audit_model.PrivateAreaPersonRemove, "person", name)
 	}); err != nil {
 		return err
 	}
@@ -388,13 +404,14 @@ func SyncAllPeople(ctx context.Context) error {
 
 // Delete removes the hidden repository with everything in it. Only the audit trail stays.
 func Delete(ctx context.Context, area *branchroom_model.Area, doer *user_model.User) error {
-	if err := audit(ctx, area, doer, branchroom_model.ActionManagePolicy, "private_area_deleted"); err != nil {
+	if err := audit(ctx, area, doer, branchroom_model.ActionManagePolicy, "private_area_deleted", audit_model.PrivateAreaDelete); err != nil {
 		return err
 	}
 	return repo_service.DeleteRepositoryDirectly(ctx, area.HiddenRepoID)
 }
 
-func audit(ctx context.Context, area *branchroom_model.Area, doer *user_model.User, action branchroom_model.Action, reason string) error {
+// audit writes the area's own trail and the audit log administrators read
+func audit(ctx context.Context, area *branchroom_model.Area, doer *user_model.User, action branchroom_model.Action, reason string, event audit_model.Action, metadata ...any) error {
 	scope, err := branchroom_model.GetScopeByID(ctx, area.ScopeID)
 	if err != nil {
 		return err
@@ -404,7 +421,19 @@ func audit(ctx context.Context, area *branchroom_model.Area, doer *user_model.Us
 		ResourceType: branchroom_model.ResourceTypeScope, ResourceID: "scope/" + strconv.FormatInt(scope.ID, 10), Surface: branchroom_model.SurfaceWeb,
 		Result: branchroom_model.DecisionResultAllow, ReasonCode: reason, OrdinaryAllowed: true,
 	})
-	return err
+	if err != nil {
+		return err
+	}
+	parent, err := repo_model.GetRepositoryByID(ctx, area.RepoID)
+	if err != nil {
+		return err
+	}
+	hidden, err := repo_model.GetRepositoryByID(ctx, area.HiddenRepoID)
+	if err != nil {
+		return err
+	}
+	audit_service.RecordAs(ctx, doer, event, hidden, append([]any{"area", area.Name, "repository", parent.FullName()}, metadata...)...)
+	return nil
 }
 
 // View is an area with its hidden repository, for someone allowed to see it.

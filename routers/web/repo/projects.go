@@ -342,7 +342,7 @@ func ViewProject(ctx *context.Context) {
 			}
 		}
 	}
-	subSummaries, err := issues_model.GetSubIssueSummaries(ctx, allProjectIssueIDs)
+	subSummaries, err := issues_model.GetSubIssueSummaries(ctx, ctx.Doer, allProjectIssueIDs)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return

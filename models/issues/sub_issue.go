@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"gitea.dev/models/db"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 
@@ -188,7 +189,8 @@ func GetParentIssue(ctx context.Context, childID int64) (*Issue, bool, error) {
 	return parent, true, nil
 }
 
-func GetSubIssueSummaries(ctx context.Context, parentIDs []int64) (map[int64]SubIssueSummary, error) {
+// GetSubIssueSummaries counts the sub-issues the doer can read, links can cross repositories
+func GetSubIssueSummaries(ctx context.Context, doer *user_model.User, parentIDs []int64) (map[int64]SubIssueSummary, error) {
 	res := make(map[int64]SubIssueSummary)
 	if len(parentIDs) == 0 {
 		return res, nil
@@ -198,10 +200,15 @@ func GetSubIssueSummaries(ctx context.Context, parentIDs []int64) (map[int64]Sub
 		Total     int   `xorm:"total"`
 		Completed int   `xorm:"completed"`
 	}
+	cond := builder.In("issue_sub_issue.parent_id", parentIDs)
+	if readable := ReadableRepoCond(doer); readable != nil {
+		cond = cond.And(readable)
+	}
 	err := db.GetEngine(ctx).Table("issue_sub_issue").
 		Select("issue_sub_issue.parent_id, COUNT(*) AS total, SUM(CASE WHEN issue.is_closed THEN 1 ELSE 0 END) AS completed").
 		Join("INNER", "issue", "issue.id = issue_sub_issue.child_id").
-		Where(builder.In("issue_sub_issue.parent_id", parentIDs)).
+		Join("INNER", "repository", "repository.id = issue.repo_id").
+		Where(cond).
 		GroupBy("issue_sub_issue.parent_id").
 		Find(&rows)
 	if err != nil {

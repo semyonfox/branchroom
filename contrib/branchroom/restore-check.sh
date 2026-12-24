@@ -3,7 +3,7 @@
 # on 127.0.0.1 and checks the data. The running site and its database are never touched, and the scratch site sends
 # no mail, webhooks or mirror pushes. It needs a dump for SQLite, on PostgreSQL or MySQL make one with --database sqlite3.
 # usage: GITEA=./gitea [STATUS_DIR=DIR] [SCRATCH_PARENT=/tmp] [KEY_FILE=FILE] [PORT=3399] restore-check.sh ARCHIVE
-# KEY_FILE holds SECRET_KEY when app.ini in the archive does not. Needs curl, git, sqlite3, and unzip for zip archives.
+# KEY_FILE holds SECRET_KEY when app.ini in the archive does not. Needs curl, git, python3, sqlite3, and unzip for zip archives.
 set -euo pipefail
 umask 077
 if [ $# != 1 ]; then sed -n '2,6s/^# //p' "$0" >&2; exit 2; fi
@@ -29,7 +29,7 @@ if [ -n "${RESTORE_CHECK_SITE:-}" ]; then
     kill -0 "$PID" 2>/dev/null || break
     sleep 1
   done
-  [ -n "$UP" ] || { tail -5 "$S/log/stdout.log" >&2; exit 1; }
+  [ -n "$UP" ] || { tail -n 5 "$S/log/stdout.log" >&2; grep -hF '[F]' "$S"/log/gitea.log >&2 || true; exit 1; }
   echo "PASS: the restored site starts and answers"
 
   step "a repository cannot be cloned from the restored site"
@@ -70,14 +70,18 @@ fail() { STEP=$1; exit 1; }
 
 step "a needed program is missing"
 [ -x "$GITEA" ]
-for tool in curl git sqlite3; do command -v "$tool" >/dev/null || fail "$tool is not installed"; done
+for tool in curl git python3 sqlite3; do command -v "$tool" >/dev/null || fail "$tool is not installed"; done
 S=$(make_scratch "${SCRATCH_PARENT:-/tmp}")
 export HOME=$S GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
 mkdir "$S/unpacked"
 
 step "the archive cannot be unpacked"
+[ -r "$ARCHIVE" ] || fail "the archive cannot be read"
 case $ARCHIVE in
-  *.zip) unzip -tqq "$ARCHIVE" >/dev/null && unzip -q "$ARCHIVE" -d "$S/unpacked" ;;
+  *.zip)
+    unzip -tqq "$ARCHIVE" >/dev/null || fail "the archive is damaged"
+    unzip -q "$ARCHIVE" -d "$S/unpacked" </dev/null # a full disk would make it ask
+    ;;
   *) tar -xpf "$ARCHIVE" -C "$S/unpacked" ;;
 esac
 U=$S/unpacked
@@ -85,17 +89,14 @@ for member in app.ini gitea-db.sql; do [ -s "$U/$member" ] || fail "$member is n
 pass "the archive is complete"
 
 step "the database cannot be loaded"
-if grep -q 'unistr(' "$U/gitea-db.sql" && [ "$(printf '3.50\n%s\n' "$(sqlite3 --version | cut -d' ' -f1)" | sort -V | head -1)" != 3.50 ]; then
-  fail "sqlite3 3.50 or newer is needed to load this database"
-fi
 mkdir -p "$S/data" "$S/repos" "$S/custom/conf" "$S/log"
 [ ! -d "$U/data" ] || cp -a "$U/data/." "$S/data/"
 [ ! -d "$U/repos" ] || cp -a "$U/repos/." "$S/repos/"
 if [ -d "$U/branchroom" ]; then mv "$U/branchroom" "$S/restricted"; else mkdir -m 700 "$S/restricted"; fi
 DB=$S/data/restored.db
 rm -f -- "$DB" "$DB-wal" "$DB-shm"
-{ echo 'BEGIN;'; cat "$U/gitea-db.sql"; echo 'COMMIT;'; } | sqlite3 -bail "$DB" >/dev/null 2> "$S/log/sqlite.log" ||
-  { head -3 "$S/log/sqlite.log" | cut -c1-200 >&2; fail "the database cannot be loaded, the dump must be for SQLite"; }
+python3 "$HERE/load-dump.py" "$U/gitea-db.sql" "$DB" 2> "$S/log/sqlite.log" ||
+  { head -3 "$S/log/sqlite.log" | cut -c1-200 >&2; fail "the database cannot be loaded, the dump is damaged or not for SQLite"; }
 [ "$(sqlite3 "$DB" 'PRAGMA integrity_check')" = ok ] || fail "the restored database is damaged"
 query() { sqlite3 "$DB" "$1"; }
 PEOPLE=$(query "SELECT count(*) FROM user WHERE type = 0")
@@ -118,7 +119,11 @@ while IFS= read -r oid; do
   [ -f "$S/data/lfs/${oid:0:2}/${oid:2:2}/${oid:4}" ] || MISSING=$((MISSING + 1))
 done < <(query "SELECT DISTINCT oid FROM lfs_meta_object")
 [ "$MISSING" = 0 ] || fail "$MISSING LFS files are in the database but not in the archive"
-pass "every repository, attachment and LFS file is there"
+while IFS= read -r hash; do
+  [ -f "$S/data/packages/${hash:0:2}/${hash:2:2}/$hash" ] || MISSING=$((MISSING + 1))
+done < <(query "SELECT hash_sha256 FROM package_blob")
+[ "$MISSING" = 0 ] || fail "$MISSING package files are in the database but not in the archive"
+pass "every repository, attachment, LFS and package file is there"
 
 step "a repository is damaged"
 CHECKED=0

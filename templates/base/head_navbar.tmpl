@@ -1,3 +1,4 @@
+<a class="forge-skip-link" href="#" data-global-click="skipToContent">{{ctx.Locale.Tr "aria.skip_to_content"}}</a>
 <nav id="navbar" aria-label="{{ctx.Locale.Tr "aria.navbar"}}">
 	<a class="item" id="navbar-logo" href="{{AppSubUrl}}/" aria-label="{{AppName}} · {{if .IsSigned}}{{ctx.Locale.Tr "dashboard"}}{{else}}{{ctx.Locale.Tr "home_title"}}{{end}}">
 		<span class="forge-mark" aria-hidden="true"></span><span class="forge-wordmark">{{AppName}}</span>
@@ -17,6 +18,7 @@
 		{{if .Repository}}data-default-branch="{{.Repository.DefaultBranch}}"{{end}}
 		data-recent="{{ctx.Locale.Tr "forge.palette.recent"}}"
 		data-elsewhere="{{ctx.Locale.Tr "forge.palette.elsewhere"}}"
+		{{if and .IsSigned .ShowMilestonesDashboardPage}}data-milestones="{{ctx.Locale.Tr "forge.palette.milestones"}}"{{end}}
 		data-people="{{ctx.Locale.Tr "forge.palette.people"}}"
 		{{if and .PageGlobalData .PageGlobalData.CodeSearchEnabled}}data-code="{{ctx.Locale.Tr "forge.palette.code"}}"{{end}}
 		{{if not ctx.Consts.RepoUnitTypeIssues.UnitGlobalDisabled}}data-planning="{{ctx.Locale.Tr "planning.title"}}"{{end}}

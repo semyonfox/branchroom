@@ -9,7 +9,7 @@
 			<label for="unchanged-file-path">{{ctx.Locale.Tr "repo.pulls.unchanged_file.path"}}</label>
 			<div class="ui fluid action input tw-my-2">
 				<input id="unchanged-file-path" name="path" value="{{.UnchangedPath}}" required spellcheck="false" autocomplete="off" aria-describedby="unchanged-file-help" {{if not .Diff}}autofocus{{end}}>
-				<button class="ui primary button">{{ctx.Locale.Tr "repo.pulls.unchanged_file.open"}}</button>
+				<button type="submit" class="ui primary button">{{ctx.Locale.Tr "repo.pulls.unchanged_file.open"}}</button>
 			</div>
 			<p class="help" id="unchanged-file-help">{{ctx.Locale.Tr "repo.pulls.unchanged_file.help"}}</p>
 		</form>

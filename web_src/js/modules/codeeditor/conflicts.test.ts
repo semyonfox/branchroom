@@ -1,7 +1,7 @@
 import {importCodemirror} from './main.ts';
 import {conflictEditing, parseConflictSegments} from './conflicts.ts';
 
-const texts = {fromOurs: 'From feature', fromTheirs: 'From main', keepOurs: 'Keep feature', keepTheirs: 'Keep main', keepBoth: 'Keep both', keepEdit: 'Keep my edit', number: 'Conflict %d', noLines: 'No lines'};
+const texts = {fromOurs: 'From feature', fromTheirs: 'From main', keepOurs: 'Keep feature', keepTheirs: 'Keep main', keepBoth: 'Keep both', keepSwapped: 'Keep both, main first', keepEdit: 'Keep my edit', number: 'Conflict %d', noLines: 'No lines'};
 
 test('conflict choices, free edits and undo', async () => {
   const cm = await importCodemirror();

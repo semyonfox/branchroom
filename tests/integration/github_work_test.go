@@ -44,6 +44,7 @@ func TestBranchroomGitHubWork(t *testing.T) {
 		t.Run("People", testGitHubWorkPeople)
 		t.Run("Checks", testGitHubWorkChecks)
 		t.Run("Merge", testGitHubWorkMerge)
+		t.Run("Queue", testGitHubWorkQueue)
 		t.Run("Stacks", testGitHubWorkStacks)
 		t.Run("Switch", testGitHubWorkSwitch)
 	})
@@ -149,6 +150,27 @@ func testGitHubWorkWrite(t *testing.T) {
 	unittest.AssertCount(t, &issues_model.Review{IssueID: pull.IssueID}, 1)
 	unittest.AssertCount(t, &issues_model.Comment{IssueID: pull.IssueID}, 4) // two comments, the review and its line, none of them copied back
 
+	// GitHub takes no comment on a line outside its diff, and refuses the whole review over one
+	f.edit(func(f *fakeGitHub) { f.large = "feature.txt" })
+	MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/gh-work/pulls/1/reviews", &api.CreatePullReviewOptions{
+		Event: api.ReviewStateRequestChanges, Body: "Not yet", CommitID: head,
+		Comments: []api.CreatePullReviewComment{{Path: "README.md", Body: "Unchanged line", NewLineNum: 1}, {Path: "feature.txt", Body: "Line without a diff", NewLineNum: 1}},
+	}).AddTokenAuth(token), http.StatusOK)
+	runGitHubSync(t, repo)
+	assert.Empty(t, runGitHubSync(t, repo).LastError)
+	require.Len(t, f.reviews[1], 2)
+	assert.Equal(t, "CHANGES_REQUESTED", f.reviews[1][1].State)
+	assert.Contains(t, f.reviews[1][1].Body, "Comment on `README.md` line 1:\n\nUnchanged line")
+	assert.Contains(t, f.reviews[1][1].Body, "Line without a diff")
+	verdict := unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: pull.IssueID, Type: issues_model.CommentTypeReview, Content: "Not yet"})
+	MakeRequest(t, NewRequestWithJSON(t, "PATCH", fmt.Sprintf("/api/v1/repos/user2/gh-work/issues/comments/%d", verdict.ID), &api.EditIssueCommentOption{Body: "Nearly"}).AddTokenAuth(token), http.StatusOK)
+	assert.Empty(t, runGitHubSync(t, repo).LastError)
+	assert.Contains(t, f.reviews[1][1].Body, "Nearly")
+	assert.Contains(t, f.reviews[1][1].Body, "Unchanged line")
+	left, err := repo_model.FindPendingGitHubSyncItems(ctx, repo.ID)
+	require.NoError(t, err)
+	assert.Empty(t, left)
+
 	// one person's revoked token stops their own writes only, and tells them
 	linkGitHubAccount(t, f, 1, fakeUser{"one", 503})
 	f.edit(func(f *fakeGitHub) { delete(f.people, "token-of-two") })
@@ -251,7 +273,7 @@ func testGitHubWorkChecks(t *testing.T) {
 	// a batch result goes to the commits that were tested and no others
 	pull := importedPull(t, repo, 1)
 	post := func(head string) {
-		require.NoError(t, githubsync.PostResult(ctx, repo, []githubsync.BatchPull{{PullRequest: pull, HeadSHA: head}}, commitstatus.CommitStatusSuccess, "Tested with #2", "https://example.com/batch"))
+		require.NoError(t, githubsync.PostResult(ctx, repo, []githubsync.BatchPull{{PullRequest: pull, HeadSHA: head}}, commitstatus.CommitStatusSuccess, "Passed"))
 	}
 	f.edit(func(f *fakeGitHub) { f.results = map[string][]map[string]any{} })
 	post(f.revParse("refs/heads/main"))
@@ -260,108 +282,6 @@ func testGitHubWorkChecks(t *testing.T) {
 	require.Len(t, f.results[sha], 1)
 	assert.Equal(t, githubsync.BatchContext, f.results[sha][0]["context"])
 	assert.Equal(t, "success", f.results[sha][0]["state"])
-}
-
-func testGitHubWorkMerge(t *testing.T) {
-	ctx := t.Context()
-	repo, f, _ := newGitHubSyncRepo(t, "gh-merge", repo_model.GitHubSyncWork)
-	f.edit(func(f *fakeGitHub) {
-		f.addPull(1, "First", "first", "main", mona)
-		f.addPull(2, "Second", "second", "main", mona)
-	})
-	assert.Empty(t, runGitHubSync(t, repo).LastError)
-	token := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteRepository)
-	merge := func(index int, sha string, status int) *api.APIError {
-		resp := MakeRequest(t, NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/user2/gh-merge/pulls/%d/merge", index), map[string]any{"Do": "squash", "head_commit_id": sha}).AddTokenAuth(token), status)
-		return DecodeJSON(t, resp, &api.APIError{})
-	}
-	main, first := localHead(t, repo, "main"), f.revParse("refs/heads/first")
-	merge(1, first, http.StatusForbidden)
-	assert.Empty(t, f.posts, "nobody else's token is used")
-	linkGitHubAccount(t, f, 2, fakeUser{"two", 502})
-	merge(1, main, http.StatusConflict)
-	assert.Empty(t, f.posts, "a commit the person did not see is refused here")
-
-	merge(1, first, http.StatusAccepted)
-	merge(1, first, http.StatusBadRequest)
-	assert.Len(t, f.posts, 1)
-	assert.Empty(t, runGitHubSync(t, repo).LastError)
-	assert.False(t, importedPull(t, repo, 1).HasMerged)
-	assert.Equal(t, main, localHead(t, repo, "main"))
-	page := loginUser(t, "user2").MakeRequest(t, NewRequest(t, "GET", "/user2/gh-merge/pulls/1"), http.StatusOK).Body.String()
-	assert.Contains(t, page, "Waiting for GitHub to merge this")
-	assert.Error(t, githubsync.Disconnect(ctx, repo), "GitHub still has an open request")
-
-	f.edit(func(f *fakeGitHub) { f.land("merge-1") })
-	runGitHubSync(t, repo)
-	assert.Empty(t, runGitHubSync(t, repo).LastError)
-	merged := importedPull(t, repo, 1)
-	assert.True(t, merged.HasMerged)
-	assert.Equal(t, f.revParse("refs/heads/main"), merged.MergedCommitID)
-	assert.Equal(t, merged.MergedCommitID, localHead(t, repo, "main"))
-	assert.EqualValues(t, 2, merged.MergerID)
-
-	// GitHub's reason is shown, and an answer that got lost is looked up instead of asking twice
-	second := f.revParse("refs/heads/second")
-	f.edit(func(f *fakeGitHub) { f.refuse = "Required review is missing" })
-	assert.Contains(t, merge(2, second, http.StatusConflict).Message, "Required review is missing")
-	f.edit(func(f *fakeGitHub) { f.refuse, f.dropped, f.posts = "", true, nil })
-	merge(2, second, http.StatusAccepted)
-	runGitHubSync(t, repo)
-	merge(2, second, http.StatusBadRequest)
-	assert.Len(t, f.posts, 1)
-	f.edit(func(f *fakeGitHub) { f.land("merge-2") })
-	assert.Empty(t, runGitHubSync(t, repo).LastError)
-	assert.True(t, importedPull(t, repo, 2).HasMerged)
-}
-
-func testGitHubWorkStacks(t *testing.T) {
-	ctx := t.Context()
-	repo, f, _ := newGitHubSyncRepo(t, "gh-stack", repo_model.GitHubSyncWork)
-	f.edit(func(f *fakeGitHub) {
-		f.issues[1] = &fakeIssue{Number: 1, Title: "Not in it", State: "open", User: mona, Created: f.tick()}
-		f.issues[1].Updated = f.clock
-		f.addPull(2, "Bottom", "bottom", "main", mona)
-		f.addPull(3, "Top", "top", "bottom", mona)
-	})
-	assert.Empty(t, runGitHubSync(t, repo).LastError)
-	user := linkGitHubAccount(t, f, 2, fakeUser{"two", 502})
-	send := func() bool {
-		sent, err := githubsync.SendStack(ctx, user, repo, importedPull(t, repo, 3))
-		require.NoError(t, err)
-		return sent
-	}
-	loginUser(t, "user2").MakeRequest(t, NewRequest(t, "POST", "/user2/gh-stack/pull/3/stack/github"), http.StatusOK)
-	require.Len(t, f.stacks, 1)
-	assert.Equal(t, []int{2, 3}, f.stacks[0].Pulls)
-	assert.False(t, send(), "GitHub has it already")
-	f.edit(func(f *fakeGitHub) { f.addPull(4, "Roof", "roof", "top", mona) })
-	assert.Empty(t, runGitHubSync(t, repo).LastError)
-	assert.True(t, send())
-	assert.Equal(t, []string{"stacks", "stacks/1/add"}, f.posts)
-	assert.Equal(t, []int{2, 3, 4}, f.stacks[0].Pulls)
-	assert.Empty(t, runGitHubSync(t, repo).LastError)
-
-	// merging a layer takes the ones below with it, which the person has to agree to
-	perm, err := access_model.GetIndividualUserRepoPermission(ctx, repo, user)
-	require.NoError(t, err)
-	opts := githubsync.MergeOptions{Method: repo_model.MergeStyleMerge, HeadSHA: f.revParse("refs/heads/top")}
-	_, err = githubsync.RequestMerge(ctx, user, perm, importedPull(t, repo, 3), opts)
-	require.Error(t, err)
-	opts.Below = true
-	_, err = githubsync.RequestMerge(ctx, user, perm, importedPull(t, repo, 3), opts)
-	require.NoError(t, err)
-	readiness, err := pull_service.GetReadiness(ctx, importedPull(t, repo, 2))
-	require.NoError(t, err)
-	assert.Contains(t, readiness.Blockers, pull_service.BlockerGitHubPending)
-	f.edit(func(f *fakeGitHub) { f.land("merge-1") })
-	runGitHubSync(t, repo)
-	assert.True(t, importedPull(t, repo, 2).HasMerged)
-	assert.True(t, importedPull(t, repo, 3).HasMerged)
-	assert.False(t, importedPull(t, repo, 4).HasMerged)
-	waiting, err := repo_model.FindWaitingGitHubMerges(ctx, repo.ID)
-	require.NoError(t, err)
-	assert.Empty(t, waiting)
 }
 
 func testGitHubWorkSwitch(t *testing.T) {

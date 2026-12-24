@@ -15,6 +15,7 @@ import (
 
 	"gitea.dev/actionslib/pkg/model"
 	actions_model "gitea.dev/models/actions"
+	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
@@ -33,9 +34,6 @@ import (
 )
 
 const (
-	startWorkflow = "preview-start"
-	stopWorkflow  = "preview-stop"
-
 	maxStopTries = 5
 	maxURLLength = 2048
 )
@@ -83,7 +81,7 @@ func findWorkflow(ctx context.Context, repo *repo_model.Repository, gitRepo *git
 
 // IsConfigured tells whether the default branch has both preview workflows
 func IsConfigured(ctx context.Context, repo *repo_model.Repository, gitRepo *git.Repository) (bool, error) {
-	for _, name := range []string{startWorkflow, stopWorkflow} {
+	for _, name := range []string{actions_model.PreviewStartWorkflow, actions_model.PreviewStopWorkflow} {
 		if _, err := findWorkflow(ctx, repo, gitRepo, name); errors.Is(err, util.ErrNotExist) {
 			return false, nil
 		} else if err != nil {
@@ -165,7 +163,7 @@ func Start(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequ
 		if err := actions_model.SavePreview(ctx, p); err != nil {
 			return err
 		}
-		if p.StartRunID, err = dispatch(ctx, doer, pr.BaseRepo, startWorkflow, p, pr.Index); err != nil {
+		if p.StartRunID, err = dispatch(ctx, doer, pr.BaseRepo, actions_model.PreviewStartWorkflow, p, pr.Index); err != nil {
 			if old != nil {
 				return errors.Join(err, actions_model.SavePreview(ctx, old))
 			}
@@ -192,7 +190,7 @@ func StartByLabel(ctx context.Context, doer *user_model.User, pr *issues_model.P
 	if configured, err := IsConfigured(ctx, pr.BaseRepo, gitRepo); err != nil || !configured {
 		return err
 	}
-	if pr.IsFromFork() {
+	if pr.IsFromFork() || pr.IsAgitFlow() {
 		// a label doesn't say which commit was looked at, and this one runs a stranger's code
 		return refuse(ctx, doer, pr, ReasonFork)
 	}
@@ -291,7 +289,7 @@ func dispatchStopRun(ctx context.Context, p *actions_model.Preview) (int64, erro
 	} else if !errors.Is(err, util.ErrNotExist) {
 		return 0, err
 	}
-	return dispatch(ctx, requester, repo, stopWorkflow, p, index)
+	return dispatch(ctx, requester, repo, actions_model.PreviewStopWorkflow, p, index)
 }
 
 // stopReason is empty while the pair should stay up
@@ -370,6 +368,11 @@ func Refresh(ctx context.Context, repoID, id int64) error {
 		}
 		switch {
 		case success:
+			if exists, err := db.ExistByID[issues_model.PullRequest](ctx, p.PullID); err != nil {
+				return err
+			} else if !exists {
+				return actions_model.DeletePreview(ctx, p.ID)
+			}
 			p.State = actions_model.PreviewStopped
 			return actions_model.SavePreview(ctx, p)
 		case p.StopTries >= maxStopTries:

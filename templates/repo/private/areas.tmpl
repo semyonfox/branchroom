@@ -37,7 +37,7 @@
 								{{if $area.CanManage}}
 									<form class="item-trailing" action="{{$.RepoLink}}/-/private/{{$area.ID}}/people/remove" method="post">
 										<input type="hidden" name="user_id" value="{{$person.UserID}}">
-										<button class="ui red tiny button" aria-label="{{ctx.Locale.Tr "repo.private.remove_person" $person.User.Name}}">{{ctx.Locale.Tr "remove"}}</button>
+										<button type="submit" class="ui red tiny button" aria-label="{{ctx.Locale.Tr "repo.private.remove_person" $person.User.Name}}">{{ctx.Locale.Tr "remove"}}</button>
 									</form>
 								{{end}}
 							</div>
@@ -46,7 +46,7 @@
 					{{if $area.CanManage}}
 						<form class="ui form tw-mt-4" action="{{$.RepoLink}}/-/private/{{$area.ID}}/people" method="post">
 							{{template "repo/private/person_fields" dict "people" ""}}
-							<button class="ui small primary button">{{ctx.Locale.Tr "repo.private.set_people"}}</button>
+							<button type="submit" class="ui small primary button">{{ctx.Locale.Tr "repo.private.set_people"}}</button>
 						</form>
 					{{end}}
 				</div>
@@ -59,7 +59,7 @@
 								<label>{{ctx.Locale.Tr "repo.private.delete_confirm" $area.Name}}</label>
 								<input name="confirm" required autocomplete="off">
 							</div>
-							<button class="ui small red button">{{ctx.Locale.Tr "repo.private.delete"}}</button>
+							<button type="submit" class="ui small red button">{{ctx.Locale.Tr "repo.private.delete"}}</button>
 						</form>
 					</details>
 				{{end}}
@@ -72,7 +72,8 @@
 				<div class="three fields">
 					<div class="required field">
 						<label>{{ctx.Locale.Tr "repo.private.name"}}</label>
-						<input name="name" required maxlength="100" pattern="[A-Za-z0-9][A-Za-z0-9_\-]*" autocomplete="off">
+						<input name="name" required maxlength="100" pattern="[A-Za-z0-9][A-Za-z0-9_\-]*" title="{{ctx.Locale.Tr "repo.private.name_help"}}" aria-describedby="private-name-help" autocomplete="off">
+						<p id="private-name-help" class="help">{{ctx.Locale.Tr "repo.private.name_help"}}</p>
 					</div>
 					<div class="required field">
 						<label>{{ctx.Locale.Tr "repo.private.kind"}}</label>
@@ -87,7 +88,7 @@
 					</div>
 				</div>
 				{{template "repo/private/person_fields" dict "people" .SignedUser.Name}}
-				<button class="ui small primary button">{{ctx.Locale.Tr "repo.private.create"}}</button>
+				<button type="submit" class="ui small primary button">{{ctx.Locale.Tr "repo.private.create"}}</button>
 			</form>
 			{{template "repo/private/report_readers" .}}
 		{{end}}

@@ -5,7 +5,7 @@
 		{{template "user/inbox/nav" .}}
 		<section class="forge-inbox-main">
 			{{template "base/alert" .}}
-			<div class="flex-text-block tw-justify-between tw-flex-wrap">
+			<div class="flex-text-block tw-justify-between tw-flex-wrap tw-mb-2">
 				<h1>{{ctx.Locale.Tr (printf "inbox.view_%s" .InboxView)}}</h1>
 				{{if $group.Items}}<a class="ui primary button tw-min-h-[44px]" href="{{AppSubUrl}}/inbox/next?view={{.InboxView}}" data-palette-action="{{ctx.Locale.Tr "inbox.queue_start"}}">{{svg "octicon-play"}} {{ctx.Locale.Tr "inbox.queue_start"}}</a>{{end}}
 			</div>

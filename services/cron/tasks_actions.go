@@ -5,6 +5,7 @@ package cron
 
 import (
 	"context"
+	"errors"
 
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/setting"
@@ -75,7 +76,7 @@ func registerMissingPullRuns() {
 		RunAtStart: true,
 		Schedule:   "@every 10m",
 	}, func(ctx context.Context, _ *user_model.User, _ *BaseConfig) error {
-		return actions_service.StartMissingPullRuns(ctx)
+		return errors.Join(actions_service.StartMissingPullRuns(ctx), actions_service.EmitStalledJobs(ctx))
 	})
 }
 

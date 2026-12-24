@@ -1,7 +1,7 @@
 <div class="ui dropdown forge-title-actions">
- <button type="button" class="ui small basic icon button" aria-label="{{ctx.Locale.Tr "more"}}">{{svg "octicon-kebab-horizontal"}}</button>
+ <button type="button" class="ui small basic icon button" aria-label="{{ctx.Locale.Tr "forge.more"}}">{{svg "octicon-kebab-horizontal"}}</button>
  <div class="menu">
-{{if not .Issue.IsPull}}<a class="item" href="{{.RepoLink}}/issues/new{{if .NewIssueChooseTemplate}}/choose{{end}}">{{ctx.Locale.Tr "repo.issues.new"}}</a>{{end}}
+{{if .Issue.Question}}<a class="item" href="{{.RepoLink}}/questions/new">{{ctx.Locale.Tr "repo.questions.ask"}}</a>{{else if not .Issue.IsPull}}<a class="item" href="{{.RepoLink}}/issues/new{{if .NewIssueChooseTemplate}}/choose{{end}}">{{ctx.Locale.Tr "repo.issues.new"}}</a>{{end}}
  <button type="button" class="item btn" data-clipboard-text="{{.Repository.FullName}}#{{.Issue.Index}}">{{ctx.Locale.Tr "repo.conversation.copy_reference"}}</button>
  {{if .CanConvertQuestion}}{{template "repo/issue/view_content/question_convert" .}}{{end}}
  <a class="item" href="{{.Issue.Link}}.md">{{svg "octicon-markdown"}} {{ctx.Locale.Tr "repo.issues.view_markdown"}}</a>

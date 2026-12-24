@@ -68,6 +68,11 @@ func getMergeMessage(ctx context.Context, baseGitRepo *git.Repository, pr *issue
 	}
 
 	reviewedOn := "Reviewed-on: " + httplib.MakeAbsoluteURL(ctx, pr.Issue.Link())
+	if hide, err := commitsGoPublicOnGitHub(ctx, pr.BaseRepo); err != nil {
+		return "", "", err
+	} else if hide {
+		reviewedOn = ""
+	}
 	reviewedBy := pr.GetApprovers(ctx)
 
 	if mergeStyle != "" {
@@ -131,7 +136,7 @@ func getMergeMessage(ctx context.Context, baseGitRepo *git.Repository, pr *issue
 		return "", "", nil
 	}
 
-	body = fmt.Sprintf("%s\n%s", reviewedOn, reviewedBy)
+	body = strings.TrimPrefix(fmt.Sprintf("%s\n%s", reviewedOn, reviewedBy), "\n")
 
 	// Squash merge has a different from other styles.
 	if mergeStyle == repo_model.MergeStyleSquash {

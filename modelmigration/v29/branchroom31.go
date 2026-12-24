@@ -47,6 +47,7 @@ func AddPrivateAreas(_ context.Context, x base.EngineMigration) error {
 		State       string             `xorm:"VARCHAR(16) NOT NULL"`
 		AreaID      int64              `xorm:"NOT NULL DEFAULT 0"`
 		CreatedUnix timeutil.TimeStamp `xorm:"INDEX created NOT NULL"`
+		UpdatedUnix timeutil.TimeStamp `xorm:"updated NOT NULL"`
 	}
 	type BranchroomReportComment struct {
 		ID          int64              `xorm:"pk autoincr"`

@@ -17,7 +17,6 @@ import (
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
-	"gitea.dev/modules/globallock"
 	"gitea.dev/modules/migration"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
@@ -146,7 +145,7 @@ func countChecks(ctx context.Context, s *repo_model.GitHubSync, repo *repo_model
 
 // SwitchOver makes this side the only place the project is worked on. With copyTo everything is pushed there from now on, by force.
 func SwitchOver(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, copyTo string) error {
-	release, err := globallock.Lock(ctx, lockKey(repo.ID))
+	release, err := lockForPerson(ctx, repo.ID)
 	if err != nil {
 		return err
 	}
@@ -226,7 +225,8 @@ func SwitchBack(ctx context.Context, doer *user_model.User, repo *repo_model.Rep
 }
 
 func switchBack(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, token string) (webhookSecret string, left []LeftBehind, err error) {
-	release, err := globallock.Lock(ctx, lockKey(repo.ID))
+	token = strings.TrimSpace(token)
+	release, err := lockForPerson(ctx, repo.ID)
 	if err != nil {
 		return "", nil, err
 	}
@@ -244,15 +244,10 @@ func switchBack(ctx context.Context, doer *user_model.User, repo *repo_model.Rep
 	if !setting.HasSecretKey() {
 		return "", nil, ErrNoSecretKey
 	}
-	client, err := newClient(token)
-	if err != nil {
+	if s.Token, err = encrypt(token); err != nil {
 		return "", nil, err
 	}
-	gh, err := remoteRepo(ctx, client, s)
-	if err != nil {
-		return "", nil, err
-	}
-	if err := checkWritable(repo_model.GitHubSyncCode, repo, gh); err != nil {
+	if _, _, err := openRepo(ctx, s, repo, repo_model.GitHubSyncCode); err != nil {
 		return "", nil, err
 	}
 
@@ -270,10 +265,7 @@ func switchBack(ctx context.Context, doer *user_model.User, repo *repo_model.Rep
 		}
 	}
 
-	s.ConnectedByID = doer.ID
-	if s.Token, err = encrypt(token); err != nil {
-		return "", nil, err
-	}
+	s.ConnectedByID, s.Mode = doer.ID, repo_model.GitHubSyncWork
 	problems, err := syncRefs(ctx, s, repo, true)
 	if err != nil {
 		return "", nil, err

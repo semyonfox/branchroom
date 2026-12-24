@@ -87,7 +87,7 @@ func (source *Source) refresh(ctx context.Context, provider goth.Provider, u *us
 	}
 
 	var accessErr error
-	if !shouldDisable && hasUser {
+	if !shouldDisable && hasUser && !user.ProhibitLogin { // a blocked account must not get its groups or admin rights back
 		shouldDisable, accessErr = source.refreshAccess(ctx, provider, user, token)
 	}
 

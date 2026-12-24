@@ -56,6 +56,9 @@ An HTTPS clone uses your `cearta` sign-in for pushes and fetches, without
 starts with `private/`, the `pr` and `ci` commands work on its private pull request
 and runs.
 
+`cearta pr publish` shows the public commit made from a private pull request and its
+tests. `--prepare -m "Fix the parser"` makes it, `--commit SHA` publishes exactly it.
+
 ## A normal day
 
 ```sh
@@ -63,6 +66,7 @@ cearta inbox                      # reviews, failures and issues assigned to you
 cearta start 12                   # create or switch to bug/12-fix-login from the default branch
 git commit -am "Fix login" && git push -u origin HEAD
 cearta pr create --draft
+cearta pr ask 12 alice
 cearta ci list                    # runs for the current branch
 cearta ci logs --failed
 cearta pr ready

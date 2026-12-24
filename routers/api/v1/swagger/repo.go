@@ -56,6 +56,13 @@ type swaggerResponsePrivateAreaList struct {
 	Body []api.PrivateArea `json:"body"`
 }
 
+// PrivatePublication
+// swagger:response PrivatePublication
+type swaggerResponsePrivatePublication struct {
+	// in:body
+	Body api.PrivatePublication `json:"body"`
+}
+
 // TagList
 // swagger:response TagList
 type swaggerResponseTagList struct {

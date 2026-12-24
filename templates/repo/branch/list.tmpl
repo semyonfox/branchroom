@@ -6,7 +6,7 @@
 		{{template "repo/sub_menu" .}}
 		{{template "repo/private/branches" .}}
 		{{if .Repository.IsPrivate}}
-			<p class="flex-text-block tw-my-3">{{svg "octicon-lock"}} {{ctx.Locale.Tr "repo.branch.private_access"}}</p>
+			<p class="flex-text-block tw-my-3">{{svg "octicon-lock"}} {{if .Repository.IsPrivateArea}}{{ctx.Locale.Tr "repo.branch.private_area_access"}}{{else}}{{ctx.Locale.Tr "repo.branch.private_access"}}{{end}}</p>
 		{{end}}
 			<h4 class="ui top attached header">
 				{{ctx.Locale.Tr "repo.default_branch"}}
@@ -239,7 +239,7 @@
 
 	<form class="ui form" id="create-branch-form" action="" data-base-action="{{.Link}}/_new/branch/" method="post">
 		<div class="content">
-			{{if .Repository.IsPrivate}}<p>{{ctx.Locale.Tr "repo.branch.private_access"}}</p>{{end}}
+			{{if .Repository.IsPrivate}}<p>{{if .Repository.IsPrivateArea}}{{ctx.Locale.Tr "repo.branch.private_area_access"}}{{else}}{{ctx.Locale.Tr "repo.branch.private_access"}}{{end}}</p>{{end}}
 			<div class="field">
 				{{ctx.Locale.Tr "repo.branch.create_new_branch"}}
 				<span id="modal-create-branch-from-span"></span>

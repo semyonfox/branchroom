@@ -208,6 +208,10 @@ func prepareQueueDecision(ctx *context.Context, issue *issues_model.Issue, bar *
 	case pull_service.BlockerChangesRequested:
 		prepareChangesRequested(ctx, issue, r.HeadSHA, isAuthor, bar)
 	case pull_service.BlockerConflict:
+		if !pr.IsFilesConflicted() { // nothing to merge, or it couldn't be checked, so there is no conflict to fix
+			bar.Fix.Label = tr("inbox.queue_off_unknown")
+			return
+		}
 		if isAuthor {
 			bar.Fix = queueFix{Kind: "link", Label: tr("inbox.queue_fix_how"), URL: issue.Link() + "#pull-conflict-help"}
 			return
@@ -231,6 +235,8 @@ func prepareQueueDecision(ctx *context.Context, issue *issues_model.Issue, bar *
 		if line.LogURL != "" {
 			bar.Fix = queueFix{Kind: "link", Label: tr("inbox.queue_fix_failing"), URL: line.LogURL}
 		}
+	case pull_service.BlockerPrivatePublish:
+		bar.Fix = queueFix{Kind: "link", Label: tr("repo.private.publish"), URL: fmt.Sprintf("%s/-/publish/%d", issue.Repo.Link(), issue.Index)}
 	case pull_service.BlockerOutdated:
 		if err := pr.LoadHeadRepo(ctx); err != nil {
 			return

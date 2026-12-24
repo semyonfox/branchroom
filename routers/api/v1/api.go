@@ -1629,6 +1629,9 @@ func Routes(limiter *common.RateLimiter) (rest, mcp *web.Router) {
 						m.Get("/files", repo.GetPullRequestFiles)
 						m.Get("/readiness", repo.GetPullRequestReadiness)
 						m.Get("/stack", repo.GetPullRequestStack)
+						m.Combo("/publication", reqToken()).Get(repo.GetPrivatePublication).
+							Post(reqRepoWriter(unit.TypeCode), bind(api.PreparePrivatePublicationOption{}), repo.PreparePrivatePublication)
+						m.Post("/publication/publish", reqToken(), reqRepoWriter(unit.TypeCode), bind(api.PublishPrivatePublicationOption{}), repo.PublishPrivatePublication)
 						m.Post("/stack/rebase", reqToken(), mustNotBeArchived, bind(api.RebasePullRequestStackOption{}), repo.RebasePullRequestStack)
 						m.Combo("/merge").Get(repo.IsPullRequestMerged).
 							Post(reqToken(), mustNotBeArchived, bind(forms.MergePullRequestForm{}), repo.MergePullRequest).

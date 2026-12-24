@@ -75,6 +75,9 @@ func ScheduleAutoMerge(ctx context.Context, doer *user_model.User, pull *issues_
 	if err := repo_model.CheckLocalMergeAllowed(ctx, pull.BaseRepoID); err != nil {
 		return err
 	}
+	if err := pull_service.CheckMergesHere(ctx, pull); err != nil {
+		return err
+	}
 	release, err := pull_service.LockPullTarget(ctx, pull)
 	if err != nil {
 		return err

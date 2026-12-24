@@ -194,6 +194,10 @@ func notify(ctx context.Context, input *notifyInput) error {
 		return fmt.Errorf("gitRepo.GetCommit: %w", err)
 	}
 
+	if p, ok := input.Payload.(*api.PullRequestPayload); ok && input.CommitID == "" && ref.IsPull() && p.PullRequest != nil {
+		p.PullRequest.Head.Sha = commit.ID.String() // a push moves the branch before the pull ref, the checks belong to what runs
+	}
+
 	if skipWorkflows(ctx, input, commit) {
 		return nil
 	}

@@ -204,6 +204,11 @@ func (dumper *Dumper) AddRecursiveExclude(insidePath, absPath string, excludes [
 	return dumper.addFileOrDir(insidePath, absPath, excludes)
 }
 
+// isFinishedGitWork tells whether a push that ended meanwhile took its temporary files away
+func isFinishedGitWork(name string, err error) bool {
+	return errors.Is(err, fs.ErrNotExist) && (strings.HasPrefix(name, "tmp_") || strings.HasSuffix(name, ".lock"))
+}
+
 func (dumper *Dumper) addFileOrDir(insidePath, absPath string, excludes []string) error {
 	absPath, err := filepath.Abs(absPath)
 	if err != nil {
@@ -227,10 +232,11 @@ func (dumper *Dumper) addFileOrDir(insidePath, absPath string, excludes []string
 
 		currentInsidePath := path.Join(insidePath, file.Name())
 		if file.IsDir() {
-			if err := dumper.AddFileByPath(currentInsidePath, currentAbsPath); err != nil {
-				return err
+			err := dumper.AddFileByPath(currentInsidePath, currentAbsPath)
+			if err == nil {
+				err = dumper.addFileOrDir(currentInsidePath, currentAbsPath, excludes)
 			}
-			if err = dumper.addFileOrDir(currentInsidePath, currentAbsPath, excludes); err != nil {
+			if err != nil && !isFinishedGitWork(file.Name(), err) {
 				return err
 			}
 		} else {
@@ -248,7 +254,7 @@ func (dumper *Dumper) addFileOrDir(insidePath, absPath string, excludes []string
 				shouldAdd = targetStat.Mode().IsRegular()
 			}
 			if shouldAdd {
-				if err = dumper.AddFileByPath(currentInsidePath, currentAbsPath); err != nil {
+				if err = dumper.AddFileByPath(currentInsidePath, currentAbsPath); err != nil && !isFinishedGitWork(file.Name(), err) {
 					return err
 				}
 			}

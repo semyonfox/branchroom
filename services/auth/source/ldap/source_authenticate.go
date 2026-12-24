@@ -57,7 +57,10 @@ func (source *Source) Authenticate(ctx context.Context, user *user_model.User, u
 				return nil, err
 			}
 		}
-		if user != nil && !user.ProhibitLogin {
+		if user != nil && user.ProhibitLogin {
+			return user, nil // the caller refuses a blocked account, its keys and teams must not come back before that
+		}
+		if user != nil {
 			opts := &user_service.UpdateOptions{}
 			if source.AdminFilter != "" && user.IsAdmin != sr.IsAdmin {
 				// Change existing admin flag only if AdminFilter option is set

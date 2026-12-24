@@ -52,6 +52,9 @@ type Readiness struct {
 	Scheduled          bool     // merges by itself once nothing blocks it
 	WaitingFor         []string // people and teams asked for a review who haven't answered
 	ChangesRequestedBy []string
+	MissingApprovals   int64
+	RunsToApprove      bool  // workflow runs wait for a maintainer to allow them
+	After              int64 // the open pull request whose branch this one targets
 
 	Fingerprint string
 }
@@ -87,6 +90,9 @@ func GetReadiness(ctx context.Context, pr *issues_model.PullRequest) (*Readiness
 	}
 	if r.Statuses, err = GetLatestPullCommitStatuses(ctx, pr.BaseRepoID, headSHA); err != nil {
 		return nil, err
+	}
+	for _, status := range r.Statuses {
+		status.Repo = pr.BaseRepo // else every permission check on them loads it again
 	}
 	if r.RequiredChecks, err = EffectiveRequiredContexts(ctx, pr.BaseRepo, pb); err != nil {
 		return nil, err
@@ -141,7 +147,7 @@ func GetReadiness(ctx context.Context, pr *issues_model.PullRequest) (*Readiness
 	if err := r.addPrivateArea(ctx, pr); err != nil {
 		return nil, err
 	}
-	if err := r.loadStatusFacts(ctx, pr); err != nil {
+	if err := r.loadStatusFacts(ctx, pr, pb); err != nil {
 		return nil, err
 	}
 
@@ -189,7 +195,7 @@ func reviewDecision(ctx context.Context, pr *issues_model.PullRequest, blockers 
 func readinessFingerprint(pr *issues_model.PullRequest, r *Readiness) string {
 	h := sha256.New()
 	_, _ = fmt.Fprintf(h, "%s|%q|%d|%d|%t|%s|%s|%v\n", r.HeadSHA, pr.BaseBranch, pr.Status, pr.Issue.UpdatedUnix, pr.HasMerged, r.ChecksState, r.ReviewDecision, r.Blockers)
-	_, _ = fmt.Fprintf(h, "%t|%t|%q|%q|%q\n", r.Queued, r.Scheduled, r.WaitingFor, r.ChangesRequestedBy, pr.ConflictedFiles)
+	_, _ = fmt.Fprintf(h, "%t|%t|%q|%q|%q|%t|%d|%d\n", r.Queued, r.Scheduled, r.WaitingFor, r.ChangesRequestedBy, pr.ConflictedFiles, r.RunsToApprove, r.After, r.MissingApprovals)
 	for _, s := range r.Statuses {
 		_, _ = fmt.Fprintf(h, "%d:%s=%s@%d\n", s.Index, s.Context, s.State, s.UpdatedUnix)
 	}

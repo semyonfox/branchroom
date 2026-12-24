@@ -15,9 +15,9 @@ const collapseFilesBtnSelector = '#collapse-files-btn';
 function refreshViewedFilesSummary() {
   const viewedFilesProgress = document.querySelector('#viewed-files-summary')!;
   viewedFilesProgress.setAttribute('value', String(prReview.numberOfViewedFiles));
-  const summaryLabel = document.querySelector<HTMLElement>('#viewed-files-summary-label')!;
-  const trText = summaryLabel.getAttribute('data-text-changed-template')!;
-  summaryLabel.textContent = trString(trText, prReview.numberOfViewedFiles, prReview.numberOfFiles);
+  for (const label of document.querySelectorAll<HTMLElement>('#viewed-files-summary-label, #viewed-files-summary-short')) {
+    label.textContent = trString(label.getAttribute('data-text-changed-template')!, prReview.numberOfViewedFiles, prReview.numberOfFiles);
+  }
 }
 
 // Initializes a listener for viewed-file checkboxes

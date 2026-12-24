@@ -5,6 +5,7 @@ package githubsync
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -21,6 +22,7 @@ import (
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
 	"gitea.dev/services/migrations"
+	"gitea.dev/services/privatearea"
 	pull_service "gitea.dev/services/pull"
 	secret_service "gitea.dev/services/secrets"
 )
@@ -139,10 +141,10 @@ func syncRefs(ctx context.Context, s *repo_model.GitHubSync, repo *repo_model.Re
 			st = &repo_model.GitHubSyncRef{RepoID: repo.ID, RefName: name}
 		}
 		if err := rs.syncRef(ctx, st, local[name], remote[name]); err != nil {
-			return rs.problems, err
+			return rs.problems, errors.Join(err, rs.afterPull(context.WithoutCancel(ctx)))
 		}
 	}
-	return rs.problems, rs.afterPull(ctx)
+	return rs.problems, rs.afterPull(context.WithoutCancel(ctx)) // a moved ref looks finished to the next sync
 }
 
 func (rs *refSync) save(ctx context.Context, st *repo_model.GitHubSyncRef, base string) error {
@@ -221,7 +223,7 @@ func (rs *refSync) follow(ctx context.Context, st *repo_model.GitHubSyncRef, l, 
 	return nil
 }
 
-// pull moves a ref here as if the person who connected sync pushed it, with this side's push rules
+// pull moves a ref here as if the person who connected sync pushed it, with this side's push rules unless GitHub is in charge
 func (rs *refSync) pull(ctx context.Context, st *repo_model.GitHubSyncRef, l, r string) error {
 	name := git.RefName(st.RefName)
 	if name.IsBranch() {
@@ -229,7 +231,8 @@ func (rs *refSync) pull(ctx context.Context, st *repo_model.GitHubSyncRef, l, r 
 		if err != nil {
 			return err
 		}
-		if rule != nil && !rule.CanUserPush(ctx, rs.doer, rs.perm) {
+		// GitHub's own rules decide there while it is in charge, a protected main would never move here otherwise
+		if rule != nil && !rs.s.Mode.OwnsMerges() && !rule.CanUserPush(ctx, rs.doer, rs.perm) {
 			return rs.stop(ctx, st, repo_model.GitHubRefRefused, l, r)
 		}
 	}
@@ -318,7 +321,7 @@ func (rs *refSync) afterPull(ctx context.Context) error {
 			IsSync: true, IsForcePush: p.forced, OldCommitID: p.old, NewCommitID: p.new,
 		})
 	}
-	return nil
+	return privatearea.SyncPublicAreas(ctx, rs.repo)
 }
 
 func (rs *refSync) leaveEmpty(ctx context.Context) error {

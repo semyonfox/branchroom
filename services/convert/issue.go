@@ -219,7 +219,7 @@ func ToAPIIssueList(ctx context.Context, doer *user_model.User, il issues_model.
 			ids = append(ids, iss.ID)
 		}
 	}
-	summaries, _ := issues_model.GetSubIssueSummaries(ctx, ids)
+	summaries, _ := issues_model.GetSubIssueSummaries(ctx, doer, ids)
 	metaMap, _ := issues_model.GetIssueTaskMetaMap(ctx, ids)
 	for i := range il {
 		result[i] = ToAPIIssue(ctx, doer, il[i])

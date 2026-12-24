@@ -56,7 +56,7 @@ func NewComment(ctx *context.Context) {
 			if errors.Is(err, user_model.ErrBlockedUser) {
 				ctx.JSONError(ctx.Tr("repo.issues.comment.blocked_user"))
 			} else {
-				ctx.ServerErrorAuto(err)
+				ctx.JSONErrorAuto(err)
 			}
 			return
 		}

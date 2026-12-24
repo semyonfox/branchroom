@@ -4,6 +4,7 @@
 package repo
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
@@ -11,6 +12,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
@@ -63,13 +65,19 @@ func AddSubIssue(ctx *context.APIContext) {
 	if form.Owner != "" && form.Repo != "" {
 		var err error
 		targetRepo, err = repo_model.GetRepositoryByOwnerAndName(ctx, form.Owner, form.Repo)
-		if err != nil {
+		if errors.Is(err, util.ErrNotExist) {
+			ctx.APIErrorAuto(util.ErrNotExist) // the same answer as for a repository or issue the doer can't read
+			return
+		} else if err != nil {
 			ctx.APIErrorAuto(err)
 			return
 		}
 	}
 	child, err := issues_model.GetIssueByIndex(ctx, targetRepo.ID, form.SubIssueIndex)
-	if err != nil {
+	if errors.Is(err, util.ErrNotExist) {
+		ctx.APIErrorAuto(util.ErrNotExist)
+		return
+	} else if err != nil {
 		ctx.APIErrorAuto(err)
 		return
 	}

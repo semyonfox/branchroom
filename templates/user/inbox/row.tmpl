@@ -3,7 +3,7 @@
 	{{if $item.ID}}
 		<label class="forge-inbox-select"><input type="checkbox" name="items" value="{{$item.ID}}" aria-label="{{ctx.Locale.Tr "inbox.select" $item.Title}}"></label>
 	{{else}}
-		<span class="forge-inbox-select">{{if eq $item.Kind "deployment"}}{{svg "octicon-rocket"}}{{else if eq $item.Kind "run"}}{{svg "octicon-x-circle"}}{{else}}{{svg "octicon-repo"}}{{end}}</span>
+		<span class="forge-inbox-select">{{if eq $item.Kind "deployment"}}{{svg "octicon-rocket"}}{{else if eq $item.Kind "run"}}{{svg "octicon-x-circle"}}{{else if eq $item.Kind "report"}}{{svg "octicon-lock"}}{{else}}{{svg "octicon-repo"}}{{end}}</span>
 	{{end}}
 	<div class="forge-inbox-content">
 		<a class="forge-inbox-title" href="{{$item.HTMLURL}}">{{$item.Title}}</a>

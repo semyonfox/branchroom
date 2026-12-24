@@ -20,12 +20,22 @@ type PullRequestReadiness struct {
 	Checks         []*CommitStatus `json:"checks"`
 	// any of closed, draft, mergeability_checking, conflict, checks_failing, checks_pending, changes_requested,
 	// approvals_missing, review_requests_pending, code_owner_reviews_missing, branch_outdated, path_reviews_missing, protected_files_changed, dependencies_open,
-	// github_in_charge, github_merge_pending, github_not_ready and private_publish
+	// github_in_charge, github_merge_pending, github_missing, github_not_ready and private_publish
 	Blockers []string `json:"blockers"`
+	// a few people and teams who can give the missing review. empty for a viewer who can't choose reviewers
+	Approvers []*PullRequestApprover `json:"approvers"`
 	// one sentence saying where the pull request stands, the same one the web page, inbox and client show
 	StatusLine string `json:"status_line"`
 	// true when nothing blocks the merge. merge permission is checked separately when merging
 	Ready bool `json:"ready"`
 	// changes whenever the head, target branch, a check, a review or the conversation does. also sent as the ETag
 	Fingerprint string `json:"fingerprint"`
+}
+
+// PullRequestApprover can give a review a pull request still needs
+type PullRequestApprover struct {
+	Name string `json:"name"`
+	Team bool   `json:"team"`
+	// already asked for a review
+	Requested bool `json:"requested"`
 }

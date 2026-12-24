@@ -103,3 +103,19 @@ func startMissingPullRun(ctx context.Context, comment *issues_model.Comment) err
 	n.PullRequestSynchronized(ctx, comment.Poster, pr, before, head)
 	return nil
 }
+
+// EmitStalledJobs looks again at runs with jobs that wait for others, a restart can lose the message that those have finished
+func EmitStalledJobs(ctx context.Context) error {
+	var runIDs []int64
+	if err := db.GetEngine(ctx).Table("action_run_job").Distinct("run_id").
+		In("status", actions_model.StatusBlocked, actions_model.StatusPending).
+		And(builder.Lte{"updated": timeutil.TimeStampNow().AddDuration(-5 * time.Minute)}).Find(&runIDs); err != nil {
+		return fmt.Errorf("EmitStalledJobs: %w", err)
+	}
+	for _, runID := range runIDs {
+		if err := EmitJobsIfReadyByRun(runID); err != nil {
+			return fmt.Errorf("EmitStalledJobs: %w", err)
+		}
+	}
+	return nil
+}

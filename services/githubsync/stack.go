@@ -69,6 +69,9 @@ func SendStack(ctx context.Context, doer *user_model.User, repo *repo_model.Repo
 		}
 		return util.ErrorWrapTranslatable(util.ErrInvalidArgument, "repo.pulls.stack.github.refused", message)
 	}
+	if _, _, err := openRepo(ctx, s, repo, s.Mode); err != nil {
+		return false, util.ErrorWrapTranslatable(util.ErrInvalidArgument, "repo.pulls.stack.github.refused", err.Error())
+	}
 	// GitHub refuses a layer that is already in another stack, so asking for the bottom one is enough
 	stacks, _, err := client.PullRequests.ListStacks(ctx, s.Owner, s.Name, &github.PullRequestListStacksOptions{PullRequest: numbers[0]})
 	if err != nil {

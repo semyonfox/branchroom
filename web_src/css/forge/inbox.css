@@ -110,7 +110,6 @@
 }
 
 #navbar .forge-inbox-count {
-  background: var(--color-primary);
   color: var(--color-primary-contrast);
   min-width: 20px;
   height: 20px;
@@ -163,7 +162,7 @@
 .forge-queue-line[data-did="approve"] svg { color: var(--color-green); }
 .forge-queue-line[data-did="reject"] svg { color: var(--color-red); }
 .forge-queue-bar .ui.button { width: 100%; min-height: 44px; margin: 0; padding-inline: 8px; white-space: nowrap; }
-.forge-queue-bar kbd { margin-left: 4px; opacity: 0.7; }
+.forge-queue-bar kbd { margin-left: 4px; }
 .forge-queue-approve svg { color: var(--color-green); }
 .forge-queue-approve:disabled svg { color: inherit; }
 .forge-queue-merge.ui.button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: 100%; }

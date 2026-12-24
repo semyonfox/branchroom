@@ -11,6 +11,7 @@ import (
 
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
+	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/container"
@@ -153,7 +154,13 @@ func ListRuns(ctx *context.APIContext, ownerID, repoID int64, workflowID string)
 		opts.TriggerEvent = webhook.HookEventType(event)
 	}
 	if branch := ctx.FormString("branch"); branch != "" {
-		opts.Ref = string(git.RefNameFromBranch(branch))
+		refs, err := issues_model.GetPullHeadRefsOfBranch(ctx, repoID, branch)
+		if err != nil {
+			ctx.APIErrorInternal(err)
+			return
+		}
+		refs = append(refs, string(git.RefNameFromBranch(branch)))
+		opts.Refs = refs
 	}
 	for _, status := range ctx.FormStrings("status") {
 		values, err := convertToInternal(status)

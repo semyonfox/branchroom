@@ -87,7 +87,7 @@ func getUpdates(ctx context.Context, locale translation.Locale, doer *user_model
 }
 
 func loadSnoozedUntil(ctx context.Context, userID int64, issueIDs []int64) (map[int64]string, error) {
-	var states []*UserInboxState
+	var states []*issues_model.UserInboxState
 	if err := db.GetEngine(ctx).Where("user_id = ?", userID).In("issue_id", issueIDs).Find(&states); err != nil {
 		return nil, fmt.Errorf("loadSnoozedUntil: %w", err)
 	}

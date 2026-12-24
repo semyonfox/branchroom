@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	branchroom_model "gitea.dev/models/branchroom"
 	issues_model "gitea.dev/models/issues"
@@ -36,17 +37,22 @@ func PrivatePublish(ctx *context.Context) {
 	if ctx.Written() {
 		return
 	}
-	message, err := publishing.DefaultMessage(ctx)
+	message, err := publishing.SuggestedMessage(ctx)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	if publishing.Candidate != nil {
-		message = publishing.Candidate.Message
-	}
 	ctx.Data["Title"] = ctx.Tr("repo.private.publish")
 	ctx.Data["Publishing"] = publishing
 	ctx.Data["PublishMessage"] = message
+	if !publishing.CanPublish {
+		publishers, err := publishing.Publishers(ctx)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		ctx.Data["Publishers"] = strings.Join(publishers, ", ")
+	}
 	ctx.Data["PublishLink"] = publishLink(ctx)
 	ctx.HTML(http.StatusOK, tplPrivatePublish)
 }

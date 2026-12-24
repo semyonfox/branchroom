@@ -5,6 +5,7 @@ package actions
 
 import (
 	"context"
+	"strings"
 
 	"gitea.dev/models/db"
 	"gitea.dev/modules/timeutil"
@@ -43,6 +44,17 @@ type Preview struct {
 	ExpiresUnix  timeutil.TimeStamp `xorm:"NOT NULL DEFAULT 0"`
 	CreatedUnix  timeutil.TimeStamp `xorm:"created NOT NULL"`
 	UpdatedUnix  timeutil.TimeStamp `xorm:"updated NOT NULL"`
+}
+
+// the default branch has these two workflows when a repository uses previews
+const (
+	PreviewStartWorkflow = "preview-start"
+	PreviewStopWorkflow  = "preview-stop"
+)
+
+func IsPreviewWorkflow(workflowID string) bool {
+	name := strings.TrimSuffix(strings.TrimSuffix(workflowID, ".yaml"), ".yml")
+	return name == PreviewStartWorkflow || name == PreviewStopWorkflow
 }
 
 func init() {

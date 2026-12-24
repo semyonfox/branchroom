@@ -2,8 +2,7 @@ import {env} from 'node:process';
 import {test, expect} from '@playwright/test';
 import {apiCreateOrg, apiDeleteOrg, login, randomString} from './utils.ts';
 
-test('profile activity heatmap shows the day on hover', async ({page}) => {
-  await login(page);
+test('heatmap tooltip shows on hover', async ({page}) => {
   await page.goto(`/${env.GITEA_TEST_E2E_USER}?tab=activity`);
   await page.locator('.heatmap-day').first().hover();
   await expect(page.locator('.tippy-box[data-state="visible"]')).toBeVisible();

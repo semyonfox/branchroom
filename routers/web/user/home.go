@@ -331,12 +331,33 @@ func Milestones(ctx *context.Context) {
 	ctx.Data["SortType"] = sortType
 	ctx.Data["Keyword"] = keyword
 	ctx.Data["RepoIDs"] = repoIDs
+	ctx.Data["SelectedRepoIDs"] = container.SetOf(repoIDs...)
+	ctx.Data["RepoToggles"] = milestoneRepoToggles(showRepos, repoIDs)
 	ctx.Data["IsShowClosed"] = isShowClosed
 
 	pager := context.NewPagerBuilder(ctx).TotalCount(pagerCount).PerPageLimit(setting.UI.IssuePagingNum).CurPage(page).Build()
 	ctx.Data["Page"] = pager
 
 	ctx.HTML(http.StatusOK, tplMilestones)
+}
+
+// milestoneRepoToggles is the "repos" filter each repository's link leads to: the selection with that repository added or removed.
+// Built here because the template takes half a second over 300 repositories
+func milestoneRepoToggles(repos repo_model.RepositoryList, selected []int64) map[int64]string {
+	all := make([]string, len(selected))
+	for i, id := range selected {
+		all[i] = strconv.FormatInt(id, 10)
+	}
+	toggles := make(map[int64]string, len(repos))
+	for _, repo := range repos {
+		i := slices.Index(selected, repo.ID)
+		if i < 0 {
+			toggles[repo.ID] = strings.Join(append(slices.Clone(all), strconv.FormatInt(repo.ID, 10)), ",")
+		} else {
+			toggles[repo.ID] = strings.Join(slices.Delete(slices.Clone(all), i, i+1), ",")
+		}
+	}
+	return toggles
 }
 
 // Pulls renders the user's pull request overview page

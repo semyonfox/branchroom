@@ -13,21 +13,8 @@
 					<div class="divider"></div>
 					{{range .Repos}}
 						{{with $Repo := .}}
-							<a class="{{range $.RepoIDs}}{{if eq . $Repo.ID}}active{{end}}{{end}} repo name item" href="?repos=[
-								{{- with $include := true -}}
-										{{- range $.RepoIDs -}}
-											{{- if eq . $Repo.ID -}}
-												{{$include = false}}
-											{{- else -}}
-												{{.}}%2C
-											{{- end -}}
-										{{- end -}}
-										{{- if eq $include true -}}
-											{{$Repo.ID}}%2C
-										{{- end -}}
-									{{- end -}}
-								]&sort={{$.SortType}}&state={{$.State}}&q={{$.Keyword}}" title="{{.FullName}}">
-								<span class="tw-inline-block tw-truncate tw-w-3/4">{{$Repo.FullName}}</span>
+							<a class="{{if $.SelectedRepoIDs.Contains $Repo.ID}}active{{end}} repo name item" href="?repos=[{{index $.RepoToggles $Repo.ID}}]&sort={{$.SortType}}&state={{$.State}}&q={{$.Keyword}}" title="{{.FullName}}">
+								<span class="tw-inline-block tw-truncate tw-w-3/4">{{$Repo.ShownName ctx}}</span>
 								<div class="ui {{if $.IsShowClosed}}red{{else}}green{{end}} label">{{index $.Counts $Repo.ID}}</div>
 							</a>
 						{{end}}
@@ -78,7 +65,7 @@
 							<div class="flex-left-right">
 								<span class="list-item-large-title">
 									<span class="ui large label">
-										{{.Repo.FullName}}
+										{{.Repo.ShownName ctx}}
 									</span>
 									{{svg "octicon-milestone" 16}}
 									<a class="muted" href="{{.Repo.Link}}/milestone/{{.ID}}">{{.Name}}</a>

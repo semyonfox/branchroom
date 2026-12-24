@@ -31,15 +31,26 @@ func maintainedRepos(doer *user_model.User) builder.Cond {
 }
 
 func maintainedRepoIDs(doer *user_model.User) *builder.Builder {
+	return writableRepoIDs(doer, unit.TypeCode)
+}
+
+func writableIssues(doer *user_model.User) builder.Cond {
+	return builder.Or(
+		builder.Eq{"issue.is_pull": false}.And(builder.In("issue.repo_id", writableRepoIDs(doer, unit.TypeIssues))),
+		builder.Eq{"issue.is_pull": true}.And(builder.In("issue.repo_id", writableRepoIDs(doer, unit.TypePullRequests))),
+	)
+}
+
+func writableRepoIDs(doer *user_model.User, unitType unit.Type) *builder.Builder {
 	cond := builder.NewCond()
 	if !doer.IsAdmin {
-		codeRepos := builder.Select("repo_id").From("repo_unit").Where(builder.Eq{"type": unit.TypeCode})
+		unitRepos := builder.Select("repo_id").From("repo_unit").Where(builder.Eq{"type": unitType})
 		teams := builder.Select("team_repo.repo_id").From("team_repo").
 			InnerJoin("team_user", "team_user.team_id = team_repo.team_id").
 			InnerJoin("team", "team.id = team_repo.team_id").
-			LeftJoin("team_unit", builder.Expr("team_unit.team_id = team.id AND team_unit.type = ?", unit.TypeCode)).
-			Where(builder.Eq{"team_user.uid": doer.ID}.And(builder.Or(builder.Gte{"team.authorize": perm_model.AccessModeAdmin}, builder.Or(builder.Gte{"team.authorize": perm_model.AccessModeWrite}, builder.Gte{"team_unit.access_mode": perm_model.AccessModeWrite}).And(builder.In("team_repo.repo_id", codeRepos)))))
-		collaborators := builder.Select("repo_id").From("collaboration").Where(builder.Eq{"user_id": doer.ID}.And(builder.Or(builder.Gte{"mode": perm_model.AccessModeAdmin}, builder.Gte{"mode": perm_model.AccessModeWrite}.And(builder.In("repo_id", codeRepos)))))
+			LeftJoin("team_unit", builder.Expr("team_unit.team_id = team.id AND team_unit.type = ?", unitType)).
+			Where(builder.Eq{"team_user.uid": doer.ID}.And(builder.Or(builder.Gte{"team.authorize": perm_model.AccessModeAdmin}, builder.Or(builder.Gte{"team.authorize": perm_model.AccessModeWrite}, builder.Gte{"team_unit.access_mode": perm_model.AccessModeWrite}).And(builder.In("team_repo.repo_id", unitRepos)))))
+		collaborators := builder.Select("repo_id").From("collaboration").Where(builder.Eq{"user_id": doer.ID}.And(builder.Or(builder.Gte{"mode": perm_model.AccessModeAdmin}, builder.Gte{"mode": perm_model.AccessModeWrite}.And(builder.In("repo_id", unitRepos)))))
 		cond = builder.Or(builder.Eq{"owner_id": doer.ID}, builder.In("id", collaborators), builder.In("id", teams))
 	}
 	return builder.Select("id").From("repository").Where(cond)
@@ -84,11 +95,10 @@ func GetHome(ctx context.Context, locale translation.Locale, doer *user_model.Us
 	if result.CanTriage, err = canTriage(ctx, doer); err != nil {
 		return nil, err
 	}
-	needs, err := addRuns(ctx, locale, doer, needsGroup(result.Groups[:2]))
+	needs, err := finishNeeds(ctx, locale, doer, result.Groups[:2])
 	if err != nil {
 		return nil, err
 	}
-	_ = cache.GetCache().PutJSON(needsCountKey(doer.ID), needs.Count, 60)
 	updates, err := getUpdates(ctx, locale, doer)
 	if err != nil {
 		return nil, err
@@ -107,7 +117,19 @@ func getNeeds(ctx context.Context, locale translation.Locale, doer *user_model.U
 	if err != nil {
 		return api.InboxGroup{}, err
 	}
-	return addRuns(ctx, locale, doer, needsGroup(result.Groups))
+	return finishNeeds(ctx, locale, doer, result.Groups)
+}
+
+func finishNeeds(ctx context.Context, locale translation.Locale, doer *user_model.User, groups []api.InboxGroup) (api.InboxGroup, error) {
+	needs, err := addRuns(ctx, locale, doer, needsGroup(groups))
+	if err == nil {
+		needs, err = addReports(ctx, locale, doer, needs)
+	}
+	// a token can see less than the header does
+	if _, hasToken := user_model.GetDoerTokenScope(doer); err == nil && !hasToken {
+		_ = cache.GetCache().PutJSON(needsCountKey(doer.ID), needs.Count, 60)
+	}
+	return needs, err
 }
 
 func needsCountKey(userID int64) string {
@@ -125,9 +147,7 @@ func GetNeedsCount(ctx context.Context, doer *user_model.User) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	count = needs.Count
-	_ = cache.GetCache().PutJSON(needsCountKey(doer.ID), count, 60)
-	return count, nil
+	return needs.Count, nil
 }
 
 func needsGroup(groups []api.InboxGroup) api.InboxGroup {

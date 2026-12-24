@@ -31,6 +31,10 @@
   color: var(--color-text);
 }
 
+.dropzone .dz-default.dz-message .dz-button:focus-visible {
+  outline: 2px solid var(--color-primary); /* dropzone.css removes it */
+}
+
 .dz-custom-buttons {
   display: flex;
   flex-direction: column;

@@ -28,7 +28,7 @@ type mergeInput struct {
 	Message           *string               `json:"message,omitempty"`
 	WhenChecksSucceed bool                  `json:"when_checks_succeed,omitempty"`
 	DeleteBranch      *bool                 `json:"delete_branch,omitempty"`
-	MergeBelow        bool                  `json:"merge_below,omitempty" jsonschema:"GitHub stacks: also merge the PRs below"`
+	MergeBelow        bool                  `json:"merge_below,omitempty" jsonschema:"also merge the stack below"`
 }
 
 func (c *client) merge(ctx context.Context, _ *mcp.CallToolRequest, a mergeInput) (*mcp.CallToolResult, any, error) {

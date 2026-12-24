@@ -203,7 +203,7 @@ func MergeQueuePullRequests(ctx context.Context, entries []*MergeQueueEntry) (er
 	}
 	baseRef := git.BranchPrefix + baseBranch
 	if err := git.PushManaged(ctx, repo, repo, git.PushOptions{
-		FromCommit:     last.GroupRef,
+		FromCommit:     last.GroupHeadSHA, // the ref can move, the tested commit can't
 		ToRefName:      baseRef,
 		ForceWithLease: baseRef + ":" + entries[0].BaseSHA, // rejects a base rewound since the build
 		Env:            repo_module.FullPushingEnvironment(last.Enqueuer, last.Enqueuer, repo, repo.Name, last.PullID, last.PullRequest.Index),

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	runnerv1 "gitea.dev/actionslib/runner/v1"
 	actions_model "gitea.dev/models/actions"
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
@@ -1918,9 +1919,11 @@ func hasSkippedCommitStatus(t *testing.T, repoID int64, sha, eventSuffix string)
 func TestLostPullRequestEventGetsOneRun(t *testing.T) {
 	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
 		user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
-		token := getTokenForLoggedInUser(t, loginUser(t, user2.Name), auth_model.AccessTokenScopeWriteRepository, auth_model.AccessTokenScopeWriteUser)
+		token := getTokenForLoggedInUser(t, loginUser(t, user2.Name), auth_model.AccessTokenScopeWriteRepository, auth_model.AccessTokenScopeWriteUser, auth_model.AccessTokenScopeWriteIssue)
 		repo := createActionsTestRepo(t, token, "lost-pull-event", false)
-		createWorkflowFile(t, token, user2.Name, repo.Name, ".gitea/workflows/pull.yml", getWorkflowCreateFileOptions(user2, "main", "add workflow", `on: pull_request
+		createWorkflowFile(t, token, user2.Name, repo.Name, ".gitea/workflows/pull.yml", getWorkflowCreateFileOptions(user2, "main", "add workflow", `on:
+  pull_request:
+    types: [opened, labeled]
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -1947,5 +1950,47 @@ jobs:
 		unittest.AssertCount(t, &actions_model.ActionRun{RepoID: repo.ID}, 1)
 		assert.Equal(t, run.CommitSHA, started.CommitSHA)
 		assert.Equal(t, run.Event, started.Event)
+
+		// the branch moves before the pull ref, a run started in between must not report on the commit it didn't test
+		opts = getWorkflowCreateFileOptions(user2, "change", "next", "next")
+		opts.NewBranchName = "next"
+		createWorkflowFile(t, token, user2.Name, repo.Name, "next.txt", opts)
+		repository := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: repo.ID})
+		next, err := git.GetFullCommitID(t.Context(), repository, "refs/heads/next")
+		require.NoError(t, err)
+		require.NoError(t, git.UpdateRef(t.Context(), repository, "refs/heads/change", next))
+		label := DecodeJSON(t, MakeRequest(t, NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/%s/labels", repo.FullName), &api.CreateLabelOption{Name: "any", Color: "#00aabb"}).AddTokenAuth(token), http.StatusCreated), &api.Label{})
+		MakeRequest(t, NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/%s/issues/%d/labels", repo.FullName, pull.Index), &api.IssueLabelsOption{Labels: []any{label.ID}}).AddTokenAuth(token), http.StatusOK)
+		unittest.AssertCount(t, &actions_model.ActionRun{RepoID: repo.ID, CommitSHA: run.CommitSHA}, 2)
+		unittest.AssertCount(t, &git_model.CommitStatus{RepoID: repo.ID, SHA: next}, 0)
+	})
+}
+
+func TestJobsLostInRestartContinue(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
+		user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+		token := getTokenForLoggedInUser(t, loginUser(t, user2.Name), auth_model.AccessTokenScopeWriteRepository, auth_model.AccessTokenScopeWriteUser)
+		repo := createActionsTestRepo(t, token, "lost-jobs", false)
+		runner := newMockRunner()
+		runner.registerAsRepoRunner(t, user2.Name, repo.Name, "runner", []string{"ubuntu-latest"}, false)
+		createWorkflowFile(t, token, user2.Name, repo.Name, ".gitea/workflows/push.yml", getWorkflowCreateFileOptions(user2, "main", "add workflow", `on: push
+jobs:
+  first:
+    runs-on: ubuntu-latest
+    steps: [{run: echo}]
+  second:
+    needs: first
+    runs-on: ubuntu-latest
+    steps: [{run: echo}]
+`))
+		first := runner.fetchTask(t)
+		restart := test.MockVariableValue(&actions_service.EmitJobsIfReadyByRun, func(int64) error { return nil })
+		runner.execTask(t, first, &mockTaskOutcome{result: runnerv1.Result_RESULT_SUCCESS})
+		restart()
+		runner.fetchNoTask(t)
+		_, err := db.GetEngine(t.Context()).Exec("UPDATE action_run_job SET updated = 1 WHERE repo_id = ?", repo.ID)
+		require.NoError(t, err)
+		require.NoError(t, actions_service.EmitStalledJobs(t.Context()))
+		runner.execTask(t, runner.fetchTask(t), &mockTaskOutcome{result: runnerv1.Result_RESULT_SUCCESS})
 	})
 }

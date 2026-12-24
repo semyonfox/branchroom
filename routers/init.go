@@ -170,7 +170,7 @@ func InitWebInstalled(ctx context.Context) {
 	mustInitCtx(ctx, actions_service.Init)
 	mustInit(mergequeue.Init)
 	preview.Init()
-	mustInit(privatearea.Init)
+	mustInitCtx(ctx, privatearea.Init)
 
 	mustInit(repo_service.InitLicenseClassifier)
 

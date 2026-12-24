@@ -104,3 +104,18 @@
     border-radius: var(--border-radius);
   }
 }
+
+.forge-skip-link {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 100;
+  padding: 8px 16px;
+  background: var(--color-primary);
+  color: var(--color-primary-contrast);
+  transform: translateY(-110%);
+}
+
+.forge-skip-link:focus {
+  transform: none;
+}

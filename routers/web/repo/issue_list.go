@@ -613,7 +613,7 @@ func prepareIssueFilterAndList(ctx *context.Context, milestoneID int64, projectI
 				issueIDsForSummary = append(issueIDsForSummary, iss.ID)
 			}
 		}
-		subSummaries, err := issues_model.GetSubIssueSummaries(ctx, issueIDsForSummary)
+		subSummaries, err := issues_model.GetSubIssueSummaries(ctx, ctx.Doer, issueIDsForSummary)
 		if err != nil {
 			ctx.ServerErrorAuto(err)
 			return

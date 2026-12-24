@@ -1,0 +1,108 @@
+// Copyright 2026 The Gitea Authors. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+package integration
+
+import (
+	"fmt"
+	"net/http"
+	"strconv"
+	"testing"
+
+	branchroom_model "gitea.dev/models/branchroom"
+	issues_model "gitea.dev/models/issues"
+	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unittest"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/test"
+	"gitea.dev/tests"
+
+	"github.com/stretchr/testify/assert"
+)
+
+func TestPrivateAreaPages(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	owner, member, stranger := loginUser(t, "user2"), loginUser(t, "user4"), loginUser(t, "user5")
+	get := func(session *TestSession, link string, status int) string {
+		t.Helper()
+		return session.MakeRequest(t, NewRequest(t, "GET", link), status).Body.String()
+	}
+	post := func(session *TestSession, link string, values map[string]string) string {
+		t.Helper()
+		resp := session.MakeRequest(t, NewRequestWithValues(t, "POST", link, values), http.StatusSeeOther)
+		return get(session, resp.Header().Get("Location"), http.StatusOK)
+	}
+	get(owner, "/user2/repo1/-/private", http.StatusNotFound)
+	defer test.MockVariableValue(&setting.Branchroom.PrivateAreas, true)()
+	assert.Contains(t, get(owner, "/user2/repo1/-/private", http.StatusOK), "Turn on a private area")
+	get(stranger, "/user2/repo1/-/private", http.StatusNotFound)
+	stranger.MakeRequest(t, NewRequestWithValues(t, "POST", "/user2/repo1/-/private", map[string]string{"name": "mine", "kind": "branch", "people": "user5", "role": "write"}), http.StatusNotFound)
+
+	form := map[string]string{"name": "embargo", "kind": "branch", "people": "nobody-here", "role": "write"}
+	assert.Contains(t, post(owner, "/user2/repo1/-/private", form), "no user called nobody-here")
+	unittest.AssertNotExistsBean(t, &branchroom_model.Area{RepoID: 1})
+	form["people"] = "user2, @user4"
+	post(owner, "/user2/repo1/-/private", form)
+	area := unittest.AssertExistsAndLoadBean(t, &branchroom_model.Area{RepoID: 1})
+	hidden := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: area.HiddenRepoID})
+	assert.Contains(t, get(member, "/user2/repo1/issues", http.StatusOK), "embargo")
+	assert.NotContains(t, get(stranger, "/user2/repo1/issues", http.StatusOK), "embargo")
+
+	people := fmt.Sprintf("/user2/repo1/-/private/%d/people", area.ID)
+	member.MakeRequest(t, NewRequestWithValues(t, "POST", people, map[string]string{"people": "user5", "role": "write"}), http.StatusNotFound)
+	assert.Contains(t, post(owner, people, map[string]string{"people": "user5", "role": "read", "expires": "2001-01-01"}), "end date in the future")
+	get(stranger, hidden.Link(), http.StatusNotFound)
+	post(owner, people, map[string]string{"people": "user5", "role": "read"})
+	get(stranger, hidden.Link()+"/issues", http.StatusOK)
+	post(owner, people+"/remove", map[string]string{"user_id": "5"})
+	get(stranger, hidden.Link()+"/issues", http.StatusNotFound)
+
+	t.Run("Reports", func(t *testing.T) {
+		get(stranger, "/user2/repo1/-/reports/new", http.StatusNotFound)
+		post(owner, "/user2/repo1/-/private/readers", map[string]string{"people": "user4"})
+		assert.Contains(t, get(stranger, "/user2/repo1/issues", http.StatusOK), "/user2/repo1/-/reports/new")
+		report := map[string]string{"title": "Token in the logs", "content": "Run it twice", "version": "1.2"}
+		assert.Contains(t, post(stranger, "/user2/repo1/-/reports", report), "Report sent")
+		row := unittest.AssertExistsAndLoadBean(t, &branchroom_model.Report{RepoID: 1})
+		link := "/user2/repo1/-/reports/" + row.PublicKey
+		get(owner, link, http.StatusNotFound)
+		assert.Contains(t, get(member, "/inbox?view=needs", http.StatusOK), link)
+		assert.NotContains(t, get(owner, "/inbox?view=needs", http.StatusOK), link)
+		assert.NotContains(t, get(stranger, "/inbox?view=needs", http.StatusOK), link)
+		post(member, link+"/comment", map[string]string{"content": "Which version?"})
+		assert.NotContains(t, get(member, "/inbox?view=needs", http.StatusOK), link)
+		assert.Contains(t, get(stranger, "/inbox?view=needs", http.StatusOK), link)
+		assert.NotContains(t, get(owner, "/user2/repo1/-/reports", http.StatusOK), row.Title)
+		assert.Contains(t, get(member, "/user2/repo1/-/reports", http.StatusOK), row.Title)
+		assert.Contains(t, get(member, link, http.StatusOK), "Run it twice")
+
+		member.MakeRequest(t, NewRequestWithValues(t, "POST", link+"/accept", map[string]string{"area_id": strconv.FormatInt(area.ID, 10)}), http.StatusSeeOther)
+		issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{RepoID: hidden.ID})
+		assert.Equal(t, row.Title, issue.Title)
+		seen := get(stranger, link, http.StatusOK)
+		assert.Contains(t, seen, "Accepted")
+		assert.NotContains(t, seen, hidden.Name)
+		assert.NotContains(t, seen, "embargo")
+		assert.Contains(t, post(stranger, link+"/comment", map[string]string{"content": "More detail"}), "More detail")
+
+		// a reader who runs the repository names who works on it
+		post(owner, "/user2/repo1/-/private/readers", map[string]string{"people": "user2"})
+		for range 4 {
+			post(stranger, "/user2/repo1/-/reports", report)
+		}
+		next := unittest.AssertExistsAndLoadBean(t, &branchroom_model.Report{RepoID: 1, State: branchroom_model.ReportStateNew}, unittest.OrderBy("id"))
+		owner.MakeRequest(t, NewRequestWithValues(t, "POST", "/user2/repo1/-/reports/"+next.PublicKey+"/accept", map[string]string{"people": "user2, user4"}), http.StatusSeeOther)
+		next = unittest.AssertExistsAndLoadBean(t, &branchroom_model.Report{ID: next.ID, State: branchroom_model.ReportStateAccepted})
+		started := unittest.AssertExistsAndLoadBean(t, &branchroom_model.Area{ID: next.AreaID})
+		startedRepo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: started.HiddenRepoID})
+		get(member, startedRepo.Link()+"/issues", http.StatusOK)
+		get(stranger, startedRepo.Link()+"/issues", http.StatusNotFound)
+		resp := stranger.MakeRequest(t, NewRequestWithValues(t, "POST", "/user2/repo1/-/reports", report), http.StatusOK)
+		assert.Contains(t, resp.Body.String(), "Try again tomorrow")
+	})
+
+	remove := fmt.Sprintf("/user2/repo1/-/private/%d/delete", area.ID)
+	assert.Contains(t, post(owner, remove, map[string]string{"confirm": "wrong"}), "embargo")
+	assert.NotContains(t, post(owner, remove, map[string]string{"confirm": "embargo"}), "embargo")
+	unittest.AssertNotExistsBean(t, &repo_model.Repository{ID: hidden.ID})
+}

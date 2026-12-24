@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	audit_model "gitea.dev/models/audit"
 	branchroom_model "gitea.dev/models/branchroom"
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
@@ -22,6 +23,7 @@ import (
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
+	audit_service "gitea.dev/services/audit"
 	issue_service "gitea.dev/services/issue"
 	"gitea.dev/services/mailer"
 )
@@ -73,11 +75,18 @@ func AddReportReader(ctx context.Context, repo *repo_model.Repository, reader *u
 	if err != nil || slices.Contains(ids, reader.ID) {
 		return err
 	}
-	return db.Insert(ctx, &branchroom_model.ReportReader{RepoID: repo.ID, UserID: reader.ID})
+	if err := db.Insert(ctx, &branchroom_model.ReportReader{RepoID: repo.ID, UserID: reader.ID}); err != nil {
+		return err
+	}
+	audit_service.Record(ctx, audit_model.RepositoryReportReaderAdd, repo, "person", reader.Name)
+	return nil
 }
 
-func RemoveReportReader(ctx context.Context, repo *repo_model.Repository, readerID int64) error {
-	_, err := db.GetEngine(ctx).Where("repo_id = ? AND user_id = ?", repo.ID, readerID).Delete(new(branchroom_model.ReportReader))
+func RemoveReportReader(ctx context.Context, repo *repo_model.Repository, reader *user_model.User) error {
+	n, err := db.GetEngine(ctx).Where("repo_id = ? AND user_id = ?", repo.ID, reader.ID).Delete(new(branchroom_model.ReportReader))
+	if err == nil && n > 0 {
+		audit_service.Record(ctx, audit_model.RepositoryReportReaderRemove, repo, "person", reader.Name)
+	}
 	return err
 }
 
@@ -194,8 +203,8 @@ func (view *ReportView) Decline(ctx context.Context, repo *repo_model.Repository
 	return view.mailOtherSide(ctx, repo)
 }
 
-// Accept opens an ordinary issue in a private area, a new one unless areaID names one doer can write to.
-func (view *ReportView) Accept(ctx context.Context, repo *repo_model.Repository, doer *user_model.User, areaID int64) (*issues_model.Issue, error) {
+// Accept opens an ordinary issue in a private area. Without areaID it makes one for doer and people.
+func (view *ReportView) Accept(ctx context.Context, repo *repo_model.Repository, doer *user_model.User, areaID int64, people []*user_model.User) (*issues_model.Issue, error) {
 	if !view.IsReader {
 		return nil, util.NewNotExistErrorf("private report does not exist")
 	}
@@ -204,7 +213,7 @@ func (view *ReportView) Accept(ctx context.Context, repo *repo_model.Repository,
 	}
 	created := false
 	if areaID == 0 {
-		area, err := Create(ctx, repo, doer, CreateOptions{Name: "report-" + view.PublicKey[:8], People: []*user_model.User{doer}, Role: branchroom_model.AreaRolePublish})
+		area, err := Create(ctx, repo, doer, CreateOptions{Name: "report-" + view.PublicKey[:8], People: append([]*user_model.User{doer}, people...), Role: branchroom_model.AreaRoleWrite})
 		if errors.Is(err, util.ErrNotExist) {
 			return nil, util.NewInvalidArgumentErrorf("Only repository admins can start a private area. Ask one, or choose an area you can already write to.")
 		} else if err != nil {

@@ -20,7 +20,7 @@ async function initPullConflicts(el: HTMLElement) {
   const textLeft = (count: number) => text(count === 0 ? 'left-0' : count === 1 ? 'left-1' : 'left-n').replace('%d', () => String(count));
   const texts: ConflictTexts = {
     fromOurs: text('from-ours'), fromTheirs: text('from-theirs'),
-    keepOurs: text('keep-ours'), keepTheirs: text('keep-theirs'), keepBoth: text('keep-both'), keepEdit: text('keep-edit'),
+    keepOurs: text('keep-ours'), keepTheirs: text('keep-theirs'), keepBoth: text('keep-both'), keepSwapped: text('keep-both-swapped'), keepEdit: text('keep-edit'),
     number: text('number'), noLines: text('no-lines'),
   };
   const elLeft = el.querySelector<HTMLElement>('.forge-conflicts-left')!;

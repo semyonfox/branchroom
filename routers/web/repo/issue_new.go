@@ -133,6 +133,9 @@ func prefillSubmittedIssueForm(ctx *context.Context, form *forms.CreateIssueForm
 
 // NewIssue render creating issue page
 func NewIssue(ctx *context.Context) {
+	if newIssueOnGitHub(ctx) {
+		return
+	}
 	showNewIssue(ctx, http.StatusOK)
 }
 
@@ -231,6 +234,9 @@ func renderErrorOfTemplates(ctx *context.Context, errs map[string]error) templat
 
 // NewIssueChooseTemplate render creating issue from template page
 func NewIssueChooseTemplate(ctx *context.Context) {
+	if newIssueOnGitHub(ctx) {
+		return
+	}
 	ctx.Data["Title"] = ctx.Tr("repo.issues.new")
 	ctx.Data["PageIsIssueList"] = true
 

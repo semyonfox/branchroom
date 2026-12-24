@@ -104,6 +104,9 @@ func (source *Source) Sync(ctx context.Context, updateExisting bool) error {
 
 		if usr != nil {
 			keepActiveUsers.Add(usr.ID)
+			if usr.ProhibitLogin {
+				continue // a blocked account must not get its keys, groups or admin rights back
+			}
 		} else if su.Username == "" {
 			// we cannot create the user if su.Username is empty
 			continue

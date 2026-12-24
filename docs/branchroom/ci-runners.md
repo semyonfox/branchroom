@@ -45,9 +45,9 @@ This was tried on 24 December 2026 with runner 6.2.1. Two pull requests from a f
 
 Some setups lose this protection:
 
-- Runners before 6.0 don't record the branch of an entry. Update them.
+- Runners before 6.0 don't record the branch of an entry. The runners page marks them. Update them.
 - A `pull_request_target` job runs for the default branch and may only read its cache. Don't set `cache-mode: write` on one that runs the pull request's code.
-- A shared cache server trusts anyone with its `external_secret`. Never put the secret where a job can read it. The [one-job containers](#one-container-per-job) have no cache for this reason.
+- A shared cache server trusts anyone with its `external_secret`, who can then write to every cache on it. Never put the secret where a job can read it, or on runners that shouldn't share a cache. The [one-job containers](#one-container-per-job) have no cache for this reason.
 
 To keep npm packages and Go modules when their registries are down, see [Keeping copies of outside packages](package-proxy.md).
 
@@ -69,12 +69,6 @@ People who can write to Actions also see which runners are meant.
 A runner group can be the only one a repository may use. Open the group on the runners page of the organisation or site, add the repository under **Repositories that only use this group** and save. Every job of the repository then waits for a runner of the group, whatever its workflow says, and the repository's own runners are skipped.
 
 Only people who manage the group can change this, so a repository admin can't lift it. An organisation can't replace a rule set by the site. A group can't be deleted while a repository needs it.
-
-## Caches
-
-The runner's cache server keeps caches apart by repository and branch. A job reads the caches of its own branch and of the default branch, and a pull request can't overwrite the ones of the default branch. This needs runner 6.0.0 or later, and the runners page marks older ones. The one-container-per-job launcher has no cache.
-
-Don't set `cache.external_secret` on runners that shouldn't share a cache. Whoever knows it can write to every cache on that server.
 
 ## Ready-made workflows
 

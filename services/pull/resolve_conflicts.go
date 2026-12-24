@@ -295,6 +295,8 @@ func ResolveConflicts(pr *issues_model.PullRequest, doer *user_model.User, opts 
 	if err := syncCommitDivergence(ctx, pr); err != nil { // the push hook moved the head ref, the page shouldn't offer an update again
 		log.Error("syncCommitDivergence %-v: %v", pr, err)
 	}
+	releaser()                                // the check takes the same lock
+	StartPullRequestCheckImmediately(ctx, pr) // the page opens before the push is processed and would still show the old conflict
 	return nil
 }
 

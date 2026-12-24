@@ -7,7 +7,7 @@ import {parseDom} from '../utils.ts';
 
 const reloadingIntervalAttr = 'data-pull-merge-box-reloading-interval';
 
-// the status card and the next step are rendered with the page, so once the merge box has settled they are a step behind
+// the status card and the next step are rendered with the page, so once the merge box has changed they are a step behind
 async function refreshPullSummary(pullLink: string) {
   const resp = await GET(pullLink);
   if (!resp.ok) return;
@@ -26,6 +26,7 @@ class PullMergeBox {
   private chosenMergeStyle = '';
   private mergeFormComponent?: Component;
   private mergeFormApp?: App;
+  private lastContent = '';
 
   constructor(el: HTMLElement) {
     this.el = el;
@@ -120,7 +121,8 @@ class PullMergeBox {
     this.el.setAttribute(reloadingIntervalAttr, newEl.getAttribute(reloadingIntervalAttr) ?? '0');
     await this.initContent();
     if (scrollTop) this.el.querySelector<HTMLElement>('.merge-box-checks-body')?.scrollTo({top: scrollTop, behavior: 'instant'});
-    if (this.el.getAttribute(reloadingIntervalAttr) === '0') await refreshPullSummary(pullLink);
+    if (respText !== this.lastContent) await refreshPullSummary(pullLink);
+    this.lastContent = respText;
   }
 }
 

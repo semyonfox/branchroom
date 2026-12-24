@@ -61,7 +61,13 @@ func TestPlanning(t *testing.T) {
 		return out
 	}
 
+	question := &issues_model.Issue{RepoID: 1, Index: 901, PosterID: 2, Title: "How deep is the pool?"}
+	require.NoError(t, db.Insert(t.Context(), question))
+	require.NoError(t, db.Insert(t.Context(), &issues_model.Question{IssueID: question.ID, RepoID: 1}))
 	before := rows(owner, "?state=all")
+	for _, r := range before {
+		assert.NotEqual(t, question.ID, r.ID, "a question is not planned work")
+	}
 	assert.True(t, repos(before)["org3/repo3"])
 	assert.True(t, repos(before)["user2/repo1"])
 	for _, query := range []string{"?state=all", "?state=all&scope=all", "?state=all&scope=all&repo=org3/repo3"} {

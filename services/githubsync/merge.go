@@ -4,6 +4,7 @@
 package githubsync
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -99,6 +100,9 @@ func RequestMerge(ctx context.Context, doer *user_model.User, perm access_model.
 	if err != nil {
 		return nil, err
 	}
+	if _, _, err := openRepo(ctx, s, pr.BaseRepo, s.Mode); err != nil {
+		return nil, util.ErrorWrapTranslatable(util.ErrInvalidArgument, "repo.pulls.github_merge.failed", err.Error())
+	}
 
 	release, err := globallock.Lock(ctx, fmt.Sprintf("github_merge_%d", pr.BaseRepoID))
 	if err != nil {
@@ -183,16 +187,21 @@ func mergeAnswer(result *github.PullRequestMergeAsyncResult, err error) (state r
 	}
 	if err != nil {
 		if refused, ok := errors.AsType[*github.ErrorResponse](err); ok && refused.Response != nil {
+			// GitHub explains some refusals in the shape of a result, and names the request it is working on in a conflict
+			answer := new(github.PullRequestMergeAsyncResult)
+			_ = json.NewDecoder(refused.Response.Body).Decode(answer)
+			reason := cmp.Or(answer.GetDetails().GetMessage(), refused.Message)
 			switch code := refused.Response.StatusCode; {
-			case code == http.StatusConflict: // GitHub is already working on another request
-				return repo_model.GitHubMergeSending, "", refused.Message
-			case code >= 400 && code < 500 && refused.Message != "":
-				return repo_model.GitHubMergeFailed, "", refused.Message
+			case code == http.StatusConflict:
+				id := answer.GetDetails().GetUUID()
+				return util.Iif(id == "", repo_model.GitHubMergeSending, repo_model.GitHubMergePending), id, reason
+			case code >= 400 && code < 500 && reason != "":
+				return repo_model.GitHubMergeFailed, "", reason
 			case code >= 400 && code < 500:
 				return repo_model.GitHubMergeFailed, "", classify(err).Error()
 			}
 		}
-		if _, paused := pausedUntil(classify(err)); paused {
+		if refusedOutright(err) {
 			return repo_model.GitHubMergeFailed, "", classify(err).Error()
 		}
 		return repo_model.GitHubMergeSending, "", ""
@@ -251,21 +260,73 @@ func (im *importer) settleMerge(ctx context.Context, merge *repo_model.GitHubMer
 		}
 		return repo_model.DeleteGitHubMerge(ctx, merge.PullID)
 	}
+	// the project's token may only read, and GitHub shows the result of a merge to those who can write
+	clients := []*github.Client{im.client}
+	if account, err := repo_model.GetUsableGitHubAccount(ctx, merge.DoerID); err == nil {
+		own, err := accountClient(account)
+		if err != nil {
+			return err
+		}
+		clients = []*github.Client{own, im.client}
+	} else if !errors.Is(err, util.ErrPermissionDenied) {
+		return err
+	}
 	age := int64(timeutil.TimeStampNow() - merge.CreatedUnix)
-	if merge.UUID != "" {
-		result, _, err := im.client.PullRequests.GetMergeAsyncResult(ctx, im.s.Owner, im.s.Name, number, merge.UUID)
-		if err == nil || !errors.Is(classify(err), ErrNotFound) {
-			if _, accepted := errors.AsType[*github.AcceptedError](err); err != nil && !accepted {
-				return classify(err)
+	var unanswered error
+	for _, client := range clients {
+		if merge.State == repo_model.GitHubMergeEnqueued { // the request ended when the queue took it, only the queue says what became of it
+			queued, err := im.inMergeQueue(ctx, client, number)
+			if err == nil && !queued {
+				return repo_model.UpdateGitHubMerge(ctx, merge.AskedPullID, repo_model.GitHubMergeFailed, merge.UUID, "It left GitHub's merge queue without being merged")
+			} else if err == nil {
+				return nil
 			}
-			state, _, message := mergeAnswer(result, err)
-			return repo_model.UpdateGitHubMerge(ctx, merge.AskedPullID, state, merge.UUID, message)
+			unanswered = classify(err)
+		} else if merge.UUID != "" {
+			result, _, err := client.PullRequests.GetMergeAsyncResult(ctx, im.s.Owner, im.s.Name, number, merge.UUID)
+			if _, accepted := errors.AsType[*github.AcceptedError](err); err == nil || accepted {
+				state, _, message := mergeAnswer(result, err)
+				return repo_model.UpdateGitHubMerge(ctx, merge.AskedPullID, state, merge.UUID, message)
+			}
+			unanswered = classify(err)
 		}
 	}
 	if pull.GetState() != "open" || age > forgottenAfter || (merge.State == repo_model.GitHubMergeSending && age > unconfirmedAfter) {
 		return repo_model.UpdateGitHubMerge(ctx, merge.AskedPullID, repo_model.GitHubMergeFailed, merge.UUID, "GitHub did not merge it and gave no reason")
 	}
-	return nil
+	if errors.Is(unanswered, ErrNotFound) {
+		return nil
+	}
+	return unanswered
+}
+
+// inMergeQueue is only answered by GraphQL. A pull request that is no longer open counts as queued, the next import has its end.
+func (im *importer) inMergeQueue(ctx context.Context, client *github.Client, number int) (bool, error) {
+	req, err := client.NewRequest(ctx, http.MethodPost, "graphql", map[string]any{
+		"query":     "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){isInMergeQueue state}}}",
+		"variables": map[string]any{"owner": im.s.Owner, "name": im.s.Name, "number": number},
+	})
+	if err != nil {
+		return false, err
+	}
+	var answer struct {
+		Data struct {
+			Repository struct {
+				PullRequest *struct {
+					IsInMergeQueue bool   `json:"isInMergeQueue"`
+					State          string `json:"state"`
+				} `json:"pullRequest"`
+			} `json:"repository"`
+		} `json:"data"`
+	}
+	if _, err := client.Do(req, &answer); err != nil {
+		return false, err
+	}
+	pull := answer.Data.Repository.PullRequest
+	if pull == nil {
+		return false, ErrNotFound
+	}
+	return pull.IsInMergeQueue || pull.State != "OPEN", nil
 }
 
 // checkNoOpenMerge keeps the connection as it is until GitHub has decided, or is known to have forgotten

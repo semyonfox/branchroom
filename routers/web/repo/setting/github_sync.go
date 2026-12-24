@@ -32,6 +32,11 @@ func prepareGitHubSync(ctx *context.Context) {
 	ctx.Data["GitHubSyncModes"] = []string{string(repo_model.GitHubSyncWork), string(repo_model.GitHubSyncFollow), string(repo_model.GitHubSyncCode), string(repo_model.GitHubSyncAll)}
 	ctx.Data["GitHubSync"] = s
 	ctx.Data["Connected"] = s.Connected()
+	ctx.Data["GitHubURL"] = githubsync.GitBaseURL
+	ctx.Data["FormRepository"], ctx.Data["FormMode"] = "", string(repo_model.GitHubSyncWork)
+	if s != nil {
+		ctx.Data["FormRepository"] = s.FullName()
+	}
 	ctx.Data["WebhookURL"] = setting.AppURL + "api/github/" + url.PathEscape(repo.OwnerName) + "/" + url.PathEscape(repo.Name)
 	ctx.Data["CanSwitch"] = s != nil && (s.Mode.OwnsMerges() || !s.Connected() && !repo.IsMirror)
 	if s.Connected() {
@@ -47,6 +52,14 @@ func prepareGitHubSync(ctx *context.Context) {
 			}
 		}
 		ctx.Data["StoppedRefs"] = stopped
+		if ctx.Data["SyncRunning"] = githubsync.Running(repo.ID); !s.Imported {
+			copied, err := repo_model.CountGitHubSyncItems(ctx, repo.ID, repo_model.GitHubItemIssue)
+			if err != nil {
+				ctx.ServerErrorAuto(err)
+				return
+			}
+			ctx.Data["SyncCopied"] = copied
+		}
 		if s.PausedUntil > timeutil.TimeStampNow() {
 			ctx.Data["PausedUntil"] = s.PausedUntil
 		}
@@ -76,20 +89,25 @@ func parseGitHubSyncMode(value string) (repo_model.GitHubSyncMode, bool) {
 	return "", false
 }
 
-// gitHubSyncError shows what the person can act on, the service never puts the token in an error
-func gitHubSyncError(ctx *context.Context, err error) {
+// flashGitHubSyncError shows what the person can act on, the service never puts the token in an error
+func flashGitHubSyncError(ctx *context.Context, err error, current bool) {
 	msg, translated := util.ErrorTranslateHTML(err, ctx.Locale)
 	switch {
 	case translated:
-		ctx.Flash.Error(msg)
+		ctx.Flash.Error(msg, current)
 	case errors.Is(err, util.ErrInvalidArgument), errors.Is(err, util.ErrPermissionDenied),
 		errors.Is(err, githubsync.ErrTokenRejected), errors.Is(err, githubsync.ErrNotFound), errors.Is(err, githubsync.ErrForbidden):
-		ctx.Flash.Error(ctx.Tr("repo.settings.github_sync.failed", err.Error()))
+		ctx.Flash.Error(ctx.Tr("repo.settings.github_sync.failed", err.Error()), current)
 	default:
 		ctx.ServerErrorAuto(err)
-		return
 	}
-	ctx.Redirect(ctx.Link)
+}
+
+func gitHubSyncError(ctx *context.Context, err error) {
+	flashGitHubSyncError(ctx, err, false)
+	if !ctx.Written() {
+		ctx.Redirect(ctx.Link)
+	}
 }
 
 func GitHubSyncPost(ctx *context.Context) {
@@ -110,7 +128,14 @@ func GitHubSyncPost(ctx *context.Context) {
 			Repository: ctx.FormString("github_repository"), Token: ctx.FormString("token"), Mode: mode,
 		})
 		if err != nil {
-			gitHubSyncError(ctx, err)
+			flashGitHubSyncError(ctx, err, true)
+			if !ctx.Written() {
+				prepareGitHubSync(ctx)
+			}
+			if !ctx.Written() { // what was typed stays, a mode that jumps back would connect differently than asked
+				ctx.Data["FormRepository"], ctx.Data["FormMode"] = ctx.FormString("github_repository"), string(mode)
+				ctx.HTML(http.StatusOK, tplGitHubSync)
+			}
 			return
 		}
 		// the secret is shown in this response only, it is never stored in a cookie or a redirect

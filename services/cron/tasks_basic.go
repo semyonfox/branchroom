@@ -175,7 +175,7 @@ func registerSyncRepoLicenses() {
 func initBasicTasks() {
 	if setting.Mirror.Enabled {
 		registerUpdateMirrorTask()
-		RegisterTaskFatal("github_sync", &BaseConfig{Enabled: true, Schedule: "@every 10m"}, func(ctx context.Context, _ *user_model.User, _ *BaseConfig) error {
+		RegisterTaskFatal("github_sync", &BaseConfig{Enabled: true, RunAtStart: true, Schedule: "@every 10m"}, func(ctx context.Context, _ *user_model.User, _ *BaseConfig) error {
 			return githubsync.Update(ctx)
 		})
 	}

@@ -11,6 +11,7 @@ import (
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/git"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/translation"
 	"gitea.dev/modules/util"
@@ -24,11 +25,28 @@ type pullStatus struct {
 	Yours  bool
 }
 
-// waitingBlockers are cleared by someone else, or by themselves
-var waitingBlockers = []pull_service.ReadinessBlocker{
-	pull_service.BlockerApprovals, pull_service.BlockerReviewRequests, pull_service.BlockerCodeOwners, pull_service.BlockerPathReviews,
-	pull_service.BlockerChecksPending, pull_service.BlockerChecking, pull_service.BlockerDependencies, pull_service.BlockerClosed,
-	pull_service.BlockerGitHubPending,
+// yourBlockers says for every blocker whether the author clears it, the others are cleared by someone else or by themselves
+var yourBlockers = map[pull_service.ReadinessBlocker]bool{
+	pull_service.BlockerDraft:            true,
+	pull_service.BlockerConflict:         true,
+	pull_service.BlockerChecksFailing:    true,
+	pull_service.BlockerChangesRequested: true,
+	pull_service.BlockerOutdated:         true,
+	pull_service.BlockerProtectedFiles:   true,
+	pull_service.BlockerGitHubNotReady:   true,
+	pull_service.BlockerGitHubInCharge:   true,
+	pull_service.BlockerPrivatePublish:   true,
+
+	pull_service.BlockerClosed:         false,
+	pull_service.BlockerApprovals:      false,
+	pull_service.BlockerReviewRequests: false,
+	pull_service.BlockerCodeOwners:     false,
+	pull_service.BlockerPathReviews:    false,
+	pull_service.BlockerChecksPending:  false,
+	pull_service.BlockerChecking:       false,
+	pull_service.BlockerDependencies:   false,
+	pull_service.BlockerGitHubPending:  false,
+	pull_service.BlockerGitHubMissing:  false,
 }
 
 func getReadiness(ctx context.Context, issue *issues_model.Issue) (*pull_service.Readiness, error) {
@@ -39,11 +57,25 @@ func getReadiness(ctx context.Context, issue *issues_model.Issue) (*pull_service
 	return r, err
 }
 
+// getHeadSHA is empty for a pull request whose head ref is gone
+func getHeadSHA(ctx context.Context, issue *issues_model.Issue) (string, error) {
+	gitRepo, err := git.OpenRepositoryFromContext(ctx, issue.Repo)
+	if err != nil {
+		return "", err
+	}
+	defer gitRepo.Close()
+	head, err := gitRepo.GetRefCommitID(ctx, issue.PullRequest.GetGitHeadRefName())
+	if errors.Is(err, util.ErrNotExist) {
+		return "", nil
+	}
+	return head, err
+}
+
 // getPullStatus is the only place the inbox turns readiness into words
 func getPullStatus(ctx context.Context, locale translation.Locale, doer *user_model.User, permission access_model.Permission, issue *issues_model.Issue, r *pull_service.Readiness, url string) (status pullStatus, err error) {
 	status.Action = api.InboxAction{Label: locale.TrString("inbox.action.read"), URL: url}
 	if r == nil {
-		status.Reason = locale.TrString("inbox.reason.yours")
+		status.Reason = locale.TrString("repo.pulls.status." + pull_service.StatusUnreadable)
 		return status, nil
 	}
 	line, err := pull_service.GetStatusLine(ctx, doer, issue.PullRequest, r)
@@ -57,18 +89,20 @@ func getPullStatus(ctx context.Context, locale translation.Locale, doer *user_mo
 	switch {
 	case holdsUp(r):
 		status.Yours = r.ChecksState.IsFailure() || r.ReviewDecision == issues_model.PullReviewChangesRequested ||
-			slices.ContainsFunc(r.Blockers, func(b pull_service.ReadinessBlocker) bool { return !slices.Contains(waitingBlockers, b) })
+			slices.ContainsFunc(r.Blockers, func(b pull_service.ReadinessBlocker) bool { return yourBlockers[b] })
 	case line.Code == pull_service.StatusReady && !r.Scheduled:
 		if status.Yours, err = pull_service.IsUserAllowedToMerge(ctx, issue.PullRequest, permission, doer); err != nil {
 			return status, err
 		}
-		status.Reason = locale.TrString(util.Iif(status.Yours, "inbox.queue_why_ready", "inbox.queue_why_ready_other"))
+		if !status.Yours {
+			status.Reason = locale.TrString("inbox.queue_why_ready_other")
+		}
 	}
 	return status, nil
 }
 
 func holdsUp(r *pull_service.Readiness) bool {
-	return len(r.Blockers) > 0 || r.ChecksState.IsFailure() || r.ReviewDecision == issues_model.PullReviewChangesRequested
+	return !r.Queued && (len(r.Blockers) > 0 || r.ChecksState.IsFailure() || r.ReviewDecision == issues_model.PullReviewChangesRequested)
 }
 
 // blockedReason says what holds up the doer's own pull request, or nothing when it is only waiting for others

@@ -339,6 +339,9 @@ func (pending *pendingOAuth2) apply(ctx *context.Context, user *user_model.User)
 }
 
 func oauth2SignInApply(ctx *context.Context, source *oauth2.Source, u *user_model.User, gothUser goth.User) error {
+	if u.ProhibitLogin {
+		return nil // see oauth2SignInSync
+	}
 	oauth2SignInSync(ctx, source, u, &gothUser)
 
 	// HINT: OAUTH-AUTO-SYNC-USER-ACTIVATION: see services/auth/source/oauth2/source_sync.go

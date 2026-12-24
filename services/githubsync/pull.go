@@ -4,6 +4,7 @@
 package githubsync
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -85,8 +86,12 @@ func (im *importer) updatePullHead(ctx context.Context, pr *issues_model.PullReq
 		}
 		moved = true
 	}
-	if base, err := git.MergeBase(ctx, im.repo, git.BranchPrefix+pr.BaseBranch, head); err == nil {
-		pr.MergeBase = base
+	base := git.BranchPrefix + pr.BaseBranch
+	if pull.GetMerged() {
+		base = pull.GetBase().GetSHA() // the branch has the merge by now, this is where it was before
+	}
+	if mergeBase, err := git.MergeBase(ctx, im.repo, base, head); err == nil && (mergeBase != head || pr.MergeBase == "") {
+		pr.MergeBase = mergeBase
 	}
 	return moved, nil
 }
@@ -152,6 +157,13 @@ func (im *importer) getPull(ctx context.Context, number int) (*github.PullReques
 	return pull, classify(err)
 }
 
+func linePrefix(path string, line int64) string {
+	if line == 0 { // about the whole file
+		return fmt.Sprintf("Comment on `%s`:\n\n", util.PathJoinRel(path))
+	}
+	return fmt.Sprintf("Comment on `%s` line %d:\n\n", util.PathJoinRel(path), line)
+}
+
 func (im *importer) importPull(ctx context.Context, issue *issues_model.Issue, number int, since timeutil.TimeStamp) error {
 	pr, err := issues_model.GetPullRequestByIssueIDWithNoAttributes(ctx, issue.ID)
 	if err != nil {
@@ -180,7 +192,8 @@ func (im *importer) importPull(ctx context.Context, issue *issues_model.Issue, n
 			return classify(err)
 		}
 		for _, gc := range comments {
-			prefix := fmt.Sprintf("Comment on `%s` line %d:\n\n", util.PathJoinRel(gc.GetPath()), gc.GetLine())
+			// the line it was written on, GitHub drops the current one once the comment is outdated
+			prefix := linePrefix(gc.GetPath(), int64(cmp.Or(gc.GetOriginalLine(), gc.GetLine())))
 			if err := im.importComment(ctx, issue, repo_model.GitHubItemCode, gc.GetID(), gc.GetUser(), prefix, gc.GetBody(), gc.GetCreatedAt().Time, gc.GetUpdatedAt().Time); err != nil {
 				return err
 			}

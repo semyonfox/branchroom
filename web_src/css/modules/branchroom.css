@@ -174,7 +174,8 @@ h1, h2, h3, h4, h5, h6, .ui.header {
 .ui.ui.ui.green.label:not(.basic) { background: var(--branchroom-open); }
 .ui.ui.ui.red.label:not(.basic) { background: var(--branchroom-closed); }
 .ui.ui.ui.purple.label:not(.basic) { background: var(--branchroom-merged); }
-.ui.ui.ui.primary.label:not(.basic) { background: var(--branchroom-primary-button); }
+.ui.ui.ui.primary.label:not(.basic),
+#navbar .forge-inbox-count { background: var(--branchroom-primary-button); }
 
 .ui.label.issue-state-label {
   color: var(--color-white);

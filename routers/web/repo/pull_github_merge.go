@@ -18,6 +18,7 @@ import (
 	"gitea.dev/modules/util"
 	"gitea.dev/services/context"
 	"gitea.dev/services/forms"
+	git_service "gitea.dev/services/git"
 	"gitea.dev/services/githubsync"
 	pull_service "gitea.dev/services/pull"
 )
@@ -138,11 +139,14 @@ func (prInfo *pullRequestViewInfo) prepareGitHubMergeBox(ctx *context.Context, p
 	if !data.hasPermToMerge {
 		return true
 	}
-	if _, err := repo_model.GetUsableGitHubAccount(ctx, ctx.Doer.ID); errors.Is(err, util.ErrPermissionDenied) {
+	if account, err := repo_model.GetGitHubAccount(ctx, ctx.Doer.ID); err != nil {
+		ctx.ServerErrorAuto(err)
+		return true
+	} else if account == nil {
 		data.mergeBlockers = append(data.mergeBlockers, tr("repo.pulls.github_merge.link_account", gitHubAccountLink()))
 		return true
-	} else if err != nil {
-		ctx.ServerErrorAuto(err)
+	} else if account.Rejected {
+		data.mergeBlockers = append(data.mergeBlockers, tr("repo.github_note.rejected", gitHubAccountLink()))
 		return true
 	}
 	below, err := githubsync.BelowInStack(ctx, pull)
@@ -173,6 +177,66 @@ func (prInfo *pullRequestViewInfo) prepareGitHubMergeBox(ctx *context.Context, p
 		data.ReloadingInterval = 5000
 	}
 	return true
+}
+
+// prepareGitHubNote says before somebody writes a comment whether GitHub will get it, and what did not get there
+func prepareGitHubNote(ctx *context.Context, issue *issues_model.Issue) {
+	if !ctx.IsSigned {
+		return
+	}
+	s, err := repo_model.GetGitHubSync(ctx, issue.RepoID)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	if !s.Connected() {
+		return
+	}
+	ctx.Data["GitHubUnsent"] = githubsync.Unsent(s, issue.Index)
+	switch {
+	case !s.Mode.WritesDiscussions():
+		ctx.Data["GitHubNote"] = ctx.Tr("repo.github_note.stays")
+	case s.Mode == repo_model.GitHubSyncWork:
+		account, err := repo_model.GetGitHubAccount(ctx, ctx.Doer.ID)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+		} else if account == nil {
+			ctx.Data["GitHubNote"] = ctx.Tr("repo.github_note.account", gitHubAccountLink())
+		} else if account.Rejected {
+			ctx.Data["GitHubNote"] = ctx.Tr("repo.github_note.rejected", gitHubAccountLink())
+		}
+	}
+}
+
+// newIssueOnGitHub sends a person to the place where issues are opened while GitHub is in charge of them, and reports whether it did
+func newIssueOnGitHub(ctx *context.Context) bool {
+	s, err := repo_model.GetGitHubSync(ctx, ctx.Repo.Repository.ID)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return true
+	}
+	if s == nil || !s.Mode.OwnsMerges() {
+		return false
+	}
+	ctx.Redirect(githubsync.GitBaseURL + s.FullName() + "/issues/new")
+	return true
+}
+
+// prepareNewPullOnGitHub offers GitHub's form for a new pull request where the one here would be refused
+func prepareNewPullOnGitHub(ctx *context.Context, ci *git_service.CompareInfo) {
+	s, err := repo_model.GetGitHubSync(ctx, ctx.Repo.Repository.ID)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	if s == nil || !s.Mode.OwnsMerges() {
+		return
+	}
+	link := githubsync.GitBaseURL + s.FullName() + "/compare"
+	if ci.IsSameRepository() {
+		link += "/" + util.PathEscapeSegments(ci.BaseRef.ShortName()) + "..." + util.PathEscapeSegments(ci.HeadRef.ShortName()) + "?expand=1"
+	}
+	ctx.Data["OpenOnGitHub"] = link
 }
 
 // adaptQueueToGitHub keeps the inbox to what GitHub would accept

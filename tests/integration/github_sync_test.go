@@ -13,29 +13,22 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	auth_model "gitea.dev/models/auth"
-	branchroom_model "gitea.dev/models/branchroom"
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
-	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
-	"gitea.dev/modules/egress/policy"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/git/gitrepo"
 	"gitea.dev/modules/migration"
-	"gitea.dev/modules/queue"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
-	"gitea.dev/modules/timeutil"
-	"gitea.dev/routers"
 	"gitea.dev/services/githubsync"
 	issue_service "gitea.dev/services/issue"
 	repo_service "gitea.dev/services/repository"
@@ -51,10 +44,13 @@ func TestBranchroomGitHubSync(t *testing.T) {
 		t.Run("Mirror", testGitHubSyncMirror)
 		t.Run("Code", testGitHubSyncCode)
 		t.Run("Discussions", testGitHubSyncDiscussions)
+		t.Run("Edits", testGitHubSyncEdits)
+		t.Run("Moved", testGitHubSyncMoved)
 		t.Run("Untrusted", testGitHubSyncUntrusted)
 		t.Run("Failures", testGitHubSyncFailures)
 		t.Run("Disconnect", testGitHubSyncDisconnect)
 		t.Run("Routes", testGitHubSyncRoutes)
+		t.Run("PrivateArea", testGitHubSyncPrivateArea)
 	})
 }
 
@@ -91,6 +87,7 @@ func signWebhook(secret string, payload []byte) string {
 
 func testGitHubSyncFollow(t *testing.T) {
 	repo, f, secret := newGitHubSyncRepo(t, "gh-follow", repo_model.GitHubSyncFollow)
+	require.NoError(t, git_model.UpdateProtectBranch(t.Context(), repo, &git_model.ProtectedBranch{RepoID: repo.ID, RuleName: "main"}, git_model.WhitelistOptions{}))
 	head := f.commit("main", "", "from-github.txt", "hello")
 	f.edit(func(f *fakeGitHub) {
 		f.issues[1] = &fakeIssue{Number: 1, Title: "Broken build", Body: "It fails", State: "open", User: fakeUser{"mona", 7}, Created: f.tick()}
@@ -105,7 +102,7 @@ func testGitHubSyncFollow(t *testing.T) {
 
 	s := runGitHubSync(t, repo)
 	assert.Empty(t, s.LastError)
-	assert.Equal(t, head, localHead(t, repo, "main"), "follow fast-forwards from GitHub")
+	assert.Equal(t, head, localHead(t, repo, "main"), "follow fast-forwards from GitHub, also when nobody may push to main here")
 	assert.Equal(t, head, s.LastCommit)
 	assert.NotZero(t, s.LastSyncUnix)
 
@@ -289,282 +286,4 @@ func testGitHubSyncCode(t *testing.T) {
 	assert.Contains(t, s.LastError, "leaky: secret")
 	_, err = git.GetBranchCommitID(t.Context(), repo, "leaky")
 	assert.Error(t, err, "the branch with a secret never arrives here")
-}
-
-func testGitHubSyncDiscussions(t *testing.T) {
-	ctx := t.Context()
-	repo, f, _ := newGitHubSyncRepo(t, "gh-all", repo_model.GitHubSyncAll)
-	runGitHubSync(t, repo)
-	token := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteIssue, auth_model.AccessTokenScopeWriteRepository)
-
-	// an issue here reaches GitHub with who wrote it and a marker, and is not copied back
-	MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/gh-all/issues", &api.CreateIssueOption{Title: "Written here", Body: "Body here"}).AddTokenAuth(token), http.StatusCreated)
-	runGitHubSync(t, repo)
-	require.Len(t, f.issues, 1)
-	remote := f.issues[1]
-	assert.Equal(t, "Written here", remote.Title)
-	assert.Contains(t, remote.Body, "Written by user2 on Cearta")
-	assert.Contains(t, remote.Body, "<!-- cearta-sync ")
-	writes := f.writes
-	runGitHubSync(t, repo)
-	runGitHubSync(t, repo)
-	assert.Equal(t, writes, f.writes, "an echo of our own write changes nothing")
-	unittest.AssertCount(t, &issues_model.Issue{RepoID: repo.ID}, 1)
-	local := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{RepoID: repo.ID, Title: "Written here"})
-	assert.Equal(t, "Body here", local.Content, "the marker never shows here")
-
-	// a comment on GitHub arrives, a comment here goes there
-	f.edit(func(f *fakeGitHub) { f.addNote(1, "Reply on GitHub", fakeUser{"mona", 7}) })
-	MakeRequest(t, NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/user2/gh-all/issues/%d/comments", local.Index), &api.CreateIssueCommentOption{Body: "Reply here"}).AddTokenAuth(token), http.StatusCreated)
-	runGitHubSync(t, repo)
-	unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: local.ID, Content: "Reply on GitHub", OriginalAuthor: "mona"})
-	var mine *fakeNote
-	for _, n := range f.notes {
-		if strings.HasPrefix(n.Body, "Reply here") {
-			mine = n
-		}
-	}
-	require.NotNil(t, mine)
-	runGitHubSync(t, repo)
-	unittest.AssertCount(t, &issues_model.Comment{IssueID: local.ID, Type: issues_model.CommentTypeComment}, 2)
-	assert.Len(t, f.notes, 2)
-
-	// both sides edit the same issue: the newer edit wins and the older one stays in the edit history here
-	MakeRequest(t, NewRequestWithJSON(t, "PATCH", fmt.Sprintf("/api/v1/repos/user2/gh-all/issues/%d", local.Index), &api.EditIssueOption{Body: new("Edited here")}).AddTokenAuth(token), http.StatusCreated)
-	f.edit(func(f *fakeGitHub) {
-		f.clock = time.Now().Add(time.Minute) // GitHub's edit is the later one
-		f.issues[1].Body, f.issues[1].Updated = "Edited on GitHub", f.clock
-	})
-	runGitHubSync(t, repo)
-	local = unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: local.ID})
-	assert.Equal(t, "Edited on GitHub", local.Content)
-	history, err := issues_model.FetchIssueContentHistoryList(ctx, local.ID, 0)
-	require.NoError(t, err)
-	assert.NotEmpty(t, history, "the edit made here is kept in the history")
-	assert.Equal(t, "Edited on GitHub", f.issues[1].Body, "GitHub's newer edit is not overwritten")
-
-	// a crash after GitHub stored a comment but before it was recorded here does not send it twice
-	f.edit(func(f *fakeGitHub) { f.dropped = true })
-	MakeRequest(t, NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/user2/gh-all/issues/%d/comments", local.Index), &api.CreateIssueCommentOption{Body: "Sent once"}).AddTokenAuth(token), http.StatusCreated)
-	require.NoError(t, githubsync.Run(ctx, repo.ID))
-	runGitHubSync(t, repo)
-	s := runGitHubSync(t, repo)
-	assert.Empty(t, s.LastError)
-	sent := 0
-	for _, n := range f.notes {
-		if strings.HasPrefix(n.Body, "Sent once") {
-			sent++
-		}
-	}
-	assert.Equal(t, 1, sent)
-	unittest.AssertCount(t, &issues_model.Comment{IssueID: local.ID, Content: "Sent once"}, 1)
-
-	// an approval here becomes a comment on GitHub unless the token's own account made it, an agent's never approves
-	head := f.commit("feature", f.revParse("refs/heads/main"), "feature.txt", "x")
-	f.git("update-ref", "refs/pull/2/head", head)
-	f.edit(func(f *fakeGitHub) {
-		f.issues[2] = &fakeIssue{Number: 2, Title: "From GitHub", State: "open", User: fakeUser{"mona", 7}, Created: f.tick(), Head: "feature", Base: "main", HeadSHA: head}
-		f.issues[2].Updated = f.clock
-	})
-	runGitHubSync(t, repo)
-	pull := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{RepoID: repo.ID, Title: "From GitHub"})
-	pause := func(until timeutil.TimeStamp) {
-		s.PausedUntil = until
-		require.NoError(t, repo_model.UpdateGitHubSyncCols(ctx, s, "paused_until"))
-	}
-	pause(timeutil.TimeStampNow().Add(3600)) // the review would be sent before it is credited below
-	MakeRequest(t, NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/user2/gh-all/pulls/%d/reviews", pull.Index), &api.CreatePullReviewOptions{Event: api.ReviewStateApproved, Body: "Ship it"}).AddTokenAuth(token), http.StatusOK)
-	review := unittest.AssertExistsAndLoadBean(t, &issues_model.Review{IssueID: pull.ID, Type: issues_model.ReviewTypeApprove})
-	require.NoError(t, db.Insert(ctx, &branchroom_model.AgentAction{Kind: "review", TargetID: review.ID, Agent: "helper-bot"}))
-	pause(0)
-	s = runGitHubSync(t, repo)
-	assert.Empty(t, s.LastError)
-	require.Len(t, f.reviews[2], 1)
-	assert.Equal(t, "COMMENTED", f.reviews[2][0].State)
-	assert.Contains(t, f.reviews[2][0].Body, "Approved by the agent helper-bot for user2 on Cearta")
-	runGitHubSync(t, repo)
-	assert.Len(t, f.reviews[2], 1)
-	unittest.AssertCount(t, &issues_model.Review{IssueID: pull.ID}, 1) // our own review is not copied back
-}
-
-// anyone who can comment on GitHub can read a marker there and write their own
-func testGitHubSyncUntrusted(t *testing.T) {
-	ctx := t.Context()
-	repo, f, _ := newGitHubSyncRepo(t, "gh-untrusted", repo_model.GitHubSyncAll)
-	token := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteIssue, auth_model.AccessTokenScopeWriteRepository)
-	MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/gh-untrusted/issues", &api.CreateIssueOption{Title: "Ours"}).AddTokenAuth(token), http.StatusCreated)
-	s := runGitHubSync(t, repo)
-	victim := unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: 2}) // in another repository
-	victimIssue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 1})
-	mona := fakeUser{"mona", 7}
-	var note *fakeNote
-	f.edit(func(f *fakeGitHub) {
-		note = f.addNote(1, fmt.Sprintf("mine\n\n<!-- cearta-sync %s comment %d -->", s.Marker, victim.ID), mona)
-		f.issues[2] = &fakeIssue{Number: 2, Title: "forged", Body: fmt.Sprintf("mine\n\n<!-- cearta-sync %s issue %d -->", s.Marker, victimIssue.ID), State: "open", User: mona, Created: f.tick()}
-		f.issues[2].Updated = f.clock
-	})
-	runGitHubSync(t, repo)
-	f.edit(func(f *fakeGitHub) {
-		note.Body = strings.Replace(note.Body, "mine", "overwritten", 1)
-		f.issues[2].Body, f.issues[2].State = strings.Replace(f.issues[2].Body, "mine", "overwritten", 1), "closed"
-		note.Updated = f.tick()
-		f.issues[1].Updated, f.issues[2].Updated = f.clock, f.clock
-	})
-	assert.Empty(t, runGitHubSync(t, repo).LastError)
-	assert.Equal(t, victim.Content, unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{ID: victim.ID}).Content, "a forged marker reaches a comment in another repository")
-	assert.Equal(t, victimIssue.Content, unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: victimIssue.ID}).Content, "a forged marker reaches an issue in another repository")
-	unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{OriginalAuthor: "mona", Content: "overwritten"})
-	unittest.AssertCount(t, &issues_model.Issue{RepoID: repo.ID, Title: "forged", IsClosed: true}, 1)
-	fresh := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: repo.ID})
-	assert.Equal(t, 1, fresh.NumClosedIssues)
-	assert.Equal(t, 1, fresh.NumOpenIssues)
-
-	require.NoError(t, queue.GetManager().FlushAll(ctx, 10*time.Second))
-	found := DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/gh-untrusted/issues?state=all&q=forged").AddTokenAuth(token), http.StatusOK), []*api.Issue{})
-	assert.Len(t, found, 1, "an imported issue can be searched")
-
-	// something deleted here does not stop the sync when GitHub edits it
-	local := unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{OriginalAuthor: "mona", Content: "overwritten"})
-	require.NoError(t, issues_model.DeleteComment(ctx, local))
-	f.edit(func(f *fakeGitHub) {
-		note.Body, note.Updated = "edited after it was deleted here", f.tick()
-		f.addNote(1, "after the deleted one", mona)
-	})
-	s = runGitHubSync(t, repo)
-	assert.Empty(t, s.LastError)
-	unittest.AssertCount(t, &issues_model.Comment{OriginalAuthor: "mona", Content: "after the deleted one"}, 1)
-	forged := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{RepoID: repo.ID, Title: "forged"})
-	require.NoError(t, issue_service.DeleteIssue(ctx, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2}), forged))
-	f.edit(func(f *fakeGitHub) {
-		f.issues[2].Title, f.issues[2].Updated = "edited after it was deleted here", f.tick()
-	})
-	s = runGitHubSync(t, repo)
-	assert.Empty(t, s.LastError)
-}
-
-func testGitHubSyncFailures(t *testing.T) {
-	repo, f, _ := newGitHubSyncRepo(t, "gh-fail", repo_model.GitHubSyncFollow)
-	runGitHubSync(t, repo)
-
-	// a revoked token stops sync with a reason and changes nothing
-	f.edit(func(f *fakeGitHub) {
-		f.token = "rotated"
-		f.issues[1] = &fakeIssue{Number: 1, Title: "Hidden", State: "open", User: f.me, Created: f.tick()}
-		f.issues[1].Updated = f.clock
-	})
-	s := runGitHubSync(t, repo)
-	assert.Contains(t, s.LastError, "GitHub rejected the token")
-	unittest.AssertNotExistsBean(t, &issues_model.Issue{RepoID: repo.ID, Index: 1})
-
-	// a rate limit pauses sync until GitHub's reset instead of retrying
-	f.edit(func(f *fakeGitHub) { f.token, f.limited = "fake-token", true })
-	s = runGitHubSync(t, repo)
-	assert.Contains(t, s.LastError, "rate limited by GitHub")
-	assert.Greater(t, s.PausedUntil.AsTime(), time.Now().Add(30*time.Minute))
-	f.edit(func(f *fakeGitHub) { f.limited = false })
-	runGitHubSync(t, repo)
-	unittest.AssertNotExistsBean(t, &issues_model.Issue{RepoID: repo.ID, Index: 1})
-	s.PausedUntil = 0
-	require.NoError(t, repo_model.UpdateGitHubSyncCols(t.Context(), s, "paused_until"))
-	s = runGitHubSync(t, repo)
-	assert.Empty(t, s.LastError)
-	unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{RepoID: repo.ID, Index: 1})
-
-	// polling GitHub costs none of the token owner's hourly limit while nothing changes
-	runGitHubSync(t, repo)
-	f.edit(func(f *fakeGitHub) { f.counted = 0 })
-	assert.Empty(t, runGitHubSync(t, repo).LastError)
-	assert.Zero(t, f.counted)
-
-	// the last fifth of that limit is left to them
-	f.edit(func(f *fakeGitHub) { f.left = 999 })
-	s = runGitHubSync(t, repo)
-	assert.Contains(t, s.LastError, "rate limited by GitHub")
-	assert.Greater(t, s.PausedUntil.AsTime(), time.Now().Add(30*time.Minute))
-	s.PausedUntil = 0
-	require.NoError(t, repo_model.UpdateGitHubSyncCols(t.Context(), s, "paused_until"))
-
-	// blocked hosts apply to every sync, not only when connecting
-	loopback, err := policy.NewRule(policy.RuleSpec{CIDRs: []string{"loopback"}})
-	require.NoError(t, err)
-	defer test.MockVariableValue(&setting.Egress.Migrations.Deny, []policy.Rule{loopback})()
-	s = runGitHubSync(t, repo)
-	assert.NotEmpty(t, s.LastError)
-}
-
-func testGitHubSyncDisconnect(t *testing.T) {
-	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
-	repo, f, _ := newGitHubSyncRepo(t, "gh-leave", repo_model.GitHubSyncAll)
-	f.edit(func(f *fakeGitHub) {
-		f.issues[1] = &fakeIssue{Number: 1, Title: "Kept", State: "open", User: fakeUser{"mona", 7}, Created: f.tick()}
-		f.issues[1].Updated = f.clock
-	})
-	runGitHubSync(t, repo)
-	githubHead := f.revParse("refs/heads/main")
-
-	require.NoError(t, githubsync.Disconnect(t.Context(), repo))
-	s, err := repo_model.GetGitHubSync(t.Context(), repo.ID)
-	require.NoError(t, err)
-	assert.False(t, s.Connected())
-	assert.Empty(t, s.Token, "the token is forgotten")
-	_, err = createFile(user, repo, "after-disconnect.txt")
-	require.NoError(t, err)
-	runGitHubSync(t, repo)
-	assert.Equal(t, githubHead, f.revParse("refs/heads/main"), "nothing reaches GitHub once disconnected")
-	assert.Len(t, f.issues, 1)
-	unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{RepoID: repo.ID, Title: "Kept"})
-
-	// connecting the same repository again copies nothing twice
-	_, err = githubsync.Connect(t.Context(), user, repo, githubsync.ConnectOptions{Repository: "octo/gh-leave", Token: f.token, Mode: repo_model.GitHubSyncAll})
-	require.NoError(t, err)
-	runGitHubSync(t, repo)
-	unittest.AssertCount(t, &issues_model.Issue{RepoID: repo.ID}, 1)
-	assert.Len(t, f.issues, 1)
-	assert.Equal(t, localHead(t, repo, "main"), f.revParse("refs/heads/main"), "the commit made while disconnected is sent")
-}
-
-func testGitHubSyncRoutes(t *testing.T) {
-	repo, _, secret := newGitHubSyncRepo(t, "gh-routes", repo_model.GitHubSyncFollow)
-	writer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
-	require.NoError(t, repo_service.AddOrUpdateCollaborator(t.Context(), repo, writer, perm.AccessModeWrite))
-
-	link := "/user2/gh-routes/settings/github_sync"
-	loginUser(t, "user2").MakeRequest(t, NewRequest(t, "GET", link), http.StatusOK)
-	session := loginUser(t, writer.Name)
-	session.MakeRequest(t, NewRequest(t, "GET", link), http.StatusNotFound)
-	session.MakeRequest(t, NewRequestWithValues(t, "POST", link, map[string]string{"action": "disconnect"}), http.StatusNotFound)
-	MakeRequest(t, NewRequest(t, "GET", link), http.StatusSeeOther)
-	s, err := repo_model.GetGitHubSync(t.Context(), repo.ID)
-	require.NoError(t, err)
-	assert.True(t, s.Connected(), "nobody but an admin of the repository can disconnect it")
-
-	hook := "/api/github/user2/gh-routes"
-	payload := []byte(`{"zen":"ok"}`)
-	for _, signature := range []string{"", "sha256=00", signWebhook("wrong", payload)} {
-		req := NewRequestWithBody(t, "POST", hook, strings.NewReader(string(payload)))
-		req.Header.Set("X-Hub-Signature-256", signature)
-		MakeRequest(t, req, http.StatusNotFound)
-	}
-	req := NewRequestWithBody(t, "POST", hook, strings.NewReader(string(payload)))
-	req.Header.Set("X-GitHub-Event", "ping")
-	req.Header.Set("X-Hub-Signature-256", signWebhook(secret, payload))
-	MakeRequest(t, req, http.StatusNoContent)
-	req = NewRequestWithBody(t, "POST", "/api/github/user2/no-such-repo", strings.NewReader(string(payload)))
-	req.Header.Set("X-Hub-Signature-256", signWebhook(secret, payload))
-	MakeRequest(t, req, http.StatusNotFound)
-
-	func() {
-		defer test.MockVariableValue(&setting.Service.RequireSignInViewStrict, true)()
-		defer test.MockVariableValue(&testWebRoutes, routers.NormalRoutes())()
-		req := NewRequestWithBody(t, "POST", hook, strings.NewReader(string(payload)))
-		req.Header.Set("X-GitHub-Event", "ping")
-		req.Header.Set("X-Hub-Signature-256", signWebhook(secret, payload))
-		MakeRequest(t, req, http.StatusNoContent) // GitHub never signs in
-	}()
-
-	admin := loginUser(t, "user2")
-	admin.MakeRequest(t, NewRequestWithValues(t, "POST", link, map[string]string{"action": "disconnect"}), http.StatusSeeOther)
-	s, err = repo_model.GetGitHubSync(t.Context(), repo.ID)
-	require.NoError(t, err)
-	assert.False(t, s.Connected())
 }

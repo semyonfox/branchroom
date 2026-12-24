@@ -43,6 +43,7 @@ import {initInstall} from './features/install.ts';
 import {initCompWebHookEditor} from './features/comp/WebHookEditor.ts';
 import {initCompLabelEdit} from './features/comp/LabelEdit.ts';
 import {initRepoBranchButton} from './features/repo-branch.ts';
+import {initSkipLink} from './features/skip-link.ts';
 import {initRepoWiki} from './features/repo-wiki.ts';
 import {initRepository, initBranchSelectorTabs} from './features/repo-legacy.ts';
 import {initCaptcha} from './features/captcha.ts';
@@ -134,6 +135,7 @@ const initPerformanceTracer = callInitFunctions([
 
   initRepoActivityTopAuthorsChart,
   initRepoBranchButton,
+  initSkipLink,
   initRepoCodeView,
   initBranchSelectorTabs,
   initRepoEllipsisButton,
@@ -251,7 +253,8 @@ if (paletteTrigger) {
         typeof item === 'object' && item !== null && 'url' in item && typeof item.url === 'string' &&
         'label' in item && typeof item.label === 'string' && item.url.startsWith('/') &&
         !item.url.startsWith('//') && item.url !== pageURL && item.label !== document.title) : [];
-      localUserSettings.setString(recentKey, JSON.stringify([{url: pageURL, label: document.title}, ...recent].slice(0, 8)));
+      const visited = document.querySelector('.status-page-error') ? [] : [{url: pageURL, label: document.title}];
+      localUserSettings.setString(recentKey, JSON.stringify([...visited, ...recent].slice(0, 8)));
     }
   } catch { /* storage can be disabled */ }
 }

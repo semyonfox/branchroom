@@ -195,13 +195,16 @@ func GetAccessTokenByID(ctx context.Context, id, userID int64) (*AccessToken, er
 
 // DeleteAccessTokenByID deletes access token by given ID.
 func DeleteAccessTokenByID(ctx context.Context, id, userID int64) error {
-	cnt, err := db.GetEngine(ctx).ID(id).Delete(&AccessToken{UID: userID})
-	if err != nil {
+	return db.WithTx(ctx, func(ctx context.Context) error {
+		cnt, err := db.GetEngine(ctx).ID(id).Delete(&AccessToken{UID: userID})
+		if err != nil {
+			return err
+		} else if cnt != 1 {
+			return util.NewNotExistErrorf("access token not found")
+		}
+		_, err = db.GetEngine(ctx).ID(id).Delete(new(branchroom_model.TokenIdentity))
 		return err
-	} else if cnt != 1 {
-		return util.NewNotExistErrorf("access token not found")
-	}
-	return nil
+	})
 }
 
 func (t *AccessToken) ExpiresAt() *time.Time {

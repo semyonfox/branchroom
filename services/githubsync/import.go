@@ -59,14 +59,17 @@ func (im *importer) run(ctx context.Context) error {
 		next := since
 		for _, gi := range issues {
 			if err := im.importIssue(ctx, gi); err != nil {
+				// the cursor stays at this item, so the next run tries it again before anything newer
+				im.s.Cursor = timeutil.TimeStamp(gi.GetUpdatedAt().Unix())
+				if err := repo_model.UpdateGitHubSyncCols(ctx, im.s, "cursor"); err != nil {
+					return err
+				}
 				if isFatal(err) {
 					return err
 				}
-				// the cursor stays at this item, so the next run tries it again before anything newer
 				im.problem("GitHub #%d: %v", gi.GetNumber(), err)
 				im.stopped = true
-				im.s.Cursor = timeutil.TimeStamp(gi.GetUpdatedAt().Unix())
-				return repo_model.UpdateGitHubSyncCols(ctx, im.s, "cursor")
+				return nil
 			}
 			next = gi.GetUpdatedAt().Time
 		}
@@ -103,14 +106,14 @@ func (im *importer) importIssue(ctx context.Context, gi *github.Issue) error {
 		return err
 	}
 	body, kind, localID := splitMarker(im.s, gi.GetBody())
-	remoteHash := issueHash(gi.GetTitle(), body, gi.GetState() == "closed")
+	there := issueText{title: util.TruncateRunes(gi.GetTitle(), 255), body: body, closed: gi.GetState() == "closed"}
 	if item == nil && kind == repo_model.GitHubItemIssue {
-		if item, err = adopt(ctx, im.repo.ID, kind, localID, int64(gi.GetNumber()), remoteHash); err != nil {
+		if item, err = adopt(ctx, im.repo.ID, kind, localID, int64(gi.GetNumber()), there.hash()); err != nil {
 			return err
 		}
 	}
 	if item == nil {
-		if item, err = im.createIssue(ctx, gi, body, remoteHash); errors.Is(err, errSkipped) {
+		if item, err = im.createIssue(ctx, gi, body, there.hash()); errors.Is(err, errSkipped) {
 			return nil
 		} else if err != nil {
 			return err
@@ -122,14 +125,16 @@ func (im *importer) importIssue(ctx context.Context, gi *github.Issue) error {
 	} else if err != nil {
 		return err
 	}
-	if item.Hash != remoteHash {
-		if err := im.updateIssue(ctx, item, issue, gi, body, remoteHash); err != nil {
+	if item.Hash != there.hash() {
+		if err := im.updateIssue(ctx, item, issue, gi, there); err != nil {
 			return err
 		}
 	}
 	since := item.RemoteUpdated
-	if err := im.importComments(ctx, issue, gi.GetNumber(), since); err != nil {
-		return err
+	if gi.GetComments() > 0 {
+		if err := im.importComments(ctx, issue, gi.GetNumber(), since); err != nil {
+			return err
+		}
 	}
 	if gi.IsPullRequest() {
 		if err := im.importPull(ctx, issue, gi.GetNumber(), since); err != nil {
@@ -229,7 +234,7 @@ func (im *importer) createIssue(ctx context.Context, gi *github.Issue, body, has
 		if existing != nil {
 			// copied by an earlier migration from this GitHub repository
 			existed = true
-			item.LocalID, item.Hash = existing.ID, issueHash(existing.Title, existing.Content, existing.IsClosed)
+			item.LocalID, item.Hash = existing.ID, textOf(existing).hash()
 			return repo_model.InsertGitHubSyncItem(ctx, item)
 		}
 		if index == 0 {
@@ -280,13 +285,25 @@ func (im *importer) createIssue(ctx context.Context, gi *github.Issue, body, has
 	return item, im.notify(ctx, issue, 0, issue.PosterID, body)
 }
 
-func (im *importer) updateIssue(ctx context.Context, item *repo_model.GitHubSyncItem, issue *issues_model.Issue, gi *github.Issue, body, hash string) error {
-	localHash := issueHash(issue.Title, issue.Content, issue.IsClosed)
-	if localHash != item.Hash && localHash != hash && im.s.Mode.WritesDiscussions() && issue.UpdatedUnix > timeutil.TimeStamp(gi.GetUpdatedAt().Unix()) {
-		return nil // both changed and this side is newer, export sends it and GitHub keeps its own edit history
+func (im *importer) updateIssue(ctx context.Context, item *repo_model.GitHubSyncItem, issue *issues_model.Issue, gi *github.Issue, there issueText) error {
+	title, body, closed, closedAt := there.title, there.body, there.closed, closedUnix(gi)
+	if im.s.Mode.WritesDiscussions() {
+		here := textOf(issue)
+		local, remote, agreed := here.hashes(), there.hashes(), agreedHashes(item.Hash, here, there)
+		// what only changed here stays, export sends it. When both changed the newer one wins and GitHub keeps its own edit history.
+		newer := issue.UpdatedUnix > timeutil.TimeStamp(gi.GetUpdatedAt().Unix())
+		keeps := func(local, remote, agreed string) bool { return local != agreed && (remote == agreed || newer) }
+		if keeps(local.title, remote.title, agreed.title) {
+			title = issue.Title
+		}
+		if keeps(local.body, remote.body, agreed.body) {
+			body = issue.Content
+		}
+		if keeps(local.state, remote.state, agreed.state) {
+			closed, closedAt = issue.IsClosed, issue.ClosedUnix
+		}
 	}
 	im.changed = true
-	closed, closedAt := gi.GetState() == "closed", closedUnix(gi)
 	if issue.IsPull && !closed {
 		// merged here while this side was in charge, GitHub still has it open
 		merged, err := db.GetEngine(ctx).Where("issue_id = ? AND has_merged = ?", issue.ID, true).Exist(new(issues_model.PullRequest))
@@ -303,14 +320,14 @@ func (im *importer) updateIssue(ctx context.Context, item *repo_model.GitHubSync
 				return err
 			}
 		}
-		issue.Title = util.TruncateRunes(gi.GetTitle(), 255)
+		issue.Title = title
 		issue.Content = body
 		issue.IsClosed, issue.ClosedUnix = closed, closedAt
 		issue.UpdatedUnix = timeutil.TimeStampNow() // the export cursor follows this clock, not GitHub's
 		if _, err := db.GetEngine(ctx).ID(issue.ID).Cols("name", "content", "is_closed", "closed_unix", "updated_unix").NoAutoTime().Update(issue); err != nil {
 			return err
 		}
-		item.Hash = hash
+		item.Hash = there.hash()
 		return repo_model.UpdateGitHubSyncItem(ctx, item)
 	})
 }
@@ -426,96 +443,6 @@ func (im *importer) importComment(ctx context.Context, issue *issues_model.Issue
 		item.Hash = hash
 		return repo_model.UpdateGitHubSyncItem(ctx, item)
 	})
-}
-
-func reviewType(state string) (issues_model.ReviewType, bool) {
-	switch state {
-	case "APPROVED":
-		return issues_model.ReviewTypeApprove, true
-	case "CHANGES_REQUESTED":
-		return issues_model.ReviewTypeReject, true
-	case "COMMENTED", "DISMISSED":
-		return issues_model.ReviewTypeComment, true
-	}
-	return 0, false // pending reviews are private to their author
-}
-
-// importReviews keeps every review as GitHub's, never as a person here, and never official,
-// so an approval on GitHub can not satisfy branch protection here
-func (im *importer) importReviews(ctx context.Context, issue *issues_model.Issue, number int) error {
-	opts := &github.ListOptions{PerPage: perPage}
-	for {
-		reviews, resp, err := im.client.PullRequests.ListReviews(ctx, im.s.Owner, im.s.Name, number, opts)
-		if err != nil {
-			return classify(err)
-		}
-		for _, gr := range reviews {
-			tp, ok := reviewType(gr.GetState())
-			if !ok {
-				continue
-			}
-			item, err := repo_model.GetGitHubSyncItemByRemote(ctx, im.repo.ID, repo_model.GitHubItemReview, gr.GetID())
-			if err != nil {
-				return err
-			}
-			body, kind, localID := splitMarker(im.s, gr.GetBody())
-			if item != nil {
-				continue
-			}
-			if kind == repo_model.GitHubItemReview {
-				if adopted, err := adopt(ctx, im.repo.ID, kind, localID, gr.GetID(), contentHash(body)); err != nil {
-					return err
-				} else if adopted != nil {
-					continue
-				}
-			}
-			if migrated, err := im.migratedReview(ctx, issue.ID, gr); err != nil {
-				return err
-			} else if migrated != 0 {
-				if err := repo_model.InsertGitHubSyncItem(ctx, &repo_model.GitHubSyncItem{RepoID: im.repo.ID, Kind: repo_model.GitHubItemReview, LocalID: migrated, RemoteID: gr.GetID(), Hash: contentHash(body), FromGitHub: true}); err != nil {
-					return err
-				}
-				continue
-			}
-			review := &issues_model.Review{
-				Type:             tp,
-				IssueID:          issue.ID,
-				ReviewerID:       user_model.GhostUserID,
-				OriginalAuthor:   gr.GetUser().GetLogin(),
-				OriginalAuthorID: gr.GetUser().GetID(),
-				Content:          body,
-				CommitID:         gr.GetCommitID(),
-				Official:         false,
-				Dismissed:        gr.GetState() == "DISMISSED",
-				CreatedUnix:      timeutil.TimeStamp(gr.GetSubmittedAt().Unix()),
-				UpdatedUnix:      timeutil.TimeStamp(gr.GetSubmittedAt().Unix()),
-			}
-			if err := db.WithTx(ctx, func(ctx context.Context) error {
-				if err := issues_model.InsertReviews(ctx, []*issues_model.Review{review}); err != nil {
-					return err
-				}
-				return repo_model.InsertGitHubSyncItem(ctx, &repo_model.GitHubSyncItem{RepoID: im.repo.ID, Kind: repo_model.GitHubItemReview, LocalID: review.ID, RemoteID: gr.GetID(), Hash: contentHash(body), FromGitHub: true})
-			}); err != nil {
-				return err
-			}
-		}
-		if resp.NextPage == 0 {
-			return nil
-		}
-		opts.Page = resp.NextPage
-	}
-}
-
-// migratedReview finds the copy an earlier migration made of a GitHub review, by its author and time
-func (im *importer) migratedReview(ctx context.Context, issueID int64, gr *github.PullRequestReview) (int64, error) {
-	var ids []int64
-	err := db.GetEngine(ctx).Table("review").Where("issue_id = ? AND original_author_id = ? AND created_unix BETWEEN ? AND ?", issueID, gr.GetUser().GetID(), gr.GetSubmittedAt().Unix()-1, gr.GetSubmittedAt().Unix()+1).
-		And("id NOT IN (SELECT local_id FROM branchroom_github_sync_item WHERE repo_id = ? AND kind = ?)", im.repo.ID, repo_model.GitHubItemReview).
-		OrderBy("ABS(created_unix - ?)", gr.GetSubmittedAt().Unix()).Cols("id").Limit(1).Find(&ids)
-	if err != nil || len(ids) == 0 {
-		return 0, err
-	}
-	return ids[0], nil
 }
 
 // migratedComment finds the copy an earlier migration made of a GitHub comment, by its author and time

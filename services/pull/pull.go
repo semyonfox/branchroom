@@ -1179,6 +1179,8 @@ func GetIssuesAllCommitStatus(ctx context.Context, doer *user_model.User, issues
 		res      = make(map[int64][]*git_model.CommitStatus)
 		lastRes  = make(map[int64]*git_model.CommitStatus)
 		err      error
+		pullIDs  []int64
+		lists    [][]*git_model.CommitStatus
 	)
 	defer func() {
 		for _, gitRepo := range gitRepos {
@@ -1200,32 +1202,36 @@ func GetIssuesAllCommitStatus(ctx context.Context, doer *user_model.User, issues
 			gitRepos[issue.RepoID] = gitRepo
 		}
 
-		statuses, lastStatus, err := getAllCommitStatus(ctx, doer, gitRepo, issue.PullRequest)
+		statuses, err := getAllCommitStatus(ctx, gitRepo, issue.PullRequest)
 		if err != nil {
 			log.Error("getAllCommitStatus: cant get commit statuses of pull [%d]: %v", issue.PullRequest.ID, err)
 			continue
 		}
-		res[issue.PullRequest.ID] = statuses
-		lastRes[issue.PullRequest.ID] = lastStatus
+		pullIDs, lists = append(pullIDs, issue.PullRequest.ID), append(lists, statuses)
+	}
+	if err := addDeferredChecks(ctx, lists); err != nil {
+		return nil, nil, err
+	}
+	for i, statuses := range lists {
+		// CalcCommitStatus copies a TargetURL out of the statuses, so hide before combining
+		git_model.CommitStatusesApplyDoerPermission(ctx, doer, statuses)
+		res[pullIDs[i]], lastRes[pullIDs[i]] = statuses, git_model.CalcCommitStatus(statuses)
 	}
 	return res, lastRes, nil
 }
 
 // getAllCommitStatus get pr's commit statuses.
-func getAllCommitStatus(ctx context.Context, doer *user_model.User, gitRepo *git.Repository, pr *issues_model.PullRequest) (statuses []*git_model.CommitStatus, lastStatus *git_model.CommitStatus, err error) {
+func getAllCommitStatus(ctx context.Context, gitRepo *git.Repository, pr *issues_model.PullRequest) ([]*git_model.CommitStatus, error) {
 	sha, shaErr := gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
 	if shaErr != nil {
-		return nil, nil, shaErr
+		return nil, shaErr
 	}
 
-	statuses, err = GetLatestPullCommitStatuses(ctx, pr.BaseRepo.ID, sha)
+	statuses, err := getPostedPullCommitStatuses(ctx, pr.BaseRepo.ID, sha)
 	for _, status := range statuses {
 		status.Repo = pr.BaseRepo // the repo is already loaded, spare the permission lookup a query
 	}
-	// CalcCommitStatus copies a TargetURL out of the statuses, so hide before combining
-	git_model.CommitStatusesApplyDoerPermission(ctx, doer, statuses)
-	lastStatus = git_model.CalcCommitStatus(statuses)
-	return statuses, lastStatus, err
+	return statuses, err
 }
 
 // IsHeadEqualWithBranch returns if the commits of branchName are available in pull request head

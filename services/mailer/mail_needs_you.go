@@ -10,15 +10,25 @@ import (
 	issues_model "gitea.dev/models/issues"
 )
 
-func isChangeRequest(ctx context.Context, comment *mailComment) (bool, error) {
+// needsPoster tells whether a comment waits for whoever opened the issue: changes were requested, or their question got a reply
+func needsPoster(ctx context.Context, comment *mailComment) (bool, error) {
 	c := comment.Comment
-	if c == nil || c.Type != issues_model.CommentTypeReview {
+	if c == nil {
 		return false, nil
 	}
-	// LoadReview would point the caller's review at this comment's issue, which has no repository loaded
-	review, err := issues_model.GetReviewByID(ctx, c.ReviewID)
-	if err != nil {
-		return false, fmt.Errorf("isChangeRequest: %w", err)
+	switch c.Type {
+	case issues_model.CommentTypeComment:
+		if err := comment.Issue.LoadQuestion(ctx); err != nil {
+			return false, fmt.Errorf("needsPoster: %w", err)
+		}
+		return comment.Issue.Question != nil, nil
+	case issues_model.CommentTypeReview:
+		// LoadReview would point the caller's review at this comment's issue, which has no repository loaded
+		review, err := issues_model.GetReviewByID(ctx, c.ReviewID)
+		if err != nil {
+			return false, fmt.Errorf("needsPoster: %w", err)
+		}
+		return review.Type == issues_model.ReviewTypeReject, nil
 	}
-	return review.Type == issues_model.ReviewTypeReject, nil
+	return false, nil
 }

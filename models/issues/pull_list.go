@@ -431,3 +431,16 @@ func FindMergeQueueMerges(ctx context.Context, repoID int64, branch string, sinc
 		OrderBy("pull_request.merged_unix DESC").
 		Find(&merges)
 }
+
+// GetPullHeadRefsOfBranch returns the refs of the newest pull requests into a repository from a branch of that name, whichever fork it is in
+func GetPullHeadRefsOfBranch(ctx context.Context, baseRepoID int64, branch string) ([]string, error) {
+	var prs []*PullRequest
+	if err := db.GetEngine(ctx).Where("base_repo_id = ? AND head_branch = ? AND flow = ?", baseRepoID, branch, PullRequestFlowGithub).Desc("id").Limit(50).Find(&prs); err != nil {
+		return nil, err
+	}
+	refs := make([]string, len(prs))
+	for i, pr := range prs {
+		refs[i] = pr.GetGitHeadRefName()
+	}
+	return refs, nil
+}

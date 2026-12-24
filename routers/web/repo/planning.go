@@ -124,11 +124,12 @@ func planningIsClosed(state string) optional.Option[bool] {
 func preparePlanningTable(ctx *context.Context, repoCond builder.Cond, filters map[string]string) {
 	page := max(ctx.FormInt("page"), 1)
 	opts := &issues_model.IssuesOptions{
-		RepoCond:  builder.In("issue.repo_id", builder.Select("id").From("repository").Where(repoCond)),
-		IsPull:    optional.Some(false),
-		IsClosed:  planningIsClosed(filters["state"]),
-		SortType:  filters["sort"],
-		Paginator: &db.ListOptions{Page: page, PageSize: issueTablePageSize},
+		RepoCond:   builder.In("issue.repo_id", builder.Select("id").From("repository").Where(repoCond)),
+		IsPull:     optional.Some(false),
+		IsQuestion: optional.Some(false),
+		IsClosed:   planningIsClosed(filters["state"]),
+		SortType:   filters["sort"],
+		Paginator:  &db.ListOptions{Page: page, PageSize: issueTablePageSize},
 	}
 	switch filters["assignee"] {
 	case "me":
@@ -180,7 +181,10 @@ func preparePlanningTable(ctx *context.Context, repoCond builder.Cond, filters m
 			continue
 		}
 		row := issueTableRow{ID: issue.ID, Index: issue.Index, URL: issue.Link(), Cells: issueTableCells(issue, nil, nil)}
-		row.Cells["repo"] = issue.Repo.FullName()
+		if row.Cells["repo"], err = issue.Repo.ShownName(ctx); err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
 		if permission.CanWrite(unit.TypeIssues) {
 			row.EditURL = issue.Repo.Link() + "/issues/table"
 		}

@@ -63,7 +63,7 @@
 					<div class="header">{{svg "octicon-git-branch"}} {{ctx.Locale.Tr "repo.branch.new_branch"}}</div>
 					<form class="ui form" method="post" action="{{$action}}{{PathEscapeSegments .Repository.DefaultBranch}}" data-base-action="{{$action}}">
 						<div class="content">
-							{{if .Repository.IsPrivate}}<p>{{ctx.Locale.Tr "repo.branch.private_access"}}</p>{{end}}
+							{{if .Repository.IsPrivate}}<p>{{if .Repository.IsPrivateArea}}{{ctx.Locale.Tr "repo.branch.private_area_access"}}{{else}}{{ctx.Locale.Tr "repo.branch.private_access"}}{{end}}</p>{{end}}
 							<div class="field">
 								<label for="task-branch-source">{{ctx.Locale.Tr "repo.issues.branch_source"}}</label>
 								<select class="tw-w-full" id="task-branch-source" {{if not .Conversation.Branches}}disabled{{end}}>

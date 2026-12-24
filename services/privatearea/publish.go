@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	audit_model "gitea.dev/models/audit"
 	branchroom_model "gitea.dev/models/branchroom"
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
@@ -30,6 +31,9 @@ import (
 	notify_service "gitea.dev/services/notify"
 	pull_service "gitea.dev/services/pull"
 )
+
+// ProblemPrefix starts every locale key in Publishing.Problem.
+const ProblemPrefix = "repo.private.publish_"
 
 // Publishing is a private pull request on its way to the public default branch.
 type Publishing struct {
@@ -81,6 +85,29 @@ func GetPublishing(ctx context.Context, hidden *repo_model.Repository, doer *use
 	return publishing, publishing.inspect(ctx)
 }
 
+// Publishers names the people who may publish.
+func (p *Publishing) Publishers(ctx context.Context) ([]string, error) {
+	members, err := branchroom_model.FindAreaMembers(ctx, p.Area.ScopeID, timeutil.TimeStampNow())
+	if err != nil {
+		return nil, err
+	}
+	var ids []int64
+	for _, member := range members {
+		if member.Role == branchroom_model.AreaRolePublish {
+			ids = append(ids, member.UserID)
+		}
+	}
+	users, err := user_model.GetUsersByIDs(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, len(users))
+	for i, user := range users {
+		names[i] = user.GetDisplayName()
+	}
+	return names, nil
+}
+
 func refID(ctx context.Context, repo *repo_model.Repository, ref string) (string, error) {
 	refs, err := listRefs(ctx, repo, ref)
 	if err != nil {
@@ -104,8 +131,17 @@ func (p *Publishing) inspect(ctx context.Context) error {
 	if p.Candidate.PublishedUnix != 0 {
 		return nil
 	}
+	if p.Candidate.PublisherID != 0 { // the push went through and something after it failed, only Publish can finish that
+		if landed, err := p.landed(ctx); err != nil || landed {
+			return err
+		}
+	}
 	if p.Pull.HasMerged || p.Pull.Issue.IsClosed {
-		p.Problem = "repo.private.publish_closed"
+		p.Problem = ProblemPrefix + "closed"
+		return nil
+	}
+	if p.Parent.IsArchived {
+		p.Problem = ProblemPrefix + "archived"
 		return nil
 	}
 	target, err := p.targetID(ctx)
@@ -113,7 +149,7 @@ func (p *Publishing) inspect(ctx context.Context) error {
 		return err
 	}
 	if target != p.Candidate.TargetSHA {
-		p.Problem = "repo.private.publish_target_moved"
+		p.Problem = ProblemPrefix + "target_moved"
 		return nil
 	}
 	head, err := p.headID(ctx)
@@ -121,7 +157,7 @@ func (p *Publishing) inspect(ctx context.Context) error {
 		return err
 	}
 	if head != p.Candidate.HeadSHA {
-		p.Problem = "repo.private.publish_head_moved"
+		p.Problem = ProblemPrefix + "head_moved"
 		return nil
 	}
 
@@ -137,8 +173,11 @@ func (p *Publishing) inspect(ctx context.Context) error {
 	if p.Checks, err = git_model.GetLatestCommitStatus(ctx, p.Hidden.ID, p.Candidate.CandidateSHA, db.ListOptionsAll); err != nil {
 		return err
 	}
+	if p.Checks, err = pull_service.WithDeferredChecks(ctx, p.Checks); err != nil {
+		return err
+	}
 	if len(p.Checks) == 0 {
-		p.Problem = "repo.private.publish_no_tests"
+		p.Problem = ProblemPrefix + "no_tests"
 		p.Missing = required
 		return nil
 	}
@@ -156,14 +195,18 @@ func (p *Publishing) inspect(ctx context.Context) error {
 	state := pull_service.MergeRequiredContextsCommitStatus(p.Checks, nil)
 	switch {
 	case state.IsFailure() || state.IsError():
-		p.Problem = "repo.private.publish_tests_failed"
+		p.Problem = ProblemPrefix + "tests_failed"
 	case !state.IsSuccess() || len(p.Missing) > 0:
-		p.Problem = "repo.private.publish_tests_running"
+		p.Problem = ProblemPrefix + "tests_running"
 	}
 	return nil
 }
 
-func (p *Publishing) DefaultMessage(ctx context.Context) (string, error) {
+// SuggestedMessage is the message of the current candidate, or one made from the pull request.
+func (p *Publishing) SuggestedMessage(ctx context.Context) (string, error) {
+	if p.Candidate != nil {
+		return p.Candidate.Message, nil
+	}
 	trailers, err := pull_service.DefaultSquashTrailers(ctx, p.Pull)
 	if err != nil {
 		return "", err
@@ -199,11 +242,21 @@ func (p *Publishing) Prepare(ctx context.Context, doer *user_model.User, message
 	if p.Pull.HasMerged || p.Pull.Issue.IsClosed {
 		return util.NewInvalidArgumentErrorf("This pull request is closed.")
 	}
+	if p.Parent.IsArchived {
+		return util.ErrorWrapTranslatable(util.ErrInvalidArgument, ProblemPrefix+"archived")
+	}
 	return globallock.LockAndDo(ctx, p.lockKey(), func(ctx context.Context) error {
-		if latest, err := branchroom_model.GetLatestAreaPublication(ctx, p.Area.ID, p.Pull.ID); err == nil && latest.PublisherID != 0 {
-			return util.NewInvalidArgumentErrorf("This pull request is being published already. Use Publish again to finish it.")
-		} else if err != nil && !errors.Is(err, util.ErrNotExist) {
+		latest, err := branchroom_model.GetLatestAreaPublication(ctx, p.Area.ID, p.Pull.ID)
+		if err != nil && !errors.Is(err, util.ErrNotExist) {
 			return err
+		}
+		if latest != nil && latest.PublisherID != 0 { // the lock says nobody is pushing it any more, so it's either public or it failed
+			p.Candidate = latest
+			if landed, err := p.landed(ctx); err != nil {
+				return err
+			} else if landed {
+				return util.NewInvalidArgumentErrorf("This pull request is being published already. Use Publish again to finish it.")
+			}
 		}
 		if err := SyncPublic(ctx, p.Parent, p.Area); err != nil {
 			return err
@@ -279,11 +332,6 @@ func (p *Publishing) Publish(ctx context.Context, doer *user_model.User, candida
 		if p.Problem != "" {
 			return util.ErrorWrapTranslatable(util.ErrInvalidArgument, p.Problem)
 		}
-		if setting.LFS.StartServer {
-			if err := pull_service.LFSPush(ctx, p.Hidden, p.Candidate.CandidateSHA, p.Candidate.TargetSHA, &issues_model.PullRequest{HeadRepoID: p.Hidden.ID, HeadRepo: p.Hidden, BaseRepoID: p.Parent.ID, BaseRepo: p.Parent}); err != nil {
-				return err
-			}
-		}
 		if err := branchroom_model.SetAreaPublisher(ctx, p.Candidate, doer.ID); err != nil {
 			return err
 		}
@@ -304,25 +352,29 @@ func (p *Publishing) Publish(ctx context.Context, doer *user_model.User, candida
 			return util.NewInvalidArgumentErrorf("%s refused the commit: %s", p.Candidate.TargetBranch, rejected.Message)
 		}
 		if target, err := p.targetID(ctx); err == nil && target != p.Candidate.TargetSHA {
-			return util.ErrorWrapTranslatable(util.ErrInvalidArgument, "repo.private.publish_target_moved")
+			return util.ErrorWrapTranslatable(util.ErrInvalidArgument, ProblemPrefix+"target_moved")
 		}
 		return errors.Join(errors.New("Publish: the public branch did not take the commit"), pushErr)
 	})
 }
 
 func (p *Publishing) finish(ctx context.Context, doer *user_model.User) error {
-	if err := branchroom_model.FinishAreaPublication(ctx, p.Candidate); err != nil {
-		return err
-	}
-	if err := audit(ctx, p.Area, doer, branchroom_model.ActionPublish, "private_area_published"); err != nil {
-		return err
+	// only now, so that a refused commit leaves no private file in the public repository. Publishing again repeats it after a failure
+	if setting.LFS.StartServer {
+		if err := pull_service.LFSPush(ctx, p.Hidden, p.Candidate.CandidateSHA, p.Candidate.TargetSHA, &issues_model.PullRequest{HeadRepoID: p.Hidden.ID, HeadRepo: p.Hidden, BaseRepoID: p.Parent.ID, BaseRepo: p.Parent}); err != nil {
+			return err
+		}
 	}
 	if err := SyncPublic(ctx, p.Parent, p.Area); err != nil {
 		return err
 	}
-	if p.Pull.HasMerged {
-		return nil
+	if !p.Pull.HasMerged {
+		if _, err := pull_service.MarkAsMerged(ctx, p.Pull, p.Candidate.CandidateSHA, timeutil.TimeStampNow(), doer, issues_model.PullRequestStatusManuallyMerged); err != nil {
+			return err
+		}
 	}
-	_, err := pull_service.MarkAsMerged(ctx, p.Pull, p.Candidate.CandidateSHA, p.Candidate.PublishedUnix, doer, issues_model.PullRequestStatusManuallyMerged)
-	return err
+	if err := audit(ctx, p.Area, doer, branchroom_model.ActionPublish, "private_area_published", audit_model.PrivateAreaPublish, "pull_request", p.Pull.Index, "commit", p.Candidate.CandidateSHA); err != nil {
+		return err
+	}
+	return branchroom_model.FinishAreaPublication(ctx, p.Candidate) // last, everything before it can be repeated
 }

@@ -30,6 +30,12 @@ func AddSubIssue(ctx context.Context, parent, child *issues_model.Issue, doer *u
 	if !childPerm.CanWriteIssuesOrPulls(false) {
 		return util.ErrPermissionDenied
 	}
+	if err := parent.LoadRepo(ctx); err != nil {
+		return fmt.Errorf("AddSubIssue: %w", err)
+	}
+	if parent.RepoID != child.RepoID && (parent.Repo.IsPrivateArea() || child.Repo.IsPrivateArea()) {
+		return util.NewInvalidArgumentErrorf("a private issue can only have sub-issues of the same private area") // the public side would count it for everyone
+	}
 	return issues_model.AddSubIssue(ctx, parent.ID, child.ID)
 }
 

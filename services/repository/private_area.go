@@ -9,6 +9,7 @@ import (
 
 	branchroom_model "gitea.dev/models/branchroom"
 	"gitea.dev/modules/util"
+	branchroom_service "gitea.dev/services/branchroom"
 )
 
 var errPrivateAreaStays = util.NewPermissionDeniedErrorf("a private area can't be copied, moved or made public")
@@ -18,6 +19,11 @@ func deletePrivateAreas(ctx context.Context, repoID int64) error {
 	areas, err := branchroom_model.FindAreasByRepoID(ctx, repoID)
 	if err != nil {
 		return err
+	}
+	if len(areas) > 0 {
+		if err := branchroom_service.CheckRepositoryWorkspaceRetention(ctx, repoID); err != nil {
+			return err
+		}
 	}
 	for _, area := range areas {
 		if err := DeleteRepositoryDirectly(ctx, area.HiddenRepoID); err != nil {

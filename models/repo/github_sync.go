@@ -37,6 +37,7 @@ type GitHubSync struct {
 	RepoID        int64              `xorm:"UNIQUE NOT NULL"`
 	Owner         string             `xorm:"VARCHAR(100) NOT NULL"`
 	Name          string             `xorm:"VARCHAR(100) NOT NULL"`
+	RemoteID      int64              `xorm:"NOT NULL DEFAULT 0"` // GitHub's id of the repository, it survives a rename but not a repository made again under the same name
 	Mode          GitHubSyncMode     `xorm:"VARCHAR(8) INDEX NOT NULL DEFAULT ''"`
 	Token         string             `xorm:"TEXT"` // encrypted with the secret key, like Actions secrets
 	WebhookSecret string             `xorm:"TEXT"` // encrypted
@@ -137,6 +138,12 @@ func UpdateGitHubSyncCols(ctx context.Context, s *GitHubSync, cols ...string) er
 	return err
 }
 
+// ForgetGitHubTokensOf drops the tokens a person connected repositories with. Their sync stops until somebody connects them again.
+func ForgetGitHubTokensOf(ctx context.Context, userID int64) error {
+	_, err := db.GetEngine(ctx).Where("connected_by_id = ?", userID).Cols("token").Update(new(GitHubSync))
+	return err
+}
+
 func GetGitHubSyncItemByRemote(ctx context.Context, repoID int64, kind string, remoteID int64) (*GitHubSyncItem, error) {
 	item := new(GitHubSyncItem)
 	has, err := db.GetEngine(ctx).Where("repo_id = ? AND kind = ? AND remote_id = ?", repoID, kind, remoteID).Get(item)
@@ -157,6 +164,10 @@ func GetGitHubSyncItemByLocal(ctx context.Context, repoID int64, kind string, lo
 
 func InsertGitHubSyncItem(ctx context.Context, item *GitHubSyncItem) error {
 	return db.Insert(ctx, item)
+}
+
+func CountGitHubSyncItems(ctx context.Context, repoID int64, kind string) (int64, error) {
+	return db.GetEngine(ctx).Where("repo_id = ? AND kind = ?", repoID, kind).Count(new(GitHubSyncItem))
 }
 
 func UpdateGitHubSyncItem(ctx context.Context, item *GitHubSyncItem) error {

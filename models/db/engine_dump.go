@@ -30,6 +30,16 @@ func DumpDatabase(filePath string, dbType setting.DatabaseType) error {
 	}
 	tbs = append(tbs, t)
 
+	// without it a restored site would run Cearta's migrations again, which would open closed packages
+	type BranchroomVersion struct {
+		ID      int64 `xorm:"pk autoincr"`
+		Version int64
+	}
+	if t, err = xormEngine.TableInfo(&BranchroomVersion{}); err != nil {
+		return err
+	}
+	tbs = append(tbs, t)
+
 	if dbType != "" {
 		return xormEngine.DumpTablesToFile(tbs, filePath, schemas.DBType(dbType))
 	}

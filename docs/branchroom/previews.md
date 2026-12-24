@@ -41,8 +41,9 @@ The report can also carry `login_url`, an address that signs in as the preview's
 ## Use it
 
 - Select **Start preview** on the pull request, or add the label `preview`. Both need write access to Actions.
-- For a pull request from another repository only the button works, and it starts exactly the commit you were looking at. Read the changes first.
-- A push, closing or merging the pull request, removing the label and **Remove preview** all remove the pair. After a push, start it again.
+- For a pull request from a fork, or one pushed to `refs/for/`, only the button works, and it starts exactly the commit you were looking at. Read the changes first.
+- A push, closing or merging the pull request, removing the label (also with all others at once) and **Remove preview** all remove the pair. After a push, start it again.
+- The two workflow runs can't be re-run from the Actions page. Use the pull request to start or remove the pair.
 - `GET /repos/{owner}/{repo}/pulls/{index}/preview` returns the state and both addresses.
 
 ## Limits
@@ -51,4 +52,4 @@ A repository has at most three previews at a time, and each is removed after 24 
 
 If the stop workflow fails, it is tried up to five times over about half an hour. After that the pull request says that the preview could not be removed, and the preview counts towards the limit until a new try works.
 
-Deleting a repository also deletes its stop workflow, so remove its previews first. Give the preview host its own time limit as well, in case the runner is offline when a preview should end.
+Deleting a repository also deletes its stop workflow, so remove its previews first. The delete dialog in the repository settings says how many are left, but deleting through the API or the admin pages gives no warning. Give the preview host its own time limit as well, in case the runner is offline when a preview should end.

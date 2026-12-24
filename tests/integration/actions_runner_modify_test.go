@@ -274,7 +274,7 @@ func TestActionsRunnerModify(t *testing.T) {
 		unittest.AssertNotExistsBean(t, &actions_model.ActionRunnerGroup{ID: group.ID})
 		unittest.AssertNotExistsBean(t, &actions_model.ActionRunnerAccess{GroupID: group.ID})
 		for action, count := range map[audit_model.Action]int{
-			audit_model.SystemRunnerGroupAdd: 1, audit_model.SystemRunnerGroupUpdate: 4, audit_model.SystemRunnerGroupRemove: 1, audit_model.SystemRunnerGroupToken: 1,
+			audit_model.SystemRunnerGroupAdd: 1, audit_model.SystemRunnerGroupUpdate: 2, audit_model.SystemRunnerGroupRequired: 2, audit_model.SystemRunnerGroupRemove: 1, audit_model.SystemRunnerGroupToken: 1,
 			audit_model.OrganizationRunnerGroupAdd: 1, audit_model.OrganizationRunnerGroupUpdate: 0,
 		} {
 			unittest.AssertCount(t, &audit_model.Event{Action: action}, count)

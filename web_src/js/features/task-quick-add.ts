@@ -210,11 +210,11 @@ function ensureQuickAddDialog(): HTMLDialogElement {
         <button type="button" class="btn task-modal-close" aria-label="Close">&times;</button>
       </div>
       <div class="field">
-        <input type="text" class="js-quick-add-input" autocomplete="off" placeholder="Fix timeout p1 tomorrow @user #bug ^42" required>
+        <input type="text" class="js-quick-add-input" aria-label="Title" autocomplete="off" placeholder="Fix timeout p1 tomorrow @user #bug ^42" required>
       </div>
       <div class="task-quick-add-chips js-quick-add-chips"></div>
       <div class="field">
-        <textarea rows="2" class="js-quick-add-body" placeholder="Optional description..."></textarea>
+        <textarea rows="2" class="js-quick-add-body" aria-label="Description" placeholder="Optional description..."></textarea>
       </div>
       <div class="task-modal-footer">
         <span class="tw-text-text-light tw-text-12">Tokens: <code>p1</code>-<code>p4</code>, <code>today</code>, <code>every weekly</code>, <code>@user</code>, <code>#label</code>, <code>^parent</code>. Shift+Enter adds another.</span>

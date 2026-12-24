@@ -57,7 +57,7 @@ func (n *automergeNotifier) PullRequestReviewRequest(ctx context.Context, doer *
 }
 
 func (n *automergeNotifier) CreateCommitStatus(ctx context.Context, repo *repo_model.Repository, commit *repository.PushCommit, sender *user_model.User, status *git_model.CommitStatus) {
-	if !status.State.IsSuccess() {
+	if !status.State.IsSuccess() && !status.State.IsSkipped() {
 		return
 	}
 

@@ -18,6 +18,7 @@ import (
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
+	webhook_module "gitea.dev/modules/webhook"
 
 	"go.yaml.in/yaml/v4"
 )
@@ -85,6 +86,9 @@ func validateRerun(ctx context.Context, run *actions_model.ActionRun, repo *repo
 	}
 	if triggerUser == nil {
 		return util.NewInvalidArgumentErrorf("trigger user is required")
+	}
+	if run.Event == webhook_module.HookEventWorkflowDispatch && actions_model.IsPreviewWorkflow(run.WorkflowID) {
+		return util.NewInvalidArgumentErrorf("start or remove the preview on its pull request, a second attempt would act on an old one")
 	}
 	cfgUnit := repo.MustGetUnit(ctx, unit.TypeActions)
 	cfg := cfgUnit.ActionsConfig()

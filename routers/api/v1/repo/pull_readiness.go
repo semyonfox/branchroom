@@ -5,12 +5,15 @@ package repo
 
 import (
 	"net/http"
+	"slices"
 
+	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
+	issue_service "gitea.dev/services/issue"
 	pull_service "gitea.dev/services/pull"
 )
 
@@ -79,6 +82,11 @@ func GetPullRequestReadiness(ctx *context.APIContext) {
 	for i, b := range r.Blockers {
 		blockers[i] = string(b)
 	}
+	approvers, err := findPullApprovers(ctx, pr, r)
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
 	ctx.JSON(http.StatusOK, &api.PullRequestReadiness{
 		HeadSHA:        r.HeadSHA,
 		Base:           pr.BaseBranch,
@@ -89,10 +97,40 @@ func GetPullRequestReadiness(ctx *context.APIContext) {
 		RequiredChecks: util.SliceNilAsEmpty(r.RequiredChecks),
 		Checks:         convert.ToCommitStatuses(ctx, r.Statuses),
 		Blockers:       blockers,
+		Approvers:      approvers,
 		StatusLine:     line.English(),
 		Ready:          len(blockers) == 0,
 		Fingerprint:    r.Fingerprint,
 	})
+}
+
+func findPullApprovers(ctx *context.APIContext, pr *issues_model.PullRequest, r *pull_service.Readiness) ([]*api.PullRequestApprover, error) {
+	missing := pull_service.MissingReviews{
+		Approvals:  slices.Contains(r.Blockers, pull_service.BlockerApprovals),
+		CodeOwners: slices.Contains(r.Blockers, pull_service.BlockerCodeOwners),
+		Paths:      slices.Contains(r.Blockers, pull_service.BlockerPathReviews),
+	}
+	approvers := []*api.PullRequestApprover{}
+	if !ctx.IsSigned || missing == (pull_service.MissingReviews{}) {
+		return approvers, nil
+	}
+	pb, err := git_model.GetFirstMatchProtectedBranchRule(ctx, pr.BaseRepoID, pr.BaseBranch)
+	if err != nil || pb == nil {
+		return approvers, err
+	}
+	canChoose := issue_service.CanDoerChangeReviewRequests(ctx, ctx.Doer, ctx.Repo.Permission, ctx.Repo.Repository, pr.Issue.PosterID)
+	found, err := pull_service.SuggestApprovers(ctx, pb, pr, ctx.Doer, canChoose, r.HeadSHA, missing)
+	if err != nil {
+		return nil, err
+	}
+	for _, approver := range found {
+		if approver.Team != nil {
+			approvers = append(approvers, &api.PullRequestApprover{Name: approver.Team.Name, Team: true, Requested: approver.Requested})
+		} else {
+			approvers = append(approvers, &api.PullRequestApprover{Name: approver.User.Name, Requested: approver.Requested})
+		}
+	}
+	return approvers, nil
 }
 
 // parsePullFilters reads the checks and review list filters, answering 422 for unknown values

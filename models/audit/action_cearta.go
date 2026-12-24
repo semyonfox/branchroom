@@ -11,6 +11,25 @@ var (
 
 	RepositoryPublicAccess = define("repository:public_access:update", "Changed public access of repository {scope}: {access}.")
 
+	RepositoryReportReaderAdd    = define("repository:report_reader:add", "Let user {person} read the private reports of repository {scope}.")
+	RepositoryReportReaderRemove = define("repository:report_reader:remove", "Stopped user {person} reading the private reports of repository {scope}.")
+	RepositoryFindingDismiss     = define("repository:finding:dismiss", "Dismissed finding {finding} of {source} in repository {scope}.")
+	RepositoryFindingReopen      = define("repository:finding:reopen", "Opened finding {finding} of {source} in repository {scope} again.")
+
+	// the scope is the hidden repository, the public one's administrators must not learn about the area
+	PrivateAreaCreate       = define("repository:private_area:create", "Created private area {area} of repository {repository}, kept in {scope}.")
+	PrivateAreaPersonSet    = define("repository:private_area:person:set", "Gave {person} the role {role} in private area {area} of repository {repository}, end date: {ends}.")
+	PrivateAreaPersonRemove = define("repository:private_area:person:remove", "Removed {person} from private area {area} of repository {repository}.")
+	PrivateAreaPublish      = define("repository:private_area:publish", "Published pull request {pull_request} of private area {area} to repository {repository} as {commit}.")
+	PrivateAreaDelete       = define("repository:private_area:delete", "Deleted private area {area} of repository {repository}.")
+
+	UserPackageVisibility         = define("user:package:visibility", "Package {package} of user {scope} is now {visibility} to people who can't read its repository.")
+	OrganizationPackageVisibility = define("organization:package:visibility", "Package {package} of organization {scope} is now {visibility} to people who can't read its repository.")
+
+	UserRunnerGroupRequired         = define("user:runnergroup:required", "Changed the repositories of user {scope} that may only use Actions runner group {runner_group} to [{repositories}].")
+	OrganizationRunnerGroupRequired = define("organization:runnergroup:required", "Changed the repositories of organization {scope} that may only use Actions runner group {runner_group} to [{repositories}].")
+	SystemRunnerGroupRequired       = define("system:runnergroup:required", "Changed the repositories that may only use instance-wide Actions runner group {runner_group} to [{repositories}].")
+
 	EnvironmentCreate      = define("repository:environment:create", "Created environment {environment} in repository {scope}.")
 	EnvironmentRules       = define("repository:environment:rules", "Changed rules of environment {environment} in repository {scope}.")
 	EnvironmentValues      = define("repository:environment:values", "Changed values of environment {environment} in repository {scope}, set [{set}], removed [{removed}].")

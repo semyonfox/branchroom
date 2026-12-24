@@ -240,7 +240,7 @@ func mergeBranchCleanup(ctx *context.Context, issue *issues_model.Issue, deleteB
 		return branchCleanupProps{}, err
 	}
 	if err := repo_service.CanDeleteBranchWithPermission(ctx, repo, pull.HeadBranch, ctx.Doer, ctx.Repo.Permission); err != nil {
-		if errors.Is(err, util.ErrPermissionDenied) {
+		if errors.Is(err, util.ErrPermissionDenied) || errors.Is(err, repo_model.ErrGitHubOwnsCode) {
 			return branchCleanupProps{}, nil
 		}
 		return branchCleanupProps{}, err

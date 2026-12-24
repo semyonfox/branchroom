@@ -25,6 +25,7 @@ func TestParseSARIF(t *testing.T) {
 			{"ruleId":"x","message":{"text":"m"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"/elsewhere/checkout/y.go","uriBaseId":"%SRCROOT%"}}}]},
 			{"ruleId":"x","message":{"text":"m"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"file:///etc/passwd"},"region":{"startLine":1}}}]},
 			{"ruleId":"x","message":{"text":"m"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"../../secret"}}}]},
+			{"ruleId":"x\u0000","message":{"text":"m"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"caf%e9.go"},"region":{"startLine":1}}}]},
 			{"ruleId":"sql","message":{"text":"hidden"},"suppressions":[{"kind":"inSource"}]},
 			{"ruleId":"sql","kind":"pass","message":{"text":"hidden"}}
 		]}]}`), "refs/heads/main", "sha", "file:///work/repo")
@@ -40,6 +41,7 @@ func TestParseSARIF(t *testing.T) {
 		{Rule: "x", Severity: "warning", Message: "m", Path: "y.go"},
 		{Rule: "x", Severity: "warning", Message: "m"},
 		{Rule: "x", Severity: "warning", Message: "m"},
+		{Rule: "x", Severity: "warning", Message: "m"}, // PostgreSQL and MySQL refuse NUL and Latin-1
 	}, reports[0].Findings)
 
 	for _, bad := range []string{`{`, `{"version":"2.0.0","runs":[{}]}`, `{"version":"2.1.0","runs":[]}`, `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":""}}}]}`} {

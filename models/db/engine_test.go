@@ -4,6 +4,7 @@
 package db_test
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -27,10 +28,16 @@ func TestDumpDatabase(t *testing.T) {
 		ID      int64 `xorm:"pk autoincr"`
 		Version int64
 	}
-	assert.NoError(t, db.GetEngine(t.Context()).Sync(new(Version)))
+	type BranchroomVersion Version
+	assert.NoError(t, db.GetEngine(t.Context()).Sync(new(Version), new(BranchroomVersion)))
+	assert.NoError(t, db.Insert(t.Context(), &BranchroomVersion{Version: 7}))
 
 	for _, dbType := range setting.SupportedDatabaseTypes {
-		assert.NoError(t, db.DumpDatabase(filepath.Join(dir, dbType+".sql"), setting.DatabaseType(dbType)))
+		file := filepath.Join(dir, dbType+".sql")
+		assert.NoError(t, db.DumpDatabase(file, setting.DatabaseType(dbType)))
+		dump, err := os.ReadFile(file)
+		assert.NoError(t, err)
+		assert.Regexp(t, `INSERT INTO .branchroom_version.`, string(dump))
 	}
 }
 

@@ -83,6 +83,10 @@ They must also be allowed to push to the public branch, because its protection r
 apply as usual. If either branch moves, make a new commit and test it again. The
 branch name, discussion and separate commits stay private.
 
+`cearta pr publish` does the same from a terminal. The API has it under
+`/repos/{owner}/{repo}/pulls/{index}/publication`, with the hidden repository that
+`/repos/{owner}/{repo}/private-areas` lists.
+
 ## Private folders
 
 A private folder is its own Git repository that belongs at one path, such as
@@ -93,7 +97,8 @@ Making a public folder private doesn't remove it from the public history.
 ## Private reports
 
 Name people under **Private reports** to let any signed-in user report a problem
-privately. Only the reporter and those people see it. Accepting a report opens a
+privately. Only the reporter and those people see it. It waits in their inbox until they
+answer, and the answer reaches the reporter's inbox. Accepting a report opens a
 private issue. A person can send 5 reports a day and a repository receives at most 10.
 
 ## What to know before you turn it on

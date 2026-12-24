@@ -23,9 +23,11 @@ import (
 type conversationNextInput struct {
 	LinkedIndex                             int64
 	Pull, Closed, Author, Writer, Requested bool
-	CanMerge                                bool
+	CanMerge, Assigned                      bool
+	Conflicted                              bool // the conflict blocker also covers a head that has nothing to merge
 	Assignee, QueueURL                      string
 	Labels                                  int
+	Question                                *issues_model.Question
 	Status                                  *pull_service.StatusLine
 }
 
@@ -46,8 +48,14 @@ func issueNextStep(in conversationNextInput) conversationNextStep {
 		return pullNextStep(in)
 	case in.Closed:
 		return step("closed", "", "quiet", "", "")
+	case in.Question.IsAnswered():
+		return step("question_answered", "", "quiet", "", "")
+	case in.Question != nil:
+		return step("question_open", "", "waiting", "repo.issues.create_comment", "#comment-form")
 	case in.LinkedIndex > 0:
 		return step("linked_open", "", "waiting", "repo.conversation.view_linked", "")
+	case in.Assigned:
+		return step("assignee_you", "", "yours", "", "")
 	case in.Assignee != "":
 		return step("assignee", in.Assignee, "waiting", "", "")
 	case in.Writer && in.Labels == 0:
@@ -81,6 +89,9 @@ func pullNextStep(in conversationNextInput) conversationNextStep {
 	case pull_service.BlockerDraft:
 		return step(yours, "", "")
 	case pull_service.BlockerConflict:
+		if !in.Conflicted {
+			return step(yours, "repo.conversation.merge_requirements", "#pull-merge-box")
+		}
 		return step(yours, "repo.conversation.how_to_fix", "#pull-conflict-help")
 	case pull_service.BlockerChecksPending, pull_service.BlockerChecking:
 		return step("waiting", "", "")
@@ -111,8 +122,14 @@ func prepareIssueConversation(ctx *context.Context, issue *issues_model.Issue, m
 	summary := &conversationSummary{}
 	unresolved := 0
 	in := conversationNextInput{Pull: issue.IsPull, Closed: issue.IsClosed, Author: ctx.IsSigned && issue.IsPoster(ctx.Doer.ID), Writer: ctx.Repo.Permission.CanWriteIssuesOrPulls(issue.IsPull), Labels: len(issue.Labels)}
+	if err := issue.LoadQuestion(ctx); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	in.Question = issue.Question
 	if len(issue.Assignees) > 0 {
 		in.Assignee = issue.Assignees[0].GetDisplayName()
+		in.Assigned = ctx.IsSigned && slices.ContainsFunc(issue.Assignees, func(u *user_model.User) bool { return u.ID == ctx.Doer.ID })
 	}
 	seen := map[int64]bool{}
 	links, err := issue_service.GetBranchLinks(ctx, issue, &ctx.Repo.Permission)
@@ -192,6 +209,7 @@ func prepareIssueConversation(ctx *context.Context, issue *issues_model.Issue, m
 			ctx.ServerErrorAuto(err)
 			return
 		}
+		in.Conflicted = pull.IsFilesConflicted()
 
 		reviews, err := issues_model.FindReviews(ctx, issues_model.FindReviewOptions{IssueID: issue.ID})
 		if err != nil {
@@ -260,7 +278,7 @@ func prepareIssueConversation(ctx *context.Context, issue *issues_model.Issue, m
 		}
 	}
 	var nextPull *issues_model.Issue
-	if !issue.IsPull && !issue.IsClosed {
+	if !issue.IsPull && !issue.IsClosed && issue.Question == nil {
 		for _, linked := range summary.Linked {
 			if !linked.IsPull || linked.IsClosed {
 				continue

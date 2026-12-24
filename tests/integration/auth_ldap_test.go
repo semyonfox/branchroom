@@ -16,6 +16,7 @@ import (
 	"gitea.dev/models/organization"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/translation"
@@ -402,6 +403,7 @@ func testLDAPUserSyncSSHKeys(t *testing.T) {
 			syncedKeys[i] = strings.TrimSpace(divs.Eq(i).Text())
 		}
 		assert.ElementsMatch(t, u.SSHKeys, syncedKeys, "Unequal number of keys synchronized for user: %s", u.UserName)
+		assert.Equal(t, len(u.SSHKeys), htmlDoc.Find("#keys-ssh .link-action.disabled").Length())
 	}
 	assert.NotZero(t, count)
 }
@@ -525,6 +527,7 @@ func testLDAPEmailSignin(t *testing.T) {
 			Username:  u.UserName,
 			Mail:      u.Email,
 			LowerName: strings.ToLower(u.UserName),
+			Groups:    container.SetOf("crew"),
 		}
 		nameFields := strings.Split(u.FullName, " ")
 		result.Name = nameFields[0]
@@ -534,7 +537,7 @@ func testLDAPEmailSignin(t *testing.T) {
 		return result
 	})()
 	defer tests.PrepareTestEnv(t)()
-	te.setupAuthSource(t, te.buildAuthSourcePayload(nil))
+	te.setupAuthSource(t, te.buildAuthSourcePayload(map[string]string{"group_team_map": `{"crew": {"org26": ["team11"]}}`}))
 
 	u := te.gitLDAPUsers[0]
 
@@ -547,4 +550,14 @@ func testLDAPEmailSignin(t *testing.T) {
 	assert.Equal(t, u.UserName, htmlDoc.GetInputValueByName("name"))
 	assert.Equal(t, u.FullName, htmlDoc.GetInputValueByName("full_name"))
 	assert.Equal(t, u.Email, htmlDoc.Find("#signed-user-email").Text())
+
+	// a refused sign-in must not give a blocked account its teams back
+	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: u.UserName})
+	team := unittest.AssertExistsAndLoadBean(t, &organization.Team{ID: 11})
+	require.NoError(t, org_service.RemoveTeamMember(t.Context(), team, user))
+	user.ProhibitLogin = true
+	require.NoError(t, user_model.UpdateUserCols(t.Context(), user, "prohibit_login"))
+	_, _, err := auth.UserSignIn(t.Context(), u.Email, u.Password)
+	require.True(t, user_model.IsErrUserProhibitLogin(err))
+	unittest.AssertNotExistsBean(t, &organization.TeamUser{TeamID: team.ID, UID: user.ID})
 }

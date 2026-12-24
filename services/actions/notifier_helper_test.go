@@ -177,7 +177,10 @@ jobs: {test: {runs-on: linux, steps: [{run: echo done}]}}
 `}},
 		},
 		{Ref: touchingRef, From: ":1", Files: []git.FastImportFile{{Path: "deploy/app.yml", Content: "app"}}},
-		{Ref: laterRef, From: ":2", Files: []git.FastImportFile{{Path: "README.md", Content: "later"}}},
+		{Ref: laterRef, From: ":2", Files: []git.FastImportFile{{Path: "README.md", Content: "later"}, {Path: ".gitea/workflows/push.yml", Content: `
+on: push
+jobs: {push: {runs-on: linux, steps: [{run: echo done}]}}
+`}}},
 	}))
 	defer func() {
 		assert.NoError(t, git.RemoveRef(ctx, repo, touchingRef))
@@ -194,6 +197,9 @@ jobs: {test: {runs-on: linux, steps: [{run: echo done}]}}
 	notifier.MergeGroupChanged(ctx, doer, repo, &pull_model.MergeQueueEntry{GroupRef: laterRef, GroupHeadSHA: laterSHA, BaseSHA: touchingSHA, BaseBranch: repo.DefaultBranch}, api.HookMergeGroupChecksRequested, "")
 	unittest.AssertCount(t, &actions_model.ActionRun{RepoID: repo.ID, Ref: laterRef, WorkflowID: "deploy.yml", Event: webhook_module.HookEventMergeGroup}, 1)
 	unittest.AssertCount(t, &actions_model.ActionRun{RepoID: repo.ID, Ref: laterRef, WorkflowID: "build.yml", Event: webhook_module.HookEventMergeGroup}, 1)
+	unittest.AssertCount(t, &actions_model.ActionRun{RepoID: repo.ID, Ref: laterRef, WorkflowID: "push.yml", Status: actions_model.StatusWaiting}, 1)
+	notifier.MergeGroupChanged(ctx, doer, repo, &pull_model.MergeQueueEntry{GroupRef: laterRef, GroupHeadSHA: laterSHA, BaseBranch: repo.DefaultBranch}, api.HookMergeGroupDestroyed, "invalidated")
+	unittest.AssertCount(t, &actions_model.ActionRun{RepoID: repo.ID, Ref: laterRef, Status: actions_model.StatusWaiting}, 0)
 
 	entry := &pull_model.MergeQueueEntry{GroupRef: groupRef, GroupHeadSHA: headSHA, BaseBranch: repo.DefaultBranch}
 	notifier.MergeGroupChanged(ctx, doer, repo, entry, api.HookMergeGroupChecksRequested, "")

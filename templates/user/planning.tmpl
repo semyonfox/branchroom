@@ -78,12 +78,12 @@
 						<progress value="{{$group.Percent}}" max="100" aria-label="{{$group.Name}}">{{$group.Percent}}%</progress>
 						<ul>
 							{{range $m := $group.Milestones}}
-								<li><a href="{{$m.Repo.Link}}/milestone/{{$m.ID}}">{{$m.Repo.FullName}}</a> <span class="text light-2">{{ctx.Locale.Tr "planning.progress" $m.NumClosedIssues $m.NumOpenIssues}}</span></li>
+								<li><a href="{{$m.Repo.Link}}/milestone/{{$m.ID}}">{{$m.Repo.ShownName ctx}}</a> <span class="text light-2">{{ctx.Locale.Tr "planning.progress" $m.NumClosedIssues $m.NumOpenIssues}}</span></li>
 							{{end}}
 						</ul>
 					</li>
 				{{else}}
-					<li class="forge-inbox-empty">{{ctx.Locale.Tr "planning.no_milestones"}}</li>
+					<li class="forge-inbox-empty">{{ctx.Locale.Tr "planning.no_milestones"}} <a href="{{AppSubUrl}}/planning?view=milestones">{{ctx.Locale.Tr "planning.clear"}}</a></li>
 				{{end}}
 			</ul>
 		{{else if .IssueTableProps.Rows}}
@@ -91,7 +91,7 @@
 			<div id="issue-table" class="issue-table-root" data-global-init="initIssueTable" data-props="{{JsonUtils.EncodeToString .IssueTableProps}}"></div>
 			{{template "base/paginate" .}}
 		{{else}}
-			<div class="forge-inbox-empty">{{ctx.Locale.Tr "planning.no_issues"}}</div>
+			<div class="forge-inbox-empty">{{ctx.Locale.Tr "planning.no_issues"}} <a href="{{AppSubUrl}}/planning">{{ctx.Locale.Tr "planning.clear"}}</a></div>
 		{{end}}
 	</div>
 </div>

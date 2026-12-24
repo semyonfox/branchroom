@@ -8,6 +8,7 @@ import (
 
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
+	access_model "gitea.dev/models/perm/access"
 
 	"xorm.io/builder"
 )
@@ -94,6 +95,14 @@ func (nl NotificationList) LoadReasons(ctx context.Context, userID int64) (map[i
 		}
 	}
 	return reasons, nil
+}
+
+// CanRead tells whether perm still lets its holder see what the notification is about
+func (n *Notification) CanRead(perm access_model.Permission) bool {
+	if n.IssueID != 0 {
+		return perm.CanReadIssuesOrPulls(n.Source == NotificationSourcePullRequest)
+	}
+	return perm.HasAnyUnitAccessOrPublicAccess()
 }
 
 func DeleteNotification(ctx context.Context, userID, notificationID int64) error {

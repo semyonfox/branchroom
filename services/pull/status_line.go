@@ -31,9 +31,9 @@ const (
 
 // BlockerOrder puts what a person has to do before what clears on its own
 var BlockerOrder = []ReadinessBlocker{
-	BlockerGitHubPending, BlockerDraft, BlockerConflict, BlockerChecksFailing, BlockerChangesRequested, BlockerOutdated, BlockerProtectedFiles,
+	BlockerClosed, BlockerGitHubPending, BlockerDraft, BlockerConflict, BlockerChecksFailing, BlockerChangesRequested, BlockerOutdated, BlockerProtectedFiles,
 	BlockerDependencies, BlockerCodeOwners, BlockerPathReviews, BlockerApprovals, BlockerReviewRequests,
-	BlockerChecksPending, BlockerChecking, BlockerGitHubNotReady, BlockerGitHubInCharge, BlockerPrivatePublish,
+	BlockerChecksPending, BlockerChecking, BlockerGitHubMissing, BlockerGitHubNotReady, BlockerGitHubInCharge, BlockerPrivatePublish,
 }
 
 // StatusLine is the one answer to where a pull request stands. Every page, API and tool shows this and never words its own
@@ -114,15 +114,24 @@ func GetStatusLine(ctx context.Context, doer *user_model.User, pr *issues_model.
 		line.Code = StatusReady
 		if r.Scheduled {
 			line.say("scheduled")
+		} else if r.After > 0 {
+			line.say("ready_after", r.After)
 		} else {
 			line.say("ready")
 		}
 	case BlockerDraft:
 		line.say("draft")
 	case BlockerConflict:
-		if len(pr.ConflictedFiles) > 0 {
+		switch {
+		case pr.Status == issues_model.PullRequestStatusAncestor:
+			line.say("already_merged", pr.BaseBranch)
+		case pr.Status == issues_model.PullRequestStatusUnrelated:
+			line.say("unrelated", pr.BaseBranch)
+		case pr.Status == issues_model.PullRequestStatusError:
+			line.say("mergeability_failed", pr.BaseBranch)
+		case len(pr.ConflictedFiles) > 0:
 			line.say("conflict_files", pr.BaseBranch, pr.ConflictedFiles)
-		} else {
+		default:
 			line.say("conflict", pr.BaseBranch)
 		}
 	case BlockerChecksFailing:
@@ -136,11 +145,13 @@ func GetStatusLine(ctx context.Context, doer *user_model.User, pr *issues_model.
 		line.say("changes_requested", r.ChangesRequestedBy)
 	case BlockerOutdated:
 		line.say("branch_outdated", pr.BaseBranch)
-	case BlockerProtectedFiles, BlockerDependencies, BlockerCodeOwners, BlockerPathReviews, BlockerGitHubPending, BlockerGitHubNotReady, BlockerGitHubInCharge, BlockerPrivatePublish:
+	case BlockerProtectedFiles, BlockerDependencies, BlockerCodeOwners, BlockerPathReviews, BlockerGitHubPending, BlockerGitHubMissing, BlockerGitHubNotReady, BlockerGitHubInCharge, BlockerPrivatePublish:
 		line.say(string(code))
 	case BlockerApprovals, BlockerReviewRequests:
 		if len(r.WaitingFor) > 0 {
 			line.say("review", r.WaitingFor)
+		} else if r.MissingApprovals > 1 {
+			line.say("approvals", r.MissingApprovals)
 		} else {
 			line.say("approval")
 		}
@@ -167,6 +178,9 @@ func GetStatusLine(ctx context.Context, doer *user_model.User, pr *issues_model.
 		line.say("not_blocking")
 	case code != BlockerChecksFailing && len(failing) > 0:
 		line.say("optional_failing", checkNames(failing))
+	}
+	if r.RunsToApprove {
+		line.say("runs_need_approval")
 	}
 	return line, nil
 }
@@ -295,13 +309,29 @@ func checkNames(statuses []*git_model.CommitStatus) (names []string) {
 }
 
 // loadStatusFacts adds what the status line needs beyond the blockers, so the fingerprint covers all of it
-func (r *Readiness) loadStatusFacts(ctx context.Context, pr *issues_model.PullRequest) (err error) {
+func (r *Readiness) loadStatusFacts(ctx context.Context, pr *issues_model.PullRequest, pb *git_model.ProtectedBranch) (err error) {
 	if pr.HasMerged || pr.Issue.IsClosed {
 		return nil
 	}
 	r.Queued = pr.InMergeQueue(ctx)
 	if r.Scheduled, _, err = pull_model.GetScheduledMergeByPullID(ctx, pr.ID); err != nil {
 		return fmt.Errorf("loadStatusFacts: %w", err)
+	}
+	if r.RunsToApprove, err = actions_model.HasRunsToApprove(ctx, pr.BaseRepoID, r.HeadSHA); err != nil {
+		return fmt.Errorf("loadStatusFacts: %w", err)
+	}
+	if slices.Contains(r.Blockers, BlockerApprovals) {
+		r.MissingApprovals = pb.RequiredApprovals - issues_model.GetGrantedApprovalsCount(ctx, pb, pr, r.HeadSHA)
+	}
+	// a long-lived branch can be the head of another pull request too, that doesn't make this one wait
+	if pb == nil && pr.BaseBranch != pr.BaseRepo.DefaultBranch {
+		below, err := issues_model.GetUnmergedPullRequestsByHeadInfo(ctx, pr.BaseRepoID, pr.BaseBranch)
+		if err != nil {
+			return fmt.Errorf("loadStatusFacts: %w", err)
+		}
+		if i := slices.IndexFunc(below, func(other *issues_model.PullRequest) bool { return other.BaseRepoID == pr.BaseRepoID }); i >= 0 {
+			r.After = below[i].Index
+		}
 	}
 	requests, err := issues_model.FindOpenReviewRequests(ctx, pr.IssueID)
 	if err != nil {

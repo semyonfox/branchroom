@@ -119,6 +119,13 @@ function cancelEdit() {
   if (pos) focusCell(pos);
 }
 
+async function postEdit(url: string, data: Record<string, unknown>): Promise<EditResult[]> {
+  const resp = await POST(url, {data});
+  const isJson = resp.headers.get('content-type')?.includes('application/json');
+  if (!resp.ok) throw new Error((isJson && (await resp.json()).errorMessage) || `HTTP ${resp.status}`);
+  return (await resp.json()).results;
+}
+
 async function commit(pos: GridPos, value: string) {
   const col = shown.value[pos.col - 1];
   const row = rows[pos.row];
@@ -134,10 +141,14 @@ async function commit(pos: GridPos, value: string) {
     let problem = '';
     for (const [url, group] of byUrl) {
       const sent = group.map((r) => ({index: r.index, expected: r.cells[col.key]}));
-      const resp = await POST(url, {data: {column: col.key, value, rows: sent}});
-      const body = await resp.json();
-      if (!resp.ok) throw new Error(body.errorMessage ?? `HTTP ${resp.status}`);
-      for (const res of body.results as EditResult[]) {
+      let results: EditResult[];
+      try {
+        results = await postEdit(url, {column: col.key, value, rows: sent});
+      } catch (err) {
+        // the other repositories still get their edit
+        results = sent.map(({index}) => ({index, error: String(err)}));
+      }
+      for (const res of results) {
         const target = group.find((r) => r.index === res.index)!;
         if (res.cells) target.cells = {...target.cells, ...res.cells};
         const error = res.conflict ? t('conflict') : res.error;
@@ -147,8 +158,6 @@ async function commit(pos: GridPos, value: string) {
       }
     }
     status.value = problem || t('saved');
-  } catch (err) {
-    status.value = String(err);
   } finally {
     busy.value = false;
     focusCell(pos);

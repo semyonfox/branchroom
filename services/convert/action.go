@@ -107,6 +107,11 @@ func ToActionWorkflowRun(ctx context.Context, run *actions_model.ActionRun, atte
 		}
 	}
 
+	headBranch := git.RefName(run.Ref).BranchName()
+	if git.RefName(run.Ref).IsPull() && len(pullRequests) > 0 {
+		headBranch = pullRequests[0].Head.Ref
+	}
+
 	runURL := run.APIURL(ctx)
 	return &api.ActionWorkflowRun{
 		ID:                 run.ID,
@@ -127,7 +132,7 @@ func ToActionWorkflowRun(ctx context.Context, run *actions_model.ActionRun, atte
 		CompletedAt:        completedAt,
 		Event:              run.TriggerEvent,
 		DisplayTitle:       run.Title,
-		HeadBranch:         git.RefName(run.Ref).BranchName(),
+		HeadBranch:         headBranch,
 		HeadSha:            run.CommitSHA,
 		Status:             status,
 		Conclusion:         conclusion,

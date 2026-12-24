@@ -36,7 +36,7 @@ func Limits(locale translation.Locale) []Limit {
 		if n <= 0 {
 			return noLimit
 		}
-		return locale.TrString("admin.health.limit.days", n)
+		return string(locale.TrN(n, "admin.health.limit.days_1", "admin.health.limit.days_n", n))
 	}
 	limits := []Limit{
 		{"attachment", size(setting.Attachment.MaxSize * 1024 * 1024), "[attachment] MAX_SIZE"},

@@ -83,6 +83,7 @@ type FindRunOptions struct {
 	WorkflowRepoID   int64                 // source-aware filter: the repo a run's workflow content came from (0 = any)
 	IsScopedRun      optional.Option[bool] // is the run from a scoped workflow
 	Ref              string                // the commit/tag/… that caused this workflow
+	Refs             []string              // any of these
 	TriggerUserID    int64
 	TriggerEvent     webhook_module.HookEventType
 	Status           []Status
@@ -116,6 +117,9 @@ func (opts FindRunOptions) ToConds() builder.Cond {
 	}
 	if opts.Ref != "" {
 		cond = cond.And(builder.Eq{"`action_run`.ref": opts.Ref})
+	}
+	if len(opts.Refs) > 0 {
+		cond = cond.And(builder.In("`action_run`.ref", opts.Refs))
 	}
 	if opts.TriggerEvent != "" {
 		cond = cond.And(builder.Eq{"`action_run`.trigger_event": opts.TriggerEvent})

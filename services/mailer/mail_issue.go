@@ -83,7 +83,7 @@ func mailIssueCommentToParticipants(ctx context.Context, comment *mailComment, m
 		customWatchers = container.SetOf(ids...)
 	}
 
-	changesRequested, err := isChangeRequest(ctx, comment)
+	posterNeeded, err := needsPoster(ctx, comment)
 	if err != nil {
 		return err
 	}
@@ -114,7 +114,7 @@ func mailIssueCommentToParticipants(ctx context.Context, comment *mailComment, m
 	}
 	visited.AddMultiple(ids...)
 
-	unfilteredUsers, err := user_model.GetMailableUsersByIDs(ctx, unfiltered, len(customWatchers) > 0 || changesRequested)
+	unfilteredUsers, err := user_model.GetMailableUsersByIDs(ctx, unfiltered, len(customWatchers) > 0 || posterNeeded)
 	if err != nil {
 		return err
 	}
@@ -131,7 +131,7 @@ func mailIssueCommentBatch(ctx context.Context, comment *mailComment, users []*u
 		checkUnit = unit.TypePullRequests
 	}
 
-	changesRequested, err := isChangeRequest(ctx, comment)
+	posterNeeded, err := needsPoster(ctx, comment)
 	if err != nil {
 		return err
 	}
@@ -146,7 +146,7 @@ func mailIssueCommentBatch(ctx context.Context, comment *mailComment, users []*u
 		if !(user.EmailNotificationsPreference == user_model.EmailNotificationsEnabled ||
 			user.EmailNotificationsPreference == user_model.EmailNotificationsAndYourOwn ||
 			user.EmailNotificationsPreference == user_model.EmailNotificationsOnMention && (fromMention || customWatchers.Contains(user.ID)) ||
-			user.EmailNotificationsPreference == user_model.EmailNotificationsNeedsYou && (fromMention || changesRequested && user.ID == comment.Issue.PosterID)) {
+			user.EmailNotificationsPreference == user_model.EmailNotificationsNeedsYou && (fromMention || posterNeeded && user.ID == comment.Issue.PosterID)) {
 			continue
 		}
 

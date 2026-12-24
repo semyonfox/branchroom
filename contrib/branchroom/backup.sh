@@ -8,15 +8,12 @@ umask 077
 if [ $# -lt 1 ] || [ -z "${CONFIG:-}" ]; then sed -n '2,5s/^# //p' "$0" >&2; exit 2; fi
 HERE=$(dirname "$(readlink -f "$0")")
 GITEA=${GITEA:-gitea}
-OUT=$(realpath -e -- "$1"); shift
-FILE=$OUT/cearta-$(date -u +%Y%m%dT%H%M%SZ).zip
-LOG=$(mktemp)
-STEP="could not start"
+FILE="" WORK="" STEP="could not start"
 
 finish() {
   local rc=$?
-  [ "$rc" = 0 ] || rm -f -- "$FILE.part.zip"
-  rm -f -- "$LOG"
+  [ "$rc" = 0 ] || [ -z "$FILE" ] || rm -f -- "$FILE.part.zip"
+  [ -z "$WORK" ] || rm -rf -- "$WORK"
   if [ -n "${STATUS_DIR:-}" ]; then
     if [ "$rc" = 0 ]; then "$HERE/ops-status.sh" "$STATUS_DIR" backup ok "$DONE"; else "$HERE/ops-status.sh" "$STATUS_DIR" backup failed "$STEP"; fi
   fi
@@ -24,7 +21,12 @@ finish() {
 trap finish EXIT
 fail() { STEP=$1; echo "BACKUP FAILED: $1" >&2; exit 1; }
 
-"$GITEA" dump --config "$CONFIG" --file "$FILE.part.zip" --type zip "$@" > "$LOG" 2>&1 || { tail -5 "$LOG" >&2; fail "gitea dump failed"; }
+OUT=$(realpath -e -- "$1") || fail "the backup folder does not exist"
+shift
+FILE=$OUT/cearta-$(date -u +%Y%m%dT%H%M%SZ).zip
+WORK=$(mktemp -d) || fail "no temporary folder can be made" # a failed dump leaves its copy of the database behind
+LOG=$WORK/log
+"$GITEA" dump --config "$CONFIG" --tempdir "$WORK" --file "$FILE.part.zip" --type zip "$@" > "$LOG" 2>&1 || { tail -5 "$LOG" >&2; fail "gitea dump failed"; }
 if grep -q 'Skip dumping Cearta restricted stores' "$LOG"; then
   fail "private workspaces were left out, add --branchroom-stores"
 fi

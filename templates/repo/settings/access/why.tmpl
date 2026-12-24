@@ -61,7 +61,11 @@
 							{{.ScopeName}}: {{.Action}}{{if .TeamName}}, {{ctx.Locale.Tr "admin.users.branchroom_via_team" .TeamName}}{{end}},
 							{{if .ExpiresUnix}}{{ctx.Locale.Tr "repo.settings.branchroom.expires"}} {{DateUtils.TimeSince .ExpiresUnix}}{{else}}{{ctx.Locale.Tr "repo.settings.branchroom.never_expires"}}{{end}}
 						</li>
-					{{else}}
+					{{end}}
+					{{range $.HiddenAreas}}
+						<li>{{.Name}}: {{ctx.Locale.Tr (print "repo.private.role." .Role)}}{{if .ExpiresUnix}} · {{ctx.Locale.Tr "repo.private.ends" (DateUtils.AbsoluteShort .ExpiresUnix)}}{{end}}</li>
+					{{end}}
+					{{if not (or $.PrivateAreas $.HiddenAreas)}}
 						<li>{{ctx.Locale.Tr "repo.settings.access_why.private_areas_none"}}</li>
 					{{end}}
 				</ul>

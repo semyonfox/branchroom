@@ -7,6 +7,7 @@ export type PaletteResult = {
   label: string;
   section: Section;
   detail?: string;
+  found?: boolean; // by the server, which also matches descriptions and comments the label doesn't show
   url?: string;
   key?: string;
   action?: HTMLElement;
@@ -16,7 +17,7 @@ export function rankPaletteResults(results: PaletteResult[], query: string): Pal
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const score = (result: PaletteResult) => {
     const label = result.label.toLowerCase();
-    if (words.some((word) => !label.includes(word))) return -1;
+    if (words.some((word) => !label.includes(word))) return result.found ? 0 : -1;
     const text = words.join(' ');
     return label === text ? 3 : label.startsWith(text) ? 2 : 1;
   };
@@ -89,17 +90,12 @@ function createPalette() {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let files: string[] | undefined;
   let loading = false;
+  let openFirst = false; // Enter was pressed before the results were there
   let failed = false;
 
   function commands(): PaletteResult[] {
     const base = window.config.appSubUrl;
     const items: PaletteResult[] = [];
-    const query = input.value.trim();
-    if (query) {
-      const params = new URLSearchParams({q: query});
-      if (dialog.hasAttribute('data-code')) items.push({section: 'elsewhere', label: `${text('code')} “${query}”`, url: `${base}/explore/code?${params}`});
-      items.push({section: 'elsewhere', label: `${text('people')} “${query}”`, url: `${base}/explore/users?${params}`});
-    }
     if (signedIn && dialog.hasAttribute('data-planning')) items.push({section: 'commands', label: text('planning'), detail: text('planning-detail'), url: `${base}/planning`});
     if (signedIn) items.push(
       {section: 'commands', label: text('inbox'), detail: text('inbox-detail'), url: `${base}/inbox`},
@@ -114,6 +110,13 @@ function createPalette() {
     for (const action of document.querySelectorAll<HTMLElement>('[data-palette-action]')) {
       if (action.matches(':disabled, [aria-disabled="true"]')) continue;
       items.push({section: 'commands', label: action.getAttribute('data-palette-action')!, key: action.getAttribute('data-palette-key') || undefined, action});
+    }
+    const query = input.value.trim();
+    if (query) { // last, so they never sit above something that was found
+      const params = new URLSearchParams({q: query});
+      if (dialog.hasAttribute('data-code')) items.push({section: 'commands', label: `${text('code')} “${query}”`, url: `${base}/explore/code?${params}`});
+      if (dialog.hasAttribute('data-milestones')) items.push({section: 'commands', label: `${text('milestones')} “${query}”`, url: `${base}/milestones?${params}`});
+      items.push({section: 'commands', label: `${text('people')} “${query}”`, url: `${base}/explore/users?${params}`});
     }
     return items;
   }
@@ -157,7 +160,8 @@ function createPalette() {
     visible = [];
     const items = [...recents(), ...commands(), ...results];
     for (const section of sections) {
-      const matches = rankPaletteResults(items.filter((item) => item.section === section), input.value);
+      const inSection = items.filter((item) => item.section === section);
+      const matches = rankPaletteResults(inSection, input.value);
       if (!matches.length) continue;
       const group = document.createElement('div');
       group.setAttribute('role', 'group');
@@ -207,9 +211,10 @@ function createPalette() {
       (async () => {
         const data = await readJSON(`${repoSearchURL}?q=${encoded}&limit=6`, signal);
         if (!isRecord(data) || !Array.isArray(data.data)) throw new Error('Invalid repositories');
-        return data.data.filter(isRecord).flatMap((item): PaletteResult[] => {
-          // the web search wraps each repository, the API search does not
-          const repo = isRecord(item.repository) ? item.repository : item;
+        // the web search wraps each repository, the API search does not
+        const repos = data.data.filter(isRecord).map((item) => isRecord(item.repository) ? item.repository : item);
+        repos.sort((a, b) => Number(a.fork === true) - Number(b.fork === true)); // a fork has the same name as what it was forked from
+        return repos.flatMap((repo): PaletteResult[] => {
           if (typeof repo.full_name !== 'string') return [];
           const description = typeof repo.description === 'string' ? repo.description : '';
           return [{section: 'repositories', label: repo.full_name, detail: description || undefined, url: `${window.config.appSubUrl}/${repo.full_name}`}];
@@ -229,7 +234,7 @@ function createPalette() {
       if (!Array.isArray(data)) throw new Error('Invalid issues');
       return data.filter(isRecord).flatMap((item): PaletteResult[] => {
         if (typeof item.number !== 'number' || typeof item.title !== 'string') return [];
-        return [{section: 'issues', label: `#${item.number} ${item.title}`, url: `${repoLink}/${item.pull_request ? 'pulls' : 'issues'}/${item.number}`}];
+        return [{section: 'issues', found: true, label: `#${item.number} ${item.title}`, url: `${repoLink}/${item.pull_request ? 'pulls' : 'issues'}/${item.number}`}];
       });
     })());
     tasks.push((async () => {
@@ -239,7 +244,7 @@ function createPalette() {
         if (typeof item.number !== 'number' || typeof item.title !== 'string' || !isRecord(item.repository)) return [];
         const repo = item.repository.full_name;
         if (typeof repo !== 'string' || repo === scope.textContent) return []; // this repository has its own section
-        return [{section: 'elsewhere', label: `#${item.number} ${item.title}`, detail: repo, url: `${window.config.appSubUrl}/${repo}/${item.pull_request ? 'pulls' : 'issues'}/${item.number}`}];
+        return [{section: 'elsewhere', found: true, label: `#${item.number} ${item.title}`, detail: repo, url: `${window.config.appSubUrl}/${repo}/${item.pull_request ? 'pulls' : 'issues'}/${item.number}`}];
       });
     })());
     const responses = await Promise.allSettled(tasks);
@@ -248,6 +253,7 @@ function createPalette() {
     failed = responses.some((response) => response.status === 'rejected');
     loading = false;
     render();
+    if (openFirst) choose(0);
   }
 
   function updateSearch() {
@@ -255,6 +261,7 @@ function createPalette() {
     controller?.abort();
     results = [];
     failed = false;
+    openFirst = false;
     const query = input.value.trim();
     loading = Boolean(query);
     render();
@@ -274,11 +281,13 @@ function createPalette() {
       if (event.key === 'Tab') {
         while (index !== selected && visible[index].section === visible[selected].section) index = (index + direction + visible.length) % visible.length;
       }
+      openFirst = false;
       select(index);
       input.focus();
     } else if (event.key === 'Enter') {
       event.preventDefault();
-      choose(selected);
+      if (loading && !selected) openFirst = true;
+      else choose(selected);
     }
     event.stopPropagation();
   });

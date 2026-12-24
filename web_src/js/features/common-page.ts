@@ -60,6 +60,12 @@ export function initCommmPageComponents() {
 export function initGlobalDropdown() {
   // do not init "custom" dropdowns, "custom" dropdowns are managed by their own code.
   registerGlobalSelectorFunc<HTMLElement>('.ui.dropdown:not(.custom)', (el) => initDropdown(el));
+
+  // a tab row that scrolls sideways on a phone starts at the current page
+  registerGlobalSelectorFunc<HTMLElement>('.scroll-fade-x > .active, .forge-inbox-views > [aria-current]', (el) => {
+    const row = el.parentElement!;
+    row.scrollLeft += el.getBoundingClientRect().left - row.getBoundingClientRect().left - (row.clientWidth - el.offsetWidth) / 2;
+  });
 }
 
 export function initGlobalComponent() {

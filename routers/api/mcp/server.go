@@ -249,10 +249,10 @@ func newServer(c *client) *mcp.Server {
 		text, err := json.Marshal(bundle)
 		return result(string(text), err)
 	})
-	mcp.AddTool(s, &mcp.Tool{Name: "merge", Description: "Merge or schedule at reviewed refs."}, c.merge)
-	mcp.AddTool(s, &mcp.Tool{Name: "rebase_stack", Description: "Rebase what is left after a stack's bottom PR merged."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
+	mcp.AddTool(s, &mcp.Tool{Name: "merge", Description: "Merge or schedule."}, c.merge)
+	mcp.AddTool(s, &mcp.Tool{Name: "rebase_stack", Description: "Rebase a stack after its bottom PR merged."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
 		pullInput
-		HeadSHAs []string `json:"head_shas" jsonschema:"every open layer, bottom first"`
+		HeadSHAs []string `json:"head_shas" jsonschema:"open layers, bottom first"`
 	},
 	) (*mcp.CallToolResult, any, error) {
 		path, err := a.path("pulls")
@@ -354,7 +354,7 @@ func newServer(c *client) *mcp.Server {
 		text, err := c.json(ctx, "POST", path+"/reviews", api.CreatePullReviewOptions{Event: a.Event, Body: a.Body, CommitID: a.CommitID, Comments: a.Comments})
 		return result(text, err)
 	})
-	mcp.AddTool(s, &mcp.Tool{Name: "reply_to_thread", Description: "Reply and optionally resolve."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
+	mcp.AddTool(s, &mcp.Tool{Name: "reply_to_thread", Description: "Reply, may resolve."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
 		pullInput
 		CommentID int64  `json:"comment_id"`
 		Body      string `json:"body"`
@@ -462,7 +462,7 @@ func newServer(c *client) *mcp.Server {
 		text, err := c.json(ctx, "POST", path+"/contents", opts)
 		return result(text, err)
 	})
-	mcp.AddTool(s, &mcp.Tool{Name: "upload_attachment", Description: "Attach base64 to issue/PR."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
+	mcp.AddTool(s, &mcp.Tool{Name: "upload_attachment", Description: "Attach base64."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
 		pullInput
 		Name    string `json:"name"`
 		Content string `json:"content"`
@@ -505,7 +505,7 @@ func newServer(c *client) *mcp.Server {
 		}{Labels: a.Labels})
 		return result(text, err)
 	})
-	mcp.AddTool(s, &mcp.Tool{Name: "wait_for_pr_change", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}, Description: "Wait up to 30s for changes."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
+	mcp.AddTool(s, &mcp.Tool{Name: "wait_for_pr_change", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}, Description: "Wait 30s for changes."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
 		pullInput
 		Fingerprint string `json:"fingerprint"`
 	},
