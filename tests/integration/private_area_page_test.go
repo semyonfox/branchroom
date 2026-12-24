@@ -242,5 +242,17 @@ func TestPrivateAreaVisibility(t *testing.T) {
 			_, extra := private.ServCommand(ctx, 1, hidden.OwnerName, hidden.Name, perm.AccessModeWrite, "git-receive-pack", "")
 			assert.Equal(t, http.StatusNotFound, extra.StatusCode)
 		})
+
+		t.Run("Holder", func(t *testing.T) {
+			for _, suffix := range []string{"", "/repos", "/subscriptions", "/starred", "/activities/feeds"} {
+				get := func(name string) string {
+					resp := MakeRequest(t, NewRequest(t, "GET", "/api/v1/users/"+name+suffix).AddBasicAuth("user2"), NoExpectedStatus)
+					assert.Equal(t, http.StatusNotFound, resp.Code, suffix)
+					return resp.Body.String()
+				}
+				assert.Equal(t, get("absent-holder"), get(hidden.OwnerName), suffix)
+			}
+			MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/"+hidden.FullName()).AddBasicAuth("user4"), http.StatusOK)
+		})
 	})
 }

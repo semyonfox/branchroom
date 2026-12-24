@@ -1050,6 +1050,10 @@ func verifyAuthWithOptionsAPI(options *common.VerifyOptions) func(ctx *context.A
 }
 
 func individualPermsChecker(ctx *context.APIContext) {
+	if ctx.ContextUser.IsTypeBot() && ctx.ContextUser.LowerName == repo_model.PrivateAreaOwner {
+		ctx.APIErrorNotFound("user not found")
+		return
+	}
 	// org permissions have been checked in context.OrgAssignment(), but individual permissions haven't been checked.
 	if ctx.ContextUser.IsIndividual() && !user_model.IsUserVisibleToViewer(ctx, ctx.ContextUser, ctx.Doer) {
 		ctx.APIErrorNotFound()
