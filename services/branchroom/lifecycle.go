@@ -58,6 +58,9 @@ func RetainRepositoryPolicyForDeletion(ctx context.Context, repoID int64) error 
 	if err := retireRepositoryScopes(ctx, repoID, Actor{Type: branchroom_model.ActorTypeSystem}, ReasonRepositoryDeleted, false); err != nil {
 		return err
 	}
+	if err := branchroom_model.DeleteAgentActionsOfRepo(ctx, repoID); err != nil {
+		return err
+	}
 	engine := db.GetEngine(ctx)
 	if _, err := engine.Where("repo_id = ?", repoID).Delete(new(branchroom_model.ReceiveSession)); err != nil {
 		return err

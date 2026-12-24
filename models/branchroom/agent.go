@@ -15,6 +15,8 @@ import (
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
+
+	"xorm.io/builder"
 )
 
 type TokenIdentity struct {
@@ -161,6 +163,25 @@ func recordAgentAction(ctx context.Context, credential, kind string, targetID in
 		return err
 	}
 	return db.Insert(ctx, &AgentAction{Kind: kind, TargetID: targetID, TokenID: id, Agent: identity.Agent, TaskURL: identity.TaskURL, Sponsor: identity.Sponsor, Model: identity.Model, Harness: identity.Harness, AsOwner: asOwner})
+}
+
+// delete the links before their targets disappear and a restore can reuse the IDs
+func DeleteAgentActionsOfRepo(ctx context.Context, repoID int64) error {
+	issues := builder.Select("id").From("issue").Where(builder.Eq{"repo_id": repoID})
+	for _, target := range []struct {
+		kind string
+		ids  *builder.Builder
+	}{
+		{"issue", issues},
+		{"comment", builder.Select("id").From("comment").Where(builder.In("issue_id", issues))},
+		{"review", builder.Select("id").From("review").Where(builder.In("issue_id", issues))},
+		{"receive", builder.Select("id").From("branchroom_receive_session").Where(builder.Eq{"repo_id": repoID})},
+	} {
+		if _, err := db.GetEngine(ctx).Where("kind = ?", target.kind).In("target_id", target.ids).Delete(new(AgentAction)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (a *AgentAction) identity() *api.AgentIdentity {
