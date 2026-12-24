@@ -61,7 +61,19 @@ func (im *importer) run(ctx context.Context) error {
 			if gi.GetUpdatedAt().Time.Before(since) {
 				continue
 			}
+			next = gi.GetUpdatedAt().Time
 			if err := im.importIssue(ctx, gi); err != nil {
+				if errors.Is(err, errGone) {
+					// only skip the issue if GitHub confirms the issue itself has gone
+					_, _, check := im.client.Issues.Get(ctx, im.s.Owner, im.s.Name, gi.GetNumber())
+					if check != nil {
+						err = classify(check)
+						if errors.Is(err, errGone) {
+							im.problem("GitHub #%d: %v", gi.GetNumber(), err)
+							continue
+						}
+					}
+				}
 				// the cursor stays at this item, so the next run tries it again before anything newer
 				im.s.Cursor = timeutil.TimeStamp(gi.GetUpdatedAt().Unix())
 				if err := repo_model.UpdateGitHubSyncCols(ctx, im.s, "cursor"); err != nil {
@@ -74,7 +86,6 @@ func (im *importer) run(ctx context.Context) error {
 				im.stopped = true
 				return nil
 			}
-			next = gi.GetUpdatedAt().Time
 		}
 		// asking again from the last updated_at instead of turning pages never skips an item that moved while reading
 		if next.After(since) {

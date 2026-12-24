@@ -80,6 +80,23 @@ func testGitHubSyncFailures(t *testing.T) {
 	issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{RepoID: repo.ID, Index: 3})
 	unittest.AssertCount(t, &issues_model.Comment{IssueID: issue.ID, Content: "Retry this comment"}, 1)
 
+	// the issue disappears between reading the list and fetching its comments
+	f.edit(func(f *fakeGitHub) {
+		f.addIssue(5, "About to disappear", mona)
+		f.addNote(5, "Too late", mona)
+		f.addIssue(6, "Still here", mona)
+		f.stall = func(r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "/issues/5/comments") {
+				f.edit(func(f *fakeGitHub) { f.gone[5] = http.StatusGone })
+			}
+		}
+	})
+	s = runGitHubSync(t, repo)
+	assert.Contains(t, s.LastError, "GitHub #5")
+	unittest.AssertCount(t, &issues_model.Issue{RepoID: repo.ID, Title: "Still here"}, 1)
+	assert.Equal(t, f.issues[6].Updated.Unix(), int64(s.Cursor))
+	f.edit(func(f *fakeGitHub) { f.stall = nil })
+
 	// polling GitHub costs none of the token owner's hourly limit while nothing changes
 	runGitHubSync(t, repo)
 	f.edit(func(f *fakeGitHub) { f.counted = 0 })
