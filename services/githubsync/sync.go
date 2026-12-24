@@ -271,11 +271,6 @@ func run(ctx context.Context, s *repo_model.GitHubSync, repo *repo_model.Reposit
 	if err == nil {
 		err = im.importChecks(ctx)
 	}
-	if im.changed {
-		if recalcErr := recalculate(ctx, repo.ID); recalcErr != nil && err == nil {
-			err = recalcErr
-		}
-	}
 	problems = append(problems, im.problems...)
 	// a pending write is only sent again once the import has read everything that may already hold it
 	if err != nil || im.stopped || !s.Mode.WritesDiscussions() {
@@ -284,21 +279,6 @@ func run(ctx context.Context, s *repo_model.GitHubSync, repo *repo_model.Reposit
 	ex := &exporter{s: s, repo: repo, client: client, people: people, senders: map[int64]*sender{}, again: again}
 	err = ex.run(ctx)
 	return append(problems, ex.problems...), err
-}
-
-// recalculate brings the next issue number and the open and closed counts in line with what was imported
-func recalculate(ctx context.Context, repoID int64) error {
-	if err := issues_model.RecalculateIssueIndexForRepo(ctx, repoID); err != nil {
-		return err
-	}
-	for _, isPull := range []bool{false, true} {
-		for _, isClosed := range []bool{false, true} {
-			if err := repo_model.UpdateRepoIssueNumbers(ctx, repoID, isPull, isClosed); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
 }
 
 // eachChanged finds GitHub's issues and comments that were changed here since both sides last agreed on them.

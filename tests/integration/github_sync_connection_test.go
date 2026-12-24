@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	auth_model "gitea.dev/models/auth"
 	branchroom_model "gitea.dev/models/branchroom"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/perm"
@@ -18,6 +19,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/egress/policy"
 	"gitea.dev/modules/setting"
+	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
 	"gitea.dev/routers"
 	"gitea.dev/services/githubsync"
@@ -98,6 +100,35 @@ func testGitHubSyncFailures(t *testing.T) {
 	defer test.MockVariableValue(&setting.Egress.Migrations.Deny, []policy.Rule{loopback})()
 	s = runGitHubSync(t, repo)
 	assert.NotEmpty(t, s.LastError)
+}
+
+func testGitHubSyncRestart(t *testing.T) {
+	repo, f, _ := newGitHubSyncRepo(t, "gh-restart", repo_model.GitHubSyncAll)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	f.edit(func(f *fakeGitHub) {
+		f.addIssue(1, "First", mona)
+		f.addIssue(2, "Interrupted", mona).State = "closed"
+		f.addNote(2, "After restart", mona)
+		f.stall = func(r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "/issues/2/comments") {
+				cancel()
+			}
+		}
+	})
+	require.ErrorIs(t, githubsync.Run(ctx, repo.ID), context.Canceled)
+	issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{RepoID: repo.ID, Index: 2})
+	unittest.AssertNotExistsBean(t, &issues_model.Comment{IssueID: issue.ID})
+	f.edit(func(f *fakeGitHub) { f.stall = nil })
+	assert.Empty(t, runGitHubSync(t, repo).LastError)
+	unittest.AssertCount(t, &issues_model.Issue{RepoID: repo.ID}, 2)
+	unittest.AssertCount(t, &issues_model.Comment{IssueID: issue.ID, Content: "After restart"}, 1)
+	fresh := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: repo.ID})
+	assert.Equal(t, 1, fresh.NumOpenIssues)
+	assert.Equal(t, 1, fresh.NumClosedIssues)
+	token := getUserToken(t, "user2", auth_model.AccessTokenScopeWriteIssue)
+	resp := MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/gh-restart/issues", &api.CreateIssueOption{Title: "Next"}).AddTokenAuth(token), http.StatusCreated)
+	assert.EqualValues(t, 3, DecodeJSON(t, resp, &api.Issue{}).Index)
 }
 
 func testGitHubSyncDisconnect(t *testing.T) {

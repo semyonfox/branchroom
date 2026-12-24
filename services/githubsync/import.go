@@ -30,7 +30,6 @@ type importer struct {
 	client   *github.Client
 	people   *people
 	problems []string
-	changed  bool
 	stopped  bool
 	first    bool  // the whole history is being read for the first time
 	highest  int64 // the newest number on GitHub
@@ -185,7 +184,7 @@ func (im *importer) localIndex(ctx context.Context, gi *github.Issue) (int64, *i
 	if im.repo.IsMirror {
 		return 0, nil, nil // a mirror copies GitHub's pull request refs by number, another number would show the wrong commits
 	}
-	// past every number in use on either side, the counter does not know about numbers this import kept from GitHub
+	// past every number in use on either side
 	if err := issues_model.RecalculateIssueIndexForRepo(ctx, im.repo.ID); err != nil {
 		return 0, nil, err
 	}
@@ -243,6 +242,9 @@ func (im *importer) createIssue(ctx context.Context, gi *github.Issue, body, has
 		if index == 0 {
 			return nil
 		}
+		if err := db.SyncMaxResourceIndex(ctx, "issue_index", im.repo.ID, index); err != nil {
+			return err
+		}
 		issue := &issues_model.Issue{
 			RepoID:      im.repo.ID,
 			Repo:        im.repo,
@@ -267,6 +269,14 @@ func (im *importer) createIssue(ctx context.Context, gi *github.Issue, body, has
 		if err != nil {
 			return err
 		}
+		if err := issues_model.IncrRepoIssueNumbers(ctx, issue.RepoID, issue.IsPull, true); err != nil {
+			return err
+		}
+		if issue.IsClosed {
+			if err := issues_model.IncrRepoIssueNumbers(ctx, issue.RepoID, issue.IsPull, false); err != nil {
+				return err
+			}
+		}
 		item.LocalID = issue.ID
 		return repo_model.InsertGitHubSyncItem(ctx, item)
 	})
@@ -277,7 +287,6 @@ func (im *importer) createIssue(ctx context.Context, gi *github.Issue, body, has
 		im.problem("GitHub #%d was not copied because #%d is already used here", number, number)
 		return nil, errSkipped
 	}
-	im.changed = true
 	if existed {
 		return item, nil
 	}
@@ -306,7 +315,6 @@ func (im *importer) updateIssue(ctx context.Context, item *repo_model.GitHubSync
 			closed, closedAt = issue.IsClosed, issue.ClosedUnix
 		}
 	}
-	im.changed = true
 	if issue.IsPull && !closed {
 		// merged here while this side was in charge, GitHub still has it open
 		merged, err := db.GetEngine(ctx).Where("issue_id = ? AND has_merged = ?", issue.ID, true).Exist(new(issues_model.PullRequest))
@@ -323,12 +331,18 @@ func (im *importer) updateIssue(ctx context.Context, item *repo_model.GitHubSync
 				return err
 			}
 		}
+		stateChanged := issue.IsClosed != closed
 		issue.Title = title
 		issue.Content = body
 		issue.IsClosed, issue.ClosedUnix = closed, closedAt
 		issue.UpdatedUnix = timeutil.TimeStampNow() // the export cursor follows this clock, not GitHub's
 		if _, err := db.GetEngine(ctx).ID(issue.ID).Cols("name", "content", "is_closed", "closed_unix", "updated_unix").NoAutoTime().Update(issue); err != nil {
 			return err
+		}
+		if stateChanged {
+			if err := repo_model.UpdateRepoIssueNumbers(ctx, issue.RepoID, issue.IsPull, true); err != nil {
+				return err
+			}
 		}
 		item.Hash = there.hash()
 		return repo_model.UpdateGitHubSyncItem(ctx, item)
