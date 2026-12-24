@@ -41,8 +41,8 @@ func TestOrderChain(t *testing.T) {
 	assert.ErrorContains(t, err, "splits")
 }
 
-// amending the middle branch moves the branches above it, the open pull request of c keeps it on b
-func TestGitFixupAfterAmend(t *testing.T) {
+func gitStack(t *testing.T) (backend, string, func(...string) string) {
+	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
@@ -73,6 +73,27 @@ func TestGitFixupAfterAmend(t *testing.T) {
 
 	vcs, err := newGit(work)
 	require.NoError(t, err)
+	return vcs, work, git
+}
+
+func TestGitStackCycle(t *testing.T) {
+	vcs, _, git := gitStack(t)
+	_, err := vcs.layers(t.Context(), "main", map[string]string{"a": "c", "b": "a", "c": "b"})
+	require.ErrorContains(t, err, "cycle")
+	git("switch", "a")
+	_, err = vcs.layers(t.Context(), "main", map[string]string{"a": "main", "b": "a", "c": "a"})
+	require.ErrorContains(t, err, "splits")
+	git("switch", "c")
+	layers, err := vcs.layers(t.Context(), "main", map[string]string{"a": "main", "b": "a", "c": "a"})
+	require.NoError(t, err)
+	require.Len(t, layers, 2)
+	assert.Equal(t, "a", layers[0].Branch)
+	assert.Equal(t, "c", layers[1].Branch)
+}
+
+// amending the middle branch moves the branches above it, the open pull request of c keeps it on b
+func TestGitFixupAfterAmend(t *testing.T) {
+	vcs, work, git := gitStack(t)
 	layers, err := vcs.layers(t.Context(), "main", nil)
 	require.NoError(t, err)
 	require.Len(t, layers, 3)

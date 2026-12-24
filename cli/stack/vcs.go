@@ -239,8 +239,11 @@ func (b *gitBackend) layers(ctx context.Context, trunk string, parents map[strin
 		if err != nil {
 			return nil, err
 		}
-		if p == "" || slices.Contains(chain, p) {
+		if p == "" {
 			break
+		}
+		if slices.Contains(chain, p) {
+			return nil, fmt.Errorf("cycle in pull request targets at %s, change a target first", p)
 		}
 		chain = append(chain, p)
 		branch = p
