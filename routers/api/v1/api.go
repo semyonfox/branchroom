@@ -921,7 +921,7 @@ func mustEnableAttachments(ctx *context.APIContext) {
 }
 
 // bind binding an obj to a func(ctx *context.APIContext)
-func bind[T any](tmpl T) any {
+func bind[T any](tmpl T) func(*context.APIContext) {
 	return func(ctx *context.APIContext) {
 		form, errs := middleware.BindFormAny(ctx.Req, validation.Binder(), tmpl)
 		if len(errs) > 0 {
@@ -1226,7 +1226,7 @@ func Routes(limiter *common.RateLimiter) (rest, mcp *web.Router) {
 		// Users (requires user scope)
 		contextRealDoerUser := authenticatedUserAsContextUser(false)
 		contextRealOrSystemUser := authenticatedUserAsContextUser(true)
-		m.Post("/user/inbox/state", reqToken(), tokenRequiresScopes(auth_model.AccessTokenScopeCategoryIssue, auth_model.AccessTokenScopeCategoryRepository), bind(api.InboxStateOptions{}), user.SetInboxState)
+		m.Post("/user/inbox/state", reqToken(), tokenRequiresScopes(auth_model.AccessTokenScopeCategoryIssue, auth_model.AccessTokenScopeCategoryRepository), bindStrict(api.InboxStateOptions{}), user.SetInboxState)
 		m.Get("/user/inbox", reqToken(), tokenRequiresScopes(auth_model.AccessTokenScopeCategoryIssue, auth_model.AccessTokenScopeCategoryRepository), user.GetInbox)
 		m.Get("/user", tokenRequiresScopes(auth_model.AccessTokenScopeCategoryUser), reqToken(), contextRealOrSystemUser, user.GetAuthenticatedUser)
 		m.Group("/user", func() {
@@ -1417,23 +1417,23 @@ func Routes(limiter *common.RateLimiter) (rest, mcp *web.Router) {
 					m.Get("", repo.ListEnvironments)
 					m.Group("/{environment}", func() {
 						m.Combo("").Get(repo.GetEnvironment).
-							Put(mustNotBeArchived, reqAdmin(), reqNotAgent(envAgentRefusal), bind(api.CreateOrUpdateEnvironmentOption{}), repo.CreateOrUpdateEnvironment).
+							Put(mustNotBeArchived, reqAdmin(), reqNotAgent(envAgentRefusal), bindStrict(api.CreateOrUpdateEnvironmentOption{}), repo.CreateOrUpdateEnvironment).
 							Delete(mustNotBeArchived, reqAdmin(), reqNotAgent(envAgentRefusal), repo.DeleteEnvironment)
 						m.Combo("/values").Get(reqWriteScope(auth_model.AccessTokenScopeCategoryRepository), repo.PullEnvironmentValues).
-							Patch(mustNotBeArchived, reqAdmin(), reqNotAgent(envAgentRefusal), bind(api.ChangeEnvironmentValuesOption{}), repo.ChangeEnvironmentValues)
+							Patch(mustNotBeArchived, reqAdmin(), reqNotAgent(envAgentRefusal), bindStrict(api.ChangeEnvironmentValuesOption{}), repo.ChangeEnvironmentValues)
 						m.Get("/revisions", reqRepoWriter(unit.TypeActions), repo.ListEnvironmentRevisions)
-						m.Post("/rollback", mustNotBeArchived, reqAdmin(), reqNotAgent(envAgentRefusal), bind(api.RollbackEnvironmentOption{}), repo.RollbackEnvironment)
+						m.Post("/rollback", mustNotBeArchived, reqAdmin(), reqNotAgent(envAgentRefusal), bindStrict(api.RollbackEnvironmentOption{}), repo.RollbackEnvironment)
 						m.Get("/access", reqAdmin(), repo.ListEnvironmentAccess)
 						m.Combo("/tokens").Get(reqAdmin(), repo.ListEnvironmentTokens).
-							Post(mustNotBeArchived, reqAdmin(), reqNotAgent(envAgentRefusal), bind(api.CreateEnvironmentTokenOption{}), repo.CreateEnvironmentToken)
+							Post(mustNotBeArchived, reqAdmin(), reqNotAgent(envAgentRefusal), bindStrict(api.CreateEnvironmentTokenOption{}), repo.CreateEnvironmentToken)
 						m.Delete("/tokens/{id}", reqAdmin(), reqNotAgent(envAgentRefusal), repo.DeleteEnvironmentToken)
 					})
 				}, reqToken(), reqRepoReader(unit.TypeActions))
 				m.Group("/actions/runs/{run}/pending_deployments", func() {
 					m.Get("", repo.ListPendingDeployments)
-					m.Post("", mustNotBeArchived, reqRepoWriter(unit.TypeActions), bind(api.ReviewPendingDeploymentsOption{}), repo.ReviewPendingDeployments)
+					m.Post("", mustNotBeArchived, reqRepoWriter(unit.TypeActions), bindStrict(api.ReviewPendingDeploymentsOption{}), repo.ReviewPendingDeployments)
 				}, reqToken(), reqRepoReader(unit.TypeActions))
-				m.Put("/previews/{id}", reqToken(), mustNotBeArchived, bind(api.ReportPreviewOption{}), repo.ReportPreview)
+				m.Put("/previews/{id}", reqToken(), mustNotBeArchived, bindStrict(api.ReportPreviewOption{}), repo.ReportPreview)
 
 				m.Group("/actions/jobs", func() {
 					m.Get("/{job_id}", repo.GetWorkflowJob)
@@ -1636,13 +1636,13 @@ func Routes(limiter *common.RateLimiter) (rest, mcp *web.Router) {
 						m.Combo("/publication", reqToken()).Get(repo.GetPrivatePublication).
 							Post(reqRepoWriter(unit.TypeCode), bind(api.PreparePrivatePublicationOption{}), repo.PreparePrivatePublication)
 						m.Post("/publication/publish", reqToken(), reqRepoWriter(unit.TypeCode), bind(api.PublishPrivatePublicationOption{}), repo.PublishPrivatePublication)
-						m.Post("/stack/rebase", reqToken(), mustNotBeArchived, bind(api.RebasePullRequestStackOption{}), repo.RebasePullRequestStack)
+						m.Post("/stack/rebase", reqToken(), mustNotBeArchived, bindStrict(api.RebasePullRequestStackOption{}), repo.RebasePullRequestStack)
 						m.Combo("/merge").Get(repo.IsPullRequestMerged).
 							Post(reqToken(), mustNotBeArchived, bind(forms.MergePullRequestForm{}), repo.MergePullRequest).
 							Delete(reqToken(), mustNotBeArchived, repo.CancelScheduledAutoMerge)
 						m.Get("/merge-queue", repo.GetPullRequestMergeQueueEntry)
 						m.Combo("/merge-queue", reqToken(), mustNotBeArchived).
-							Post(bind(api.AddToMergeQueueOption{}), repo.AddPullRequestToMergeQueue).
+							Post(bindStrict(api.AddToMergeQueueOption{}), repo.AddPullRequestToMergeQueue).
 							Delete(repo.RemovePullRequestFromMergeQueue)
 						m.Group("/reviews", func() {
 							m.Combo("").
@@ -1663,7 +1663,7 @@ func Routes(limiter *common.RateLimiter) (rest, mcp *web.Router) {
 						m.Combo("/requested_reviewers", reqToken()).
 							Delete(bind(api.PullReviewRequestOptions{}), repo.DeleteReviewRequests).
 							Post(bind(api.PullReviewRequestOptions{}), repo.CreateReviewRequests)
-						m.Post("/comments/{id}/replies", reqToken(), mustNotBeArchived, bind(api.CreatePullReviewCommentReplyOptions{}), repo.CreatePullReviewCommentReply)
+						m.Post("/comments/{id}/replies", reqToken(), mustNotBeArchived, bindStrict(api.CreatePullReviewCommentReplyOptions{}), repo.CreatePullReviewCommentReply)
 					})
 					m.Get("/{base}/*", repo.GetPullRequestByBaseHead)
 				}, mustAllowPulls, reqActionsJobWriter(unit.TypePullRequests), reqRepoReader(unit.TypeCode), context.ReferencesGitRepo())
@@ -1781,7 +1781,7 @@ func Routes(limiter *common.RateLimiter) (rest, mcp *web.Router) {
 					m.Group("/saved_views", func() {
 						m.Combo("").
 							Get(repo.ListSavedViews).
-							Post(reqToken(), bind(api.CreateSavedViewOption{}), repo.CreateSavedView)
+							Post(reqToken(), bindStrict(api.CreateSavedViewOption{}), repo.CreateSavedView)
 						m.Delete("/{id}", reqToken(), repo.DeleteSavedView)
 					}, reqRepoReader(unit.TypeIssues))
 					m.Group("/comments", func() {
@@ -1871,7 +1871,7 @@ func Routes(limiter *common.RateLimiter) (rest, mcp *web.Router) {
 						m.Group("/sub_issues", func() {
 							m.Combo("").
 								Get(repo.ListSubIssues).
-								Post(reqToken(), bind(api.AddSubIssueOption{}), repo.AddSubIssue)
+								Post(reqToken(), bindStrict(api.AddSubIssueOption{}), repo.AddSubIssue)
 							m.Delete("/{sub_index}", reqToken(), repo.RemoveSubIssue)
 						})
 						m.Group("/pin", func() {

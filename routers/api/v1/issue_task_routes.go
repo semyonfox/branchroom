@@ -15,17 +15,17 @@ func addIssueTaskRoutes(m *web.Router) {
 	m.Group("", func() {
 		m.Group("/issue_fields", func() {
 			m.Combo("").Get(repo.ListIssueFields).
-				Post(reqToken(), reqRepoAdmin(), bind(api.CreateIssueFieldOption{}), repo.CreateIssueField)
+				Post(reqToken(), reqRepoAdmin(), bindStrict(api.CreateIssueFieldOption{}), repo.CreateIssueField)
 			m.Combo("/{id}").
-				Patch(reqToken(), reqRepoAdmin(), bind(api.EditIssueFieldOption{}), repo.EditIssueField).
+				Patch(reqToken(), reqRepoAdmin(), bindStrict(api.EditIssueFieldOption{}), repo.EditIssueField).
 				Delete(reqToken(), reqRepoAdmin(), repo.DeleteIssueField)
 		})
 		m.Group("/issues/{index}", func() {
 			m.Combo("/fields").Get(repo.ListIssueFieldValues).
-				Patch(reqToken(), reqRepoWriter(unit.TypeIssues), bind(api.SetIssueFieldsOption{}), repo.SetIssueFieldValues)
+				Patch(reqToken(), reqRepoWriter(unit.TypeIssues), bindStrict(api.SetIssueFieldsOption{}), repo.SetIssueFieldValues)
 			m.Group("/agent_runs", func() {
 				m.Get("", repo.ListAgentRuns)
-				m.Patch("/{id}", reqToken(), bind(api.ReportAgentRunOption{}), repo.ReportAgentRun)
+				m.Patch("/{id}", reqToken(), bindStrict(api.ReportAgentRunOption{}), repo.ReportAgentRun)
 				m.Post("/{id}/token", reqToken(), repo.ClaimAgentRunToken)
 				m.Post("/{id}/cancel", reqToken(), reqRepoWriter(unit.TypeIssues), repo.CancelAgentRun)
 				m.Post("/{id}/retry", reqToken(), reqRepoWriter(unit.TypeIssues), repo.RetryAgentRun)

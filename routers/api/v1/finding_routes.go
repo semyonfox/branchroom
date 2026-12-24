@@ -21,10 +21,10 @@ import (
 func addFindingRoutes(m *web.Router) {
 	m.Group("/repos/{username}/{reponame}", func() {
 		m.Combo("/pulls/{index}/findings", reqRepoReader(unit.TypePullRequests)).Get(repo.ListPullFindings).
-			Put(reqToken(), reqFindingReporter, limitFindingUpload, bind(api.ReplaceFindingsOption{}), repo.ReplacePullFindings)
+			Put(reqToken(), reqFindingReporter, limitFindingUpload, bindStrict(api.ReplaceFindingsOption{}), repo.ReplacePullFindings)
 		m.Group("", func() {
 			m.Get("/findings", reqRepoWriter(unit.TypeCode), repo.ListFindings)
-			m.Patch("/findings/{id}", reqRepoWriter(unit.TypeCode), reqNotAgent("agents can't dismiss findings, ask a person"), bind(api.EditFindingOption{}), repo.EditFinding)
+			m.Patch("/findings/{id}", reqRepoWriter(unit.TypeCode), reqNotAgent("agents can't dismiss findings, ask a person"), bindStrict(api.EditFindingOption{}), repo.EditFinding)
 			m.Group("/code-scanning", func() {
 				m.Post("/sarifs", limitFindingUpload, bind(api.UploadSARIFOption{}), repo.UploadSARIF)
 				m.Get("/sarifs/{id}", repo.GetSARIFUpload)
