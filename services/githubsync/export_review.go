@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	branchroom_model "gitea.dev/models/branchroom"
@@ -17,6 +18,12 @@ import (
 
 	"github.com/google/go-github/v93/github"
 )
+
+func reviewLines(ctx context.Context, r *issues_model.Review) ([]*issues_model.Comment, error) {
+	lines := make([]*issues_model.Comment, 0, 4)
+	err := db.GetEngine(ctx).Where("issue_id = ? AND review_id = ? AND type = ?", r.IssueID, r.ID, issues_model.CommentTypeCode).OrderBy("id").Find(&lines)
+	return lines, err
+}
 
 func (ex *exporter) exportReviews(ctx context.Context, issue *issues_model.Issue, parent *repo_model.GitHubSyncItem, note func(error) error) error {
 	reviews := make([]*issues_model.Review, 0, 4)
@@ -29,8 +36,8 @@ func (ex *exporter) exportReviews(ctx context.Context, issue *issues_model.Issue
 		if err != nil {
 			return err
 		}
-		lines := make([]*issues_model.Comment, 0, 4)
-		if err := db.GetEngine(ctx).Where("issue_id = ? AND review_id = ? AND type = ?", issue.ID, r.ID, issues_model.CommentTypeCode).OrderBy("id").Find(&lines); err != nil {
+		lines, err := reviewLines(ctx, r)
+		if err != nil {
 			return err
 		}
 		if item == nil || item.RemoteID == 0 {
@@ -138,6 +145,23 @@ func foldLines(content string, lines []*issues_model.Comment) string {
 	return content
 }
 
+// recover the summary only when removing folded lines in reverse order gives the recorded text
+func reviewText(body string, lines []*issues_model.Comment, hash string) (string, bool) {
+	if contentHash(body) == hash {
+		return body, true
+	}
+	for _, line := range slices.Backward(lines) {
+		suffix := foldLines("", []*issues_model.Comment{line})
+		if rest, ok := strings.CutSuffix(strings.TrimSpace(body), suffix); ok {
+			body = strings.TrimSpace(rest)
+			if contentHash(body) == hash {
+				return body, true
+			}
+		}
+	}
+	return "", false
+}
+
 // updateReview sends an edit of a review's text, with the comments that went into it
 func (ex *exporter) updateReview(ctx context.Context, r *issues_model.Review, lines []*issues_model.Comment, item, parent *repo_model.GitHubSyncItem) error {
 	hash := contentHash(r.Content)
@@ -150,7 +174,8 @@ func (ex *exporter) updateReview(ctx context.Context, r *issues_model.Review, li
 			return classify(err)
 		}
 		body, _, _ := splitMarker(ex.s, gr.GetBody())
-		if contentHash(body) != item.Hash {
+		body, matched := reviewText(body, lines, item.Hash)
+		if !matched {
 			return errRestored
 		}
 		return db.WithTx(ctx, func(ctx context.Context) error {

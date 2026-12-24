@@ -162,6 +162,18 @@ func testGitHubWorkWrite(t *testing.T) {
 	assert.Equal(t, "CHANGES_REQUESTED", f.reviews[1][1].State)
 	assert.Contains(t, f.reviews[1][1].Body, "Comment on `README.md` line 1:\n\nUnchanged line")
 	assert.Contains(t, f.reviews[1][1].Body, "Line without a diff")
+	// restore the backup taken before the review was sent with its lines in the body
+	item, err := repo_model.GetGitHubSyncItemByRemote(ctx, repo.ID, repo_model.GitHubItemReview, f.reviews[1][1].ID)
+	require.NoError(t, err)
+	require.NotNil(t, item)
+	require.NoError(t, repo_model.DeleteGitHubSyncItem(ctx, item))
+	backup, err := repo_model.GetGitHubSync(ctx, repo.ID)
+	require.NoError(t, err)
+	backup.Cursor, backup.LocalCursor = 0, 0
+	require.NoError(t, repo_model.UpdateGitHubSyncCols(ctx, backup, "cursor", "local_cursor"))
+	require.Empty(t, runGitHubSync(t, repo).LastError)
+	require.Len(t, f.reviews[1], 2)
+	unittest.AssertCount(t, &issues_model.Review{IssueID: pull.IssueID}, 2)
 	verdict := unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: pull.IssueID, Type: issues_model.CommentTypeReview, Content: "Not yet"})
 	MakeRequest(t, NewRequestWithJSON(t, "PATCH", fmt.Sprintf("/api/v1/repos/user2/gh-work/issues/comments/%d", verdict.ID), &api.EditIssueCommentOption{Body: "Nearly"}).AddTokenAuth(token), http.StatusOK)
 	assert.Empty(t, runGitHubSync(t, repo).LastError)

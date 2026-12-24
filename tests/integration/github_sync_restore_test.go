@@ -35,7 +35,10 @@ func testGitHubSyncRestore(t *testing.T) {
 	post("issues/1/comments", &api.CreateIssueCommentOption{Body: "Same comment"}, http.StatusCreated)
 	post("pulls/1/reviews", &api.CreatePullReviewOptions{
 		Event: api.ReviewStateComment, Body: "Same review", CommitID: head,
-		Comments: []api.CreatePullReviewComment{{Path: "feature.txt", Body: "Same line", NewLineNum: 1}},
+		Comments: []api.CreatePullReviewComment{
+			{Path: "feature.txt", Body: "Same line", NewLineNum: 1},
+			{Path: "README.md", Body: "Outside the diff", NewLineNum: 1},
+		},
 	}, http.StatusOK)
 	require.NoError(t, queue.GetManager().FlushAll(ctx, 10*time.Second))
 	require.Empty(t, runGitHubSync(t, repo).LastError)

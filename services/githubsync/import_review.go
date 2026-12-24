@@ -53,7 +53,8 @@ func (im *importer) importReviews(ctx context.Context, issue *issues_model.Issue
 				continue
 			}
 			if kind == repo_model.GitHubItemReview {
-				if adopted, err := im.adopt(ctx, kind, localID, gr.GetID(), contentHash(body), markerSource{author: gr.GetUser().GetID(), issue: issue.ID, commit: gr.GetCommitID()}); err != nil {
+				source := markerSource{author: gr.GetUser().GetID(), issue: issue.ID, commit: gr.GetCommitID(), body: body}
+				if adopted, err := im.adopt(ctx, kind, localID, gr.GetID(), contentHash(body), source); err != nil {
 					return err
 				} else if adopted != nil {
 					continue

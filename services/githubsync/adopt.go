@@ -18,6 +18,7 @@ type markerSource struct {
 	issue  int64 // local parent of a comment or review
 	pull   bool
 	commit string
+	body   string
 }
 
 func (im *importer) adopt(ctx context.Context, kind string, localID, remoteID int64, hash string, source markerSource) (*repo_model.GitHubSyncItem, error) {
@@ -85,8 +86,18 @@ func (im *importer) matchLocal(ctx context.Context, item *repo_model.GitHubSyncI
 		review := new(issues_model.Review)
 		ok, err := query.And("issue_id = ? AND commit_id = ?", source.issue, source.commit).
 			In("type", issues_model.ReviewTypeComment, issues_model.ReviewTypeApprove, issues_model.ReviewTypeReject).Get(review)
-		if err != nil || !ok || contentHash(review.Content) != hash {
+		if err != nil || !ok {
 			return 0, err
+		}
+		item.Hash = contentHash(review.Content)
+		if item.Hash != hash {
+			lines, err := reviewLines(ctx, review)
+			if err != nil {
+				return 0, err
+			}
+			if _, matched := reviewText(source.body, lines, item.Hash); !matched {
+				return 0, nil
+			}
 		}
 		return review.ReviewerID, nil
 	default:
