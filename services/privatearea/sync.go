@@ -14,6 +14,7 @@ import (
 	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/git/gitrepo"
@@ -54,8 +55,9 @@ func SyncPublic(ctx context.Context, parent *repo_model.Repository, area *branch
 		}
 		// a commit that was public once stays public, also after a force push or a deleted branch
 		var keep strings.Builder
+		kept := make(container.Set[string]) // git refuses to update the same ref twice
 		for name, oid := range before {
-			if public["refs/"+strings.TrimPrefix(name, branchroom_service.AreaPublicRefPrefix)] != oid {
+			if public["refs/"+strings.TrimPrefix(name, branchroom_service.AreaPublicRefPrefix)] != oid && kept.Add(oid) {
 				fmt.Fprintf(&keep, "update %s%s %s\n", branchroom_service.AreaOldPublicRefPrefix, oid, oid)
 			}
 		}

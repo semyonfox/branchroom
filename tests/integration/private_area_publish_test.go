@@ -218,13 +218,15 @@ func TestPrivateAreaPublish(t *testing.T) {
 		assert.True(t, hasPublicLFS())
 		assert.True(t, unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{BaseRepoID: hidden.ID}).HasMerged)
 
-		// it stopped before it was recorded, its publisher left and the branch was rewound
+		// it stopped before it was recorded, its publisher left and the branch was rewound, together with another one at the same commit
+		requireGit(t, clone, "push", "origin", "origin/master:refs/heads/twin")
 		_, err = db.GetEngine(t.Context()).ID(claimed.ID).Cols("publisher_id", "published_unix").Update(&branchroom_model.AreaPublication{PublisherID: 9999})
 		require.NoError(t, err)
 		setMaster := func(id string) {
 			require.NoError(t, gitcmd.NewCommand("update-ref", "refs/heads/master").AddDynamicArguments(id).WithRepo(parent).RunWithStderr(t.Context()))
 		}
 		setMaster(moved)
+		require.NoError(t, gitcmd.NewCommand("update-ref", "refs/heads/twin").AddDynamicArguments(moved).WithRepo(parent).RunWithStderr(t.Context()))
 		post(page+"/publish", map[string]string{"commit_id": commitID})
 		recorded := unittest.AssertExistsAndLoadBean(t, &branchroom_model.AreaPublication{ID: claimed.ID})
 		assert.EqualValues(t, 9999, recorded.PublisherID)
