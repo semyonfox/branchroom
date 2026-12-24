@@ -61,6 +61,8 @@ PATCH /api/v1/repos/{owner}/{repo}/issues/{issue}/agent_runs/{agent_run}
 {"status": "working" | "needs_input" | "done" | "failed", "message": "…"}
 ```
 
+The optional `message` can contain up to 255 characters. Longer messages return HTTP 422.
+
 `done` and `failed` revoke the token. If the workflow ends without a report, the run becomes done when the workflow succeeded and failed otherwise.
 
 ## Limits

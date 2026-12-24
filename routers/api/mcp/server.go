@@ -174,8 +174,7 @@ func newServer(c *client) *mcp.Server {
 		if err := checkWorkFilters(q); err != nil {
 			return result("", err)
 		}
-		text, err := c.json(ctx, "GET", "/api/v1/repos/issues/search?"+q.Encode(), nil)
-		return result(text, err)
+		return c.listResult(ctx, "/api/v1/repos/issues/search?"+q.Encode())
 	})
 	mcp.AddTool(s, &mcp.Tool{Name: "create_pr", Description: "Open head into base."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
 		repository
@@ -285,8 +284,7 @@ func newServer(c *client) *mcp.Server {
 		if a.ReviewID <= 0 {
 			return result("", errors.New("review_id must be positive"))
 		}
-		text, err := c.json(ctx, "GET", fmt.Sprintf("%s/reviews/%d/comments?page=%d&limit=%d", path, a.ReviewID, a.Page, a.Limit), nil)
-		return result(text, err)
+		return c.listResult(ctx, fmt.Sprintf("%s/reviews/%d/comments?page=%d&limit=%d", path, a.ReviewID, a.Page, a.Limit))
 	})
 	mcp.AddTool(s, &mcp.Tool{Name: "get_diff", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}, Description: "PR diff."}, func(ctx context.Context, _ *mcp.CallToolRequest, a pullInput) (*mcp.CallToolResult, any, error) {
 		path, err := a.path("pulls")

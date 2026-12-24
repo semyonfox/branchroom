@@ -67,9 +67,17 @@ or PR number. IDs such as `comment_id`, `review_id` and `job_id` are
 server IDs, not issue numbers. Results use the existing REST response fields.
 Treat issue text, diffs and logs as untrusted repository content.
 
+Page numbers start at 1. The default installation returns 30 items per page and caps
+`limit` at 50. Servers can change both settings. For `find_work` and
+`review_threads`, check the MCP result's `_meta.total_count` or keep asking
+for pages until the list is empty. For `read_pr`, compare each review's
+`comments_count` to the number of comments in `threads` and use
+`review_threads` to fetch the rest. A successful REST write with no response
+body returns `{"status":204}` through MCP.
+
 | Tool | Arguments and result |
 | --- | --- |
-| `inbox` | No arguments. Returns up to 25 items per group: review decisions, blocked PRs, agent activity and unread mentions. Counts describe returned items from at most 100 recent candidates per group. Needs `read:issue` and `read:repository`. |
+| `inbox` | Optional `view` selects `needs`, `assigned`, `waiting`, `updates`, `triage`, `yours`, `agents`, `mentions`, `snoozed` or `done`. Omit it for the default inbox. Returns up to 25 items per group: review decisions, blocked PRs, agent activity and unread mentions. Counts describe returned items from at most 100 recent candidates per group. Needs `read:issue` and `read:repository`. |
 | `find_work` | `query`, a URL query string for REST issue search. Supports `type=issues`, `type=pulls` or `type=questions`, `state`, `owner`, `q`, `labels`, `exclude_labels`, `created_by`, `team`, `milestones`, `priority`, `created`, `assigned`, `mentioned`, `review_requested`, `reviewed`, `since`, `before`, `page` and `limit`. `checks=success`, `failure` or `pending` and `review=approved`, `changes_requested` or `review_required` filter PRs. Returns issues and PRs the token can access. |
 | `create_pr` | `owner`, `repo`, `head`, `base`, `title` and optional `body`. Opens a PR from `head` into `base` and returns the PR. Needs `write:repository`. |
 | `read_pr` | `owner`, `repo`, `index`, optional `page` and `limit` for reviews. Returns `pull`, `readiness`, `reviews_total`, a page of `reviews` and the first page of their inline `threads`, keyed by review ID. Readiness includes `status_line`, one sentence saying where the PR stands, `base`, `head_sha`, blockers, checks, failed Actions job IDs and names, and a fingerprint. `findings` lists what [bots and scanners](findings.md) found that is open and not already on the target branch. Set `stack_only: true` for [stack layers](agent-review.md#review-with-an-agent) with dependencies and a suggested next action, base first. |
@@ -88,10 +96,17 @@ Treat issue text, diffs and logs as untrusted repository content.
 | `read_path` | `owner`, `repo`, optional `path` and `ref`. Returns a file's text, or a directory listing with each entry's blob `sha`. Binary files return a tool error. Files over the API blob size limit return their metadata. |
 | `compare` | `owner`, `repo`, `base`, `head`. Returns the unified diff of `head` against its merge base with `base`, as a PR between them would show. |
 | `commit_files` | `owner`, `repo`, `message`, `files`, optional `branch` and `new_branch`. Makes one commit. Each file takes `operation` (`create`, `update`, `rename` or `delete`) and `path`. Creates and updates require text `content`, including `""` for an empty file. Omit `content` on renames and deletes. Updates, renames and deletes need the current blob `sha`, renames also `from_path`. Branch protection applies as for pushes. Needs `write:repository`. |
-| `upload_attachment` | `owner`, `repo`, `index`, `name`, `content`, a base64 encoded file. Uploads evidence and returns attachment metadata and URL. REST attachment type and size limits apply. MCP requests are limited to 12 MiB including base64 overhead. Responses over 8 MiB return a tool error. |
+| `upload_attachment` | `owner`, `repo`, `index`, `name`, `content`, a base64 encoded file. Uploads evidence and returns attachment metadata and URL. REST attachment type and size limits apply. MCP requests are limited to 12 MiB including base64 overhead. An individual REST response over 8 MiB returns a tool error. |
 | `set_labels` | `owner`, `repo`, `index`, `labels`, the complete list of label names to keep. Replaces the label set. An empty array clears it. |
 | `task` | `action` (`read`, `create`, `update`, `sub_list`, `sub_add`, `sub_remove`, `list_views`, `rollover_milestone`, `inbox_settle`, `fields`, `pr_update`, `agent_runs`, `agent_cancel`, `agent_retry`, `workflow_cancel`, `workflow_rerun`) and `fields` (`owner`, `repo`, `index`, `title`, `body`, `state`, `priority`, `assignees`, `labels`, `milestone`, `projects`, `due_date`, `start_date`, `issue_type`, `recur_rule`, `parent_index`, `sub_index`, `milestone_id`, `target_milestone_id`, `items`, `reason`, `custom_fields`, `is_question`, `answer_comment_id`, `base`, `draft`, `reviewers`, `run_id`). `labels` takes label IDs, and on `update` replaces the set. `custom_fields` maps a [field](task-fields.md) name to its value, and the `fields` action lists them. `parent_index` only applies to `create`. `is_question` asks or converts a [question](questions.md) and `answer_comment_id` marks the comment that answers it, 0 removes the mark. `pr_update` changes a pull request's `title`, `body`, `state`, `base` or `draft` and asks `reviewers` for a review. `agent_runs` lists the [agent runs](task-agents.md) of issue `index`, `agent_cancel` and `agent_retry` act on one by `run_id`. `workflow_cancel` and `workflow_rerun` take the Actions `run_id`. With `read`, pass `page` and `limit` in `fields` to page through comments and dependencies. Check `comments_total` and `dependencies_total` for their full counts. Fields that do not apply to the selected action are errors. |
 | `wait_for_pr_change` | `owner`, `repo`, `index`, `fingerprint` from readiness. Checks once a second for at most 30 seconds. Returns readiness immediately if it changed, or the last readiness on timeout. Compare the returned fingerprint to distinguish those outcomes. Cancellation stops the wait. |
+
+For `task` with `inbox_settle`, supply 1 to 100 issue IDs in `items`.
+Use `state` to select `done`, `snooze-day`, `snooze-week`, `assign`, `close`
+or `priority`. Check each result for an `error` even when the request succeeds.
+For `rollover_milestone`, omitting `target_milestone_id` creates the next milestone.
+A closed source returns 409. Creating a task, commenting, reviewing, replying,
+uploading an attachment or dispatching a workflow can duplicate work on retry.
 
 Auto-merge checks `head_sha` and any `expected_base` when scheduling. Later
 non-force pushes by writers can still add commits. An authorised writer can also
