@@ -783,3 +783,43 @@ func TestProcessQueueChangedPulls(t *testing.T) {
 		assertRemoved(t, entries[i].PullRequest, reason)
 	}
 }
+
+func TestMergeQueueLaterFailures(t *testing.T) {
+	state := queueBatch(t, 4, 2)
+	ctx, repo := t.Context(), state.repo
+	rule := unittest.AssertExistsAndLoadBean(t, &git_model.ProtectedBranch{RepoID: repo.ID, RuleName: state.branch})
+	rule.MergeQueue.GroupingStrategy, rule.MergeQueue.MaxEntriesToMerge = git_model.MergeQueueGroupingAllGreen, 2
+	_, err := db.GetEngine(ctx).ID(rule.ID).Cols("config").Update(rule)
+	require.NoError(t, err)
+	run := func() []*QueueEntry {
+		t.Helper()
+		require.NoError(t, processQueue(ctx, repo.ID, state.branch))
+		entries, err := GetQueue(ctx, repo, state.branch)
+		require.NoError(t, err)
+		return entries
+	}
+	entries := run()
+	require.Len(t, entries, 4)
+	setQueueCheck(t, entries[1], commitstatus.CommitStatusFailure)
+	entries = run()
+	assert.False(t, entries[2].IsBuilt(), "ALLGREEN cannot use a run built on a known failure")
+
+	setQueueCheck(t, entries[1], commitstatus.CommitStatusSuccess)
+	rule.MergeQueue.MaxEntriesToBuild = 3
+	_, err = db.GetEngine(ctx).ID(rule.ID).Cols("config").Update(rule)
+	require.NoError(t, err)
+	entries = run()
+	setQueueCheck(t, entries[0], commitstatus.CommitStatusSuccess)
+	setQueueCheck(t, entries[2], commitstatus.CommitStatusFailure)
+	setQueueCheck(t, entries[3], commitstatus.CommitStatusSuccess)
+	rule.MergeQueue.GroupingStrategy = git_model.MergeQueueGroupingHeadGreen
+	_, err = db.GetEngine(ctx).ID(rule.ID).Cols("config").Update(rule)
+	require.NoError(t, err)
+	defer setPreReceiveHook(t, repo, "exit 0")()
+	entries = run()
+	require.Len(t, entries, 2, "the next HEADGREEN group has not had its chance yet")
+	assert.Empty(t, run())
+	for i := range 4 {
+		unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{HeadBranch: fmt.Sprintf("batch-%d", i), BaseBranch: state.branch, HasMerged: true})
+	}
+}

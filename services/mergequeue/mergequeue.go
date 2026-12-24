@@ -253,11 +253,11 @@ func (s *queueState) readyGroup(ctx context.Context, base string) ([]*QueueEntry
 		state := s.checkState(statuses, required)
 		nextState := pull_model.MergeQueueStateAwaitingChecks
 		var reason issues_model.MergeQueueRemovalReason
-		canAdvance := headGreen || i == ready
+		canAdvance := util.Iif(headGreen, i < cfg.MaxEntriesToMerge, i == ready)
 		switch {
 		case state.IsSuccess():
 			nextState = pull_model.MergeQueueStateMergeable
-			if canAdvance && (!headGreen || i < cfg.MaxEntriesToMerge) {
+			if canAdvance {
 				ready = i + 1
 			}
 		case state.IsFailure() || state.IsError():
@@ -276,7 +276,7 @@ func (s *queueState) readyGroup(ctx context.Context, base string) ([]*QueueEntry
 			}
 		} else {
 			undecided = !state.IsSuccess()
-			if headGreen && i < cfg.MaxEntriesToMerge {
+			if headGreen && canAdvance {
 				failureReason = "" // with HEADGREEN, a later passing entry covers an earlier failure
 			}
 		}
@@ -440,6 +440,9 @@ func (s *queueState) buildEntries(ctx context.Context, base string) error {
 			}
 			notify_service.MergeGroupChanged(ctx, entry.Enqueuer, s.repo, entry.MergeQueueEntry, api.HookMergeGroupChecksRequested, "")
 			scheduled = true
+		}
+		if entry.State == pull_model.MergeQueueStateUnmergeable && s.rule.MergeQueue.GroupingStrategy != git_model.MergeQueueGroupingHeadGreen {
+			break
 		}
 		if entry.State == pull_model.MergeQueueStateAwaitingChecks { // passed entries free their build slot while waiting for the minimum group size
 			building++
