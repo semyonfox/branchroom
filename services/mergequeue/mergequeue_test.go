@@ -204,10 +204,11 @@ func TestMergeQueueRebuiltRun(t *testing.T) {
 		require.NoError(t, db.Insert(ctx, job))
 		return job
 	}
+	check := "ci"
 	report := func(job *actions_model.ActionRunJob, result commitstatus.CommitStatusState) {
 		require.NoError(t, git_model.NewCommitStatus(ctx, git_model.NewCommitStatusOptions{
 			Repo: state.repo, Creator: user_model.NewActionsUser(), SHA: git.MustIDFromString(first.GroupHeadSHA),
-			CommitStatus: &git_model.CommitStatus{Context: "ci", State: result, TargetURL: fmt.Sprintf("%s/actions/runs/%d/jobs/%d", state.repo.Link(), job.RunID, job.ID)},
+			CommitStatus: &git_model.CommitStatus{Context: check, State: result, TargetURL: fmt.Sprintf("%s/actions/runs/%d/jobs/%d", state.repo.Link(), job.RunID, job.ID)},
 		}))
 	}
 	previous := newJob(newRun(9000, start))
@@ -230,6 +231,23 @@ func TestMergeQueueRebuiltRun(t *testing.T) {
 	report(newJob(newRun(9004, start)), commitstatus.CommitStatusSuccess)
 	assert.Empty(t, readyGroup(t, state), "creation time precedes run ID")
 	report(newJob(newest), commitstatus.CommitStatusSuccess)
+	assert.Len(t, readyGroup(t, state), 1)
+
+	check = "gone"
+	report(older, commitstatus.CommitStatusSuccess)
+	assert.Empty(t, readyGroup(t, state), "the current run may still get to this job")
+	_, err := db.GetEngine(ctx).Table(newest).Where("id = ?", newest.ID).Update(map[string]any{"status": actions_model.StatusSuccess})
+	require.NoError(t, err)
+	assert.Len(t, readyGroup(t, state), 1, "the current run finished without this job")
+
+	state.rule.StatusCheckContexts = []string{"filtered"}
+	assert.Empty(t, readyGroup(t, state))
+	require.NoError(t, git_model.NewCommitStatus(ctx, git_model.NewCommitStatusOptions{
+		Repo: state.repo, Creator: user_model.NewActionsUser(), SHA: git.MustIDFromString(first.GroupHeadSHA),
+		CommitStatus: &git_model.CommitStatus{Context: "filtered", State: commitstatus.CommitStatusSkipped},
+	}))
+	first.ChecksStartedUnix += 2 // the same commit was queued again, its skipped check is not posted twice
+	newRun(9005, first.ChecksStartedUnix)
 	assert.Len(t, readyGroup(t, state), 1)
 }
 

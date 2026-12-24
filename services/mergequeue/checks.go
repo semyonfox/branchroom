@@ -81,11 +81,12 @@ func (s *queueState) groupChecks(ctx context.Context, built []*QueueEntry, requi
 				continue
 			}
 			statuses := slices.DeleteFunc(latest[entry.GroupHeadSHA], func(status *git_model.CommitStatus) bool {
-				return status.CreatedUnix < entry.ChecksStartedUnix || status.CreatorID == user_model.ActionsUserID &&
+				return status.CreatedUnix < entry.ChecksStartedUnix && !filteredSkip(status) || status.CreatorID == user_model.ActionsUserID &&
 					(strings.HasSuffix(status.Context, " (workflow_dispatch)") || strings.HasSuffix(status.Context, " (push)"))
 			})
-			group, runIDs := currentJobs(entry, jobs[entry.GroupHeadSHA])
-			if err := s.filterOldRuns(ctx, entry, statuses, group); err != nil {
+			group, runIDs, done := currentJobs(entry, jobs[entry.GroupHeadSHA])
+			statuses, err := s.filterOldRuns(ctx, entry, statuses, group, done)
+			if err != nil {
 				return nil, err
 			}
 			if slices.ContainsFunc(group, func(job groupJob) bool { return job.IsMatrixDeferred || job.Expanded != 0 }) {
@@ -112,6 +113,7 @@ type groupJob struct {
 	CommitSHA        string
 	Ref              string
 	Created          timeutil.TimeStamp
+	RunStatus        actions_model.Status
 	IsMatrixDeferred bool
 	Expanded         int
 }
@@ -125,7 +127,7 @@ func (s *queueState) groupJobs(ctx context.Context, shas []string) (map[string][
 		In("action_run.commit_sha", shas).
 		OrderBy("action_run.created DESC, action_run.id DESC").
 		Select("action_run.id AS run_id, action_run.workflow_id, action_run.workflow_repo_id, action_run.is_scoped_run, " +
-			"action_run.commit_sha, action_run.ref, action_run.created, action_run_job.id, action_run_job.is_matrix_deferred, " +
+			"action_run.commit_sha, action_run.ref, action_run.created, action_run.status AS run_status, action_run_job.id, action_run_job.is_matrix_deferred, " +
 			"CASE WHEN action_run_job.deferred_matrix_payload IS NULL THEN 0 ELSE 1 END AS expanded").Find(&jobs); err != nil {
 		return nil, err
 	}
@@ -136,15 +138,22 @@ func (s *queueState) groupJobs(ctx context.Context, shas []string) (map[string][
 	return bySHA, nil
 }
 
-func currentJobs(entry *QueueEntry, jobs []groupJob) ([]groupJob, container.Set[int64]) {
+// filteredSkip is posted for a required workflow that decided not to run. The same commit always gets the same answer, and only once
+func filteredSkip(status *git_model.CommitStatus) bool {
+	return status.CreatorID == user_model.ActionsUserID && status.State == commitstatus.CommitStatusSkipped && status.TargetURL == ""
+}
+
+// currentJobs also reports whether every run that answers this request has finished
+func currentJobs(entry *QueueEntry, jobs []groupJob) (current []groupJob, runs container.Set[int64], done bool) {
 	type workflow struct {
 		repoID int64
 		name   string
 		scoped bool
 	}
 	seen := make(container.Set[workflow])
-	runs := make(container.Set[int64])
-	current := slices.DeleteFunc(jobs, func(job groupJob) bool {
+	runs = make(container.Set[int64])
+	done = true
+	current = slices.DeleteFunc(jobs, func(job groupJob) bool {
 		if job.Ref != entry.GroupRef || job.Created < entry.ChecksStartedUnix || job.RunID < entry.ChecksMinRunID {
 			return true
 		}
@@ -157,13 +166,18 @@ func currentJobs(entry *QueueEntry, jobs []groupJob) ([]groupJob, container.Set[
 			seen.Add(key)
 			runs.Add(job.RunID)
 		}
-		return job.ID == 0 || !runs.Contains(job.RunID)
+		if !runs.Contains(job.RunID) {
+			return true
+		}
+		done = done && job.RunStatus.IsDone()
+		return job.ID == 0
 	})
-	return current, runs
+	return current, runs, done && len(runs) != 0
 }
 
-// a rerun can post after the same commit has been queued again
-func (s *queueState) filterOldRuns(ctx context.Context, entry *QueueEntry, statuses []*git_model.CommitStatus, jobs []groupJob) error {
+// a rerun can post after the same commit has been queued again. Its check waits for the current run,
+// unless that has finished without such a job
+func (s *queueState) filterOldRuns(ctx context.Context, entry *QueueEntry, statuses []*git_model.CommitStatus, jobs []groupJob, done bool) ([]*git_model.CommitStatus, error) {
 	byJob := make(map[int64]int64, len(jobs))
 	for _, job := range jobs {
 		byJob[job.ID] = job.RunID
@@ -175,17 +189,17 @@ func (s *queueState) filterOldRuns(ctx context.Context, entry *QueueEntry, statu
 	}
 	var discarded []*git_model.CommitStatus
 	for _, status := range statuses {
-		if status.CreatorID == user_model.ActionsUserID && !current(status) {
+		if status.CreatorID == user_model.ActionsUserID && !filteredSkip(status) && !current(status) {
 			discarded = append(discarded, status)
 		}
 	}
 	if len(discarded) == 0 {
-		return nil
+		return statuses, nil
 	}
 	// a late report may have hidden a result of the current attempt
 	history, err := db.Find[git_model.CommitStatus](ctx, &git_model.CommitStatusOptions{RepoID: s.repo.ID, SHA: entry.GroupHeadSHA, ListOptions: db.ListOptionsAll, SortType: "leastindex"})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, stale := range discarded {
 		stale.ID, stale.State, stale.TargetURL = 0, commitstatus.CommitStatusPending, ""
@@ -199,7 +213,7 @@ func (s *queueState) filterOldRuns(ctx context.Context, entry *QueueEntry, statu
 			}
 		}
 	}
-	return nil
+	return slices.DeleteFunc(statuses, func(status *git_model.CommitStatus) bool { return done && status.ID == 0 }), nil
 }
 
 func (s *queueState) checkState(statuses []*git_model.CommitStatus, required []string) commitstatus.CommitStatusState {
