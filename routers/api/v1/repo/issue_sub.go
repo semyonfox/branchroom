@@ -63,6 +63,31 @@ func issueFilters(ctx *context.APIContext) ([]int, bool) {
 }
 
 func ListSubIssues(ctx *context.APIContext) {
+	// swagger:operation GET /repos/{owner}/{repo}/issues/{index}/sub_issues issue issueListSubIssues
+	// ---
+	// summary: List visible child issues
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: owner
+	//   in: path
+	//   required: true
+	//   type: string
+	// - name: repo
+	//   in: path
+	//   required: true
+	//   type: string
+	// - name: index
+	//   in: path
+	//   required: true
+	//   type: integer
+	//   format: int64
+	// responses:
+	//   "200":
+	//     "$ref": "#/responses/IssueRefList"
+	//   default:
+	//     "$ref": "#/responses/error"
+
 	parent := getRepoIssueByIndexForDoer(ctx, ctx.PathParamInt64("index"))
 	if parent == nil {
 		return
@@ -80,6 +105,38 @@ func ListSubIssues(ctx *context.APIContext) {
 }
 
 func AddSubIssue(ctx *context.APIContext) {
+	// swagger:operation POST /repos/{owner}/{repo}/issues/{index}/sub_issues issue issueAddSubIssue
+	// ---
+	// summary: Link a child issue. Supply both owner and repo for a different repository.
+	// consumes:
+	// - application/json
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: owner
+	//   in: path
+	//   required: true
+	//   type: string
+	// - name: repo
+	//   in: path
+	//   required: true
+	//   type: string
+	// - name: index
+	//   in: path
+	//   required: true
+	//   type: integer
+	//   format: int64
+	// - name: body
+	//   in: body
+	//   required: true
+	//   schema:
+	//     "$ref": "#/definitions/AddSubIssueOption"
+	// responses:
+	//   "201":
+	//     "$ref": "#/responses/IssueRef"
+	//   default:
+	//     "$ref": "#/responses/error"
+
 	parent := getRepoIssueByIndexForDoer(ctx, ctx.PathParamInt64("index"))
 	if parent == nil {
 		return
@@ -122,6 +179,34 @@ func AddSubIssue(ctx *context.APIContext) {
 }
 
 func RemoveSubIssue(ctx *context.APIContext) {
+	// swagger:operation DELETE /repos/{owner}/{repo}/issues/{index}/sub_issues/{sub_index} issue issueRemoveSubIssue
+	// ---
+	// summary: Unlink a child issue in this repository
+	// parameters:
+	// - name: owner
+	//   in: path
+	//   required: true
+	//   type: string
+	// - name: repo
+	//   in: path
+	//   required: true
+	//   type: string
+	// - name: index
+	//   in: path
+	//   required: true
+	//   type: integer
+	//   format: int64
+	// - name: sub_index
+	//   in: path
+	//   required: true
+	//   type: integer
+	//   format: int64
+	// responses:
+	//   "204":
+	//     "$ref": "#/responses/empty"
+	//   default:
+	//     "$ref": "#/responses/error"
+
 	parent := getRepoIssueByIndexForDoer(ctx, ctx.PathParamInt64("index"))
 	if parent == nil {
 		return
@@ -143,6 +228,26 @@ func RemoveSubIssue(ctx *context.APIContext) {
 }
 
 func ListSavedViews(ctx *context.APIContext) {
+	// swagger:operation GET /repos/{owner}/{repo}/issues/saved_views issue issueListSavedViews
+	// ---
+	// summary: List visible saved issue views
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: owner
+	//   in: path
+	//   required: true
+	//   type: string
+	// - name: repo
+	//   in: path
+	//   required: true
+	//   type: string
+	// responses:
+	//   "200":
+	//     "$ref": "#/responses/SavedViewList"
+	//   default:
+	//     "$ref": "#/responses/error"
+
 	var userID int64
 	if ctx.Doer != nil {
 		userID = ctx.Doer.ID
@@ -160,6 +265,33 @@ func ListSavedViews(ctx *context.APIContext) {
 }
 
 func CreateSavedView(ctx *context.APIContext) {
+	// swagger:operation POST /repos/{owner}/{repo}/issues/saved_views issue issueCreateSavedView
+	// ---
+	// summary: Save an issue view
+	// consumes:
+	// - application/json
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: owner
+	//   in: path
+	//   required: true
+	//   type: string
+	// - name: repo
+	//   in: path
+	//   required: true
+	//   type: string
+	// - name: body
+	//   in: body
+	//   required: true
+	//   schema:
+	//     "$ref": "#/definitions/CreateSavedViewOption"
+	// responses:
+	//   "201":
+	//     "$ref": "#/responses/SavedView"
+	//   default:
+	//     "$ref": "#/responses/error"
+
 	form := web.GetForm[*api.CreateSavedViewOption](ctx)
 	if form.IsShared && !ctx.Repo.Permission.CanWrite(unit.TypeIssues) {
 		ctx.Status(http.StatusForbidden)
@@ -182,6 +314,29 @@ func CreateSavedView(ctx *context.APIContext) {
 }
 
 func DeleteSavedView(ctx *context.APIContext) {
+	// swagger:operation DELETE /repos/{owner}/{repo}/issues/saved_views/{id} issue issueDeleteSavedView
+	// ---
+	// summary: Delete a saved issue view
+	// parameters:
+	// - name: owner
+	//   in: path
+	//   required: true
+	//   type: string
+	// - name: repo
+	//   in: path
+	//   required: true
+	//   type: string
+	// - name: id
+	//   in: path
+	//   required: true
+	//   type: integer
+	//   format: int64
+	// responses:
+	//   "204":
+	//     "$ref": "#/responses/empty"
+	//   default:
+	//     "$ref": "#/responses/error"
+
 	v, err := issues_model.GetSavedViewByID(ctx, ctx.PathParamInt64("id"))
 	if err != nil {
 		ctx.APIErrorAuto(err)
@@ -203,6 +358,44 @@ func DeleteSavedView(ctx *context.APIContext) {
 }
 
 func RolloverMilestoneAPI(ctx *context.APIContext) {
+	// swagger:operation POST /repos/{owner}/{repo}/milestones/{id}/rollover issue issueRolloverMilestone
+	// ---
+	// summary: Move open issues to an existing or new milestone and close the source
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: owner
+	//   in: path
+	//   required: true
+	//   type: string
+	// - name: repo
+	//   in: path
+	//   required: true
+	//   type: string
+	// - name: id
+	//   in: path
+	//   required: true
+	//   type: integer
+	//   format: int64
+	// - name: target_milestone_id
+	//   in: query
+	//   type: integer
+	//   format: int64
+	//   minimum: 1
+	//   description: Existing open destination milestone. Omit to create the next milestone.
+	// responses:
+	//   "200":
+	//     description: Destination milestone and number of issues moved
+	//     schema:
+	//       type: object
+	//       properties:
+	//         target_milestone:
+	//           "$ref": "#/definitions/Milestone"
+	//         moved_issues:
+	//           type: integer
+	//   default:
+	//     "$ref": "#/responses/error"
+
 	if !ctx.Repo.Permission.CanWrite(unit.TypeIssues) || ctx.Repo.Repository.IsArchived {
 		ctx.Status(http.StatusForbidden)
 		return

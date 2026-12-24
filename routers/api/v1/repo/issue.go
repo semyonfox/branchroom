@@ -60,6 +60,10 @@ func SearchIssues(ctx *context.APIContext) {
 	//   in: query
 	//   description: Search string
 	//   type: string
+	// - name: priority
+	//   in: query
+	//   description: Comma-separated priorities (none, low, medium, high, urgent or 0 to 4)
+	//   type: string
 	// - name: type
 	//   in: query
 	//   description: Filter by issue type
@@ -316,6 +320,10 @@ func ListIssues(ctx *context.APIContext) {
 	// - name: q
 	//   in: query
 	//   description: search string
+	//   type: string
+	// - name: priority
+	//   in: query
+	//   description: Comma-separated priorities (none, low, medium, high, urgent or 0 to 4)
 	//   type: string
 	// - name: type
 	//   in: query

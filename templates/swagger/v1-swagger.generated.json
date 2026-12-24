@@ -6043,6 +6043,12 @@
             "in": "query"
           },
           {
+            "type": "string",
+            "description": "Comma-separated priorities (none, low, medium, high, urgent or 0 to 4)",
+            "name": "priority",
+            "in": "query"
+          },
+          {
             "enum": [
               "issues",
               "pulls",
@@ -12769,6 +12775,12 @@
             "in": "query"
           },
           {
+            "type": "string",
+            "description": "Comma-separated priorities (none, low, medium, high, urgent or 0 to 4)",
+            "name": "priority",
+            "in": "query"
+          },
+          {
             "enum": [
               "issues",
               "pulls",
@@ -13537,6 +13549,121 @@
         "responses": {
           "200": {
             "$ref": "#/responses/IssueList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/repos/{owner}/{repo}/issues/saved_views": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "issue"
+        ],
+        "summary": "List visible saved issue views",
+        "operationId": "issueListSavedViews",
+        "parameters": [
+          {
+            "type": "string",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/SavedViewList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "post": {
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "issue"
+        ],
+        "summary": "Save an issue view",
+        "operationId": "issueCreateSavedView",
+        "parameters": [
+          {
+            "type": "string",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/CreateSavedViewOption"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "$ref": "#/responses/SavedView"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/repos/{owner}/{repo}/issues/saved_views/{id}": {
+      "delete": {
+        "tags": [
+          "issue"
+        ],
+        "summary": "Delete a saved issue view",
+        "operationId": "issueDeleteSavedView",
+        "parameters": [
+          {
+            "type": "string",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "name": "id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
           },
           "default": {
             "$ref": "#/responses/error"
@@ -15810,6 +15937,142 @@
         }
       }
     },
+    "/repos/{owner}/{repo}/issues/{index}/sub_issues": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "issue"
+        ],
+        "summary": "List visible child issues",
+        "operationId": "issueListSubIssues",
+        "parameters": [
+          {
+            "type": "string",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "name": "index",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/IssueRefList"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "post": {
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "issue"
+        ],
+        "summary": "Link a child issue. Supply both owner and repo for a different repository.",
+        "operationId": "issueAddSubIssue",
+        "parameters": [
+          {
+            "type": "string",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "name": "index",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/AddSubIssueOption"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "$ref": "#/responses/IssueRef"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/repos/{owner}/{repo}/issues/{index}/sub_issues/{sub_index}": {
+      "delete": {
+        "tags": [
+          "issue"
+        ],
+        "summary": "Unlink a child issue in this repository",
+        "operationId": "issueRemoveSubIssue",
+        "parameters": [
+          {
+            "type": "string",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "name": "index",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "name": "sub_index",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "204": {
+            "$ref": "#/responses/empty"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
     "/repos/{owner}/{repo}/issues/{index}/subscriptions": {
       "get": {
         "consumes": [
@@ -17281,6 +17544,66 @@
         "responses": {
           "200": {
             "$ref": "#/responses/Milestone"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
+    "/repos/{owner}/{repo}/milestones/{id}/rollover": {
+      "post": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "issue"
+        ],
+        "summary": "Move open issues to an existing or new milestone and close the source",
+        "operationId": "issueRolloverMilestone",
+        "parameters": [
+          {
+            "type": "string",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "format": "int64",
+            "name": "id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "minimum": 1,
+            "type": "integer",
+            "format": "int64",
+            "description": "Existing open destination milestone. Omit to create the next milestone.",
+            "name": "target_milestone_id",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Destination milestone and number of issues moved",
+            "schema": {
+              "type": "object",
+              "properties": {
+                "moved_issues": {
+                  "type": "integer"
+                },
+                "target_milestone": {
+                  "$ref": "#/definitions/Milestone"
+                }
+              }
+            }
           },
           "default": {
             "$ref": "#/responses/error"
@@ -28865,6 +29188,29 @@
       },
       "x-go-package": "gitea.dev/modules/structs"
     },
+    "AddSubIssueOption": {
+      "type": "object",
+      "title": "AddSubIssueOption links an existing issue as a sub-issue.",
+      "required": [
+        "sub_issue_index"
+      ],
+      "properties": {
+        "owner": {
+          "type": "string",
+          "x-go-name": "Owner"
+        },
+        "repo": {
+          "type": "string",
+          "x-go-name": "Repo"
+        },
+        "sub_issue_index": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "SubIssueIndex"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
     "AddTimeOption": {
       "description": "AddTimeOption options for adding time to an issue",
       "type": "object",
@@ -31660,6 +32006,36 @@
             "collaboratorcommitter"
           ],
           "x-go-name": "TrustModel"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "CreateSavedViewOption": {
+      "type": "object",
+      "title": "CreateSavedViewOption creates a saved issue view.",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "is_shared": {
+          "type": "boolean",
+          "x-go-name": "IsShared"
+        },
+        "name": {
+          "type": "string",
+          "x-go-name": "Name"
+        },
+        "query": {
+          "type": "string",
+          "x-go-name": "Query"
+        },
+        "sort_type": {
+          "type": "string",
+          "x-go-name": "SortType"
+        },
+        "view_type": {
+          "type": "string",
+          "x-go-name": "ViewType"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
@@ -38723,6 +39099,48 @@
       },
       "x-go-package": "gitea.dev/modules/structs"
     },
+    "SavedView": {
+      "type": "object",
+      "title": "SavedView represents a saved issue filter/sort/view preset.",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "ID"
+        },
+        "is_shared": {
+          "type": "boolean",
+          "x-go-name": "IsShared"
+        },
+        "name": {
+          "type": "string",
+          "x-go-name": "Name"
+        },
+        "query": {
+          "type": "string",
+          "x-go-name": "Query"
+        },
+        "repo_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "RepoID"
+        },
+        "sort_type": {
+          "type": "string",
+          "x-go-name": "SortType"
+        },
+        "user_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "UserID"
+        },
+        "view_type": {
+          "type": "string",
+          "x-go-name": "ViewType"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
     "SearchResults": {
       "description": "SearchResults results of a successful search",
       "type": "object",
@@ -40562,6 +40980,21 @@
         }
       }
     },
+    "IssueRef": {
+      "description": "IssueRef",
+      "schema": {
+        "$ref": "#/definitions/IssueRef"
+      }
+    },
+    "IssueRefList": {
+      "description": "IssueRefList",
+      "schema": {
+        "type": "array",
+        "items": {
+          "$ref": "#/definitions/IssueRef"
+        }
+      }
+    },
     "IssueTemplates": {
       "description": "IssueTemplates",
       "schema": {
@@ -41082,6 +41515,21 @@
       "description": "SARIFUploadStatus",
       "schema": {
         "$ref": "#/definitions/SARIFUploadStatus"
+      }
+    },
+    "SavedView": {
+      "description": "SavedView",
+      "schema": {
+        "$ref": "#/definitions/SavedView"
+      }
+    },
+    "SavedViewList": {
+      "description": "SavedViewList",
+      "schema": {
+        "type": "array",
+        "items": {
+          "$ref": "#/definitions/SavedView"
+        }
       }
     },
     "ScopedWorkflowSourceList": {

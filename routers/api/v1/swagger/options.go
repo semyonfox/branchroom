@@ -35,6 +35,10 @@ type swaggerParameterBodies struct {
 	EditGitHookOption api.EditGitHookOption
 
 	// in:body
+	AddSubIssueOption api.AddSubIssueOption
+	// in:body
+	CreateSavedViewOption api.CreateSavedViewOption
+	// in:body
 	CreateIssueOption api.CreateIssueOption
 	// in:body
 	EditIssueOption api.EditIssueOption

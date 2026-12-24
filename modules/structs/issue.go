@@ -130,6 +130,7 @@ type IssueRef struct {
 // AddSubIssueOption links an existing issue as a sub-issue.
 // swagger:model
 type AddSubIssueOption struct {
+	// required: true
 	SubIssueIndex int64  `json:"sub_issue_index" binding:"Required"`
 	Owner         string `json:"owner,omitempty"`
 	Repo          string `json:"repo,omitempty"`
@@ -151,6 +152,7 @@ type SavedView struct {
 // CreateSavedViewOption creates a saved issue view.
 // swagger:model
 type CreateSavedViewOption struct {
+	// required: true
 	Name     string `json:"name" binding:"Required"`
 	Query    string `json:"query"`
 	SortType string `json:"sort_type"`
