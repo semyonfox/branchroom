@@ -48,7 +48,7 @@ func Init() error {
 	}
 	branchQueue.Store(worker)
 	go graceful.GetManager().RunWithCancel(worker)
-	go graceful.GetManager().RunWithShutdownContext(clearLostChecks)
+	go graceful.GetManager().RunWithShutdownContext(recoverQueues)
 	return nil
 }
 
@@ -96,14 +96,19 @@ func handleBranch(item pull_model.MergeQueueBranch) {
 }
 
 type queueState struct {
-	repo    *repo_model.Repository
-	gitRepo *git.Repository
-	rule    *git_model.ProtectedBranch
-	branch  string
-	entries []*QueueEntry
+	repo       *repo_model.Repository
+	gitRepo    *git.Repository
+	rule       *git_model.ProtectedBranch
+	branch     string
+	entries    []*QueueEntry
+	recovering bool
 }
 
 func processQueue(ctx context.Context, repoID int64, branch string) error {
+	return processBranch(ctx, repoID, branch, false)
+}
+
+func processBranch(ctx context.Context, repoID int64, branch string, recovering bool) error {
 	rows, err := pull_model.GetMergeQueueEntries(ctx, repoID, branch)
 	if err != nil || len(rows) == 0 {
 		return err
@@ -128,7 +133,7 @@ func processQueue(ctx context.Context, repoID int64, branch string) error {
 	if err := repo.LoadUnits(ctx); err != nil {
 		return err
 	}
-	state := &queueState{repo: repo, gitRepo: gitRepo, rule: rule, branch: branch, entries: entries}
+	state := &queueState{repo: repo, gitRepo: gitRepo, rule: rule, branch: branch, entries: entries, recovering: recovering}
 	if err := state.dropStaleEntries(ctx); err != nil || len(state.entries) == 0 {
 		return err
 	}
@@ -222,6 +227,11 @@ func (s *queueState) readyGroup(ctx context.Context, base string) ([]*QueueEntry
 	checks, err := s.groupChecks(ctx, built, required)
 	if err != nil {
 		return nil, err
+	}
+	if s.recovering && checks != nil && s.rule.MergeQueue.MaxEntriesToBuild > 0 {
+		if err := s.resumeChecks(ctx, built, checks); err != nil {
+			return nil, err
+		}
 	}
 	if s.batches() {
 		return s.readyBatches(ctx, built, required, checks)

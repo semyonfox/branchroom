@@ -5,6 +5,7 @@ package mergequeue
 
 import (
 	"context"
+	"time"
 
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
@@ -12,50 +13,50 @@ import (
 	pull_model "gitea.dev/models/pull"
 	"gitea.dev/modules/globallock"
 	"gitea.dev/modules/log"
+	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/timeutil"
+	webhook_module "gitea.dev/modules/webhook"
+	notify_service "gitea.dev/services/notify"
 
 	"xorm.io/builder"
 )
 
-// clearLostChecks finds entries that a restart stopped between saving "awaiting checks" and starting the checks.
-// invalidating them lets the next pass build and announce them again
-func clearLostChecks(ctx context.Context) {
-	branches, err := pull_model.GetMergeQueueBranches(ctx, builder.Gt{"checks_started_unix": 0})
+func recoverQueues(ctx context.Context) {
+	branches, err := pull_model.GetMergeQueueBranches(ctx, builder.NewCond())
 	if err != nil {
 		log.Error("GetMergeQueueBranches: %v", err)
 		return
 	}
 	for _, branch := range branches {
 		if err := globallock.LockAndDo(ctx, pull_model.MergeQueueLockKey(branch.RepoID, branch.Branch), func(ctx context.Context) error {
-			return clearLostChecksOfBranch(ctx, branch)
+			return processBranch(ctx, branch.RepoID, branch.Branch, true)
 		}); err != nil {
-			log.Error("clearLostChecks of repo %d branch %s: %v", branch.RepoID, branch.Branch, err)
+			log.Error("Recover merge queue of repo %d branch %s: %v", branch.RepoID, branch.Branch, err)
 		}
-		addToQueue(branch.RepoID, branch.Branch)
 	}
 }
 
-func clearLostChecksOfBranch(ctx context.Context, branch pull_model.MergeQueueBranch) error {
-	entries, err := pull_model.GetMergeQueueEntries(ctx, branch.RepoID, branch.Branch)
-	if err != nil {
-		return err
-	}
-	for _, entry := range entries {
-		if entry.State != pull_model.MergeQueueStateAwaitingChecks || entry.ChecksStartedUnix == 0 {
+// replay a lost request on the original commit without extending the deadline
+func (s *queueState) resumeChecks(ctx context.Context, built []*QueueEntry, checks map[string][]*git_model.CommitStatus) error {
+	cutoff := timeutil.TimeStampNow().AddDuration(-time.Duration(s.rule.MergeQueue.CheckResponseTimeoutMinutes) * time.Minute)
+	base := built[0].BaseSHA
+	for _, entry := range built {
+		if !hasChecks(entry) {
 			continue
 		}
-		if reported, err := db.Exist[git_model.CommitStatus](ctx, builder.Eq{"repo_id": entry.RepoID, "sha": entry.GroupHeadSHA}.And(builder.Gte{"created_unix": entry.ChecksStartedUnix})); err != nil {
-			return err
-		} else if reported {
+		event := *entry.MergeQueueEntry
+		event.BaseSHA, base = base, entry.GroupHeadSHA
+		if entry.State != pull_model.MergeQueueStateAwaitingChecks || entry.ChecksStartedUnix <= cutoff || len(checks[entry.GroupHeadSHA]) != 0 {
 			continue
 		}
-		if started, err := db.Exist[actions_model.ActionRun](ctx, builder.Eq{"repo_id": entry.RepoID, "commit_sha": entry.GroupHeadSHA}.And(builder.Gte{"created": entry.ChecksStartedUnix})); err != nil {
+		started, err := db.Exist[actions_model.ActionRun](ctx, builder.Eq{
+			"repo_id": s.repo.ID, "commit_sha": entry.GroupHeadSHA, "ref": entry.GroupRef, "trigger_event": webhook_module.HookEventMergeGroup,
+		}.And(builder.Gte{"created": entry.ChecksStartedUnix}))
+		if err != nil {
 			return err
-		} else if started {
-			continue
 		}
-		entry.State, entry.ChecksStartedUnix = pull_model.MergeQueueStateQueued, 0
-		if err := pull_model.UpdateMergeQueueEntry(ctx, entry); err != nil {
-			return err
+		if !started {
+			notify_service.MergeGroupChanged(ctx, entry.Enqueuer, s.repo, &event, api.HookMergeGroupChecksRequested, "")
 		}
 	}
 	return nil

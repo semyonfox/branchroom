@@ -245,8 +245,9 @@ func TestProcessQueueBuildFailuresAndDisabledPulls(t *testing.T) {
 
 type mergeQueueEvents struct {
 	notify_service.NullNotifier
-	branch string
-	log    []string
+	branch    string
+	log       []string
+	requested []string
 }
 
 func (events *mergeQueueEvents) PullRequestMergeQueueChanged(_ctx context.Context, _doer *user_model.User, pr *issues_model.PullRequest, action api.HookIssueAction, reason issues_model.MergeQueueRemovalReason) {
@@ -256,6 +257,9 @@ func (events *mergeQueueEvents) PullRequestMergeQueueChanged(_ctx context.Contex
 }
 
 func (events *mergeQueueEvents) MergeGroupChanged(_ctx context.Context, _doer *user_model.User, _repo *repo_model.Repository, entry *pull_model.MergeQueueEntry, action api.HookMergeGroupAction, reason string) {
+	if entry.BaseBranch == events.branch && action == api.HookMergeGroupChecksRequested {
+		events.requested = append(events.requested, entry.GroupHeadSHA)
+	}
 	if entry.BaseBranch == events.branch && action == api.HookMergeGroupDestroyed {
 		events.log = append(events.log, fmt.Sprintf("%d %s", entry.PullID, reason))
 	}
@@ -662,4 +666,38 @@ func TestMergeQueueBatchChanges(t *testing.T) {
 	state.rule.MergeQueue.MaxEntriesToMerge = 1
 	setQueueCheckNow(t, last, last.Enqueuer, commitstatus.CommitStatusSuccess)
 	assert.Empty(t, readyGroup(t, state), "a smaller limit needs a check on the new batch head")
+}
+
+func TestMergeQueueRestart(t *testing.T) {
+	ctx := t.Context()
+	state := queueBatch(t, 2, 1)
+	repo := state.repo
+	require.NoError(t, processQueue(ctx, repo.ID, state.branch))
+	entries, err := GetQueue(ctx, repo, state.branch)
+	require.NoError(t, err)
+	require.Len(t, entries, 2)
+	head := entries[1]
+	require.NoError(t, db.Insert(ctx, &actions_model.ActionRun{
+		RepoID: repo.ID, Index: 9001, CommitSHA: head.GroupHeadSHA, Ref: head.GroupRef, TriggerEvent: "push",
+	}))
+	require.NoError(t, git_model.NewCommitStatus(ctx, git_model.NewCommitStatusOptions{
+		Repo: repo, Creator: user_model.NewActionsUser(), SHA: git.MustIDFromString(head.GroupHeadSHA),
+		CommitStatus: &git_model.CommitStatus{Context: "ci / build (push)", State: commitstatus.CommitStatusSuccess},
+	}))
+	events := &mergeQueueEvents{branch: state.branch}
+	notify_service.RegisterNotifier(events)
+	defer func() { events.branch = "" }()
+	require.NoError(t, processBranch(ctx, repo.ID, state.branch, true))
+	assert.Equal(t, []string{head.GroupHeadSHA}, events.requested, "a push run cannot replace the lost merge_group event")
+
+	setQueueCheck(t, head, commitstatus.CommitStatusSuccess)
+	defer setPreReceiveHook(t, repo, "exit 0")()
+	require.NoError(t, processBranch(ctx, repo.ID, state.branch, true))
+	actual, err := git.GetBranchCommitID(ctx, repo, state.branch)
+	require.NoError(t, err)
+	assert.Equal(t, head.GroupHeadSHA, actual)
+	assert.Len(t, events.requested, 1)
+	for _, entry := range entries {
+		assert.False(t, git.IsReferenceExist(ctx, repo, entry.GroupRef))
+	}
 }
