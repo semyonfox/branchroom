@@ -283,7 +283,7 @@ func (s *queueState) readyGroup(ctx context.Context, base string) ([]*QueueEntry
 	}
 	group := built[:min(ready, cfg.MaxEntriesToMerge)]
 	if failureReason == issues_model.MergeQueueRemovedChecksFailed {
-		if waiting, err := s.secondTry(ctx, built[failedAt], failedStatuses, required); err != nil || waiting {
+		if waiting, err := s.secondTry(ctx, built[failedAt], failedStatuses); err != nil || waiting {
 			return group, err
 		}
 	}

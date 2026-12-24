@@ -16,6 +16,7 @@ import (
 	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
@@ -25,7 +26,7 @@ import (
 )
 
 func (s *queueState) checkRuns(ctx context.Context, entry *QueueEntry) ([]*actions_model.ActionRun, error) {
-	runs, err := db.Find[actions_model.ActionRun](ctx, actions_model.FindRunOptions{RepoID: s.repo.ID, CommitSHA: entry.GroupHeadSHA, TriggerEvent: webhook_module.HookEventMergeGroup})
+	runs, err := db.Find[actions_model.ActionRun](ctx, actions_model.FindRunOptions{RepoID: s.repo.ID, CommitSHA: entry.GroupHeadSHA, Ref: entry.GroupRef, TriggerEvent: webhook_module.HookEventMergeGroup})
 	if err != nil {
 		return nil, fmt.Errorf("checkRuns: %w", err)
 	}
@@ -34,8 +35,15 @@ func (s *queueState) checkRuns(ctx context.Context, entry *QueueEntry) ([]*actio
 
 // secondTry runs the failed jobs of an entry once more before anyone is blamed for them.
 // It is true while that second try has yet to give a result.
-func (s *queueState) secondTry(ctx context.Context, entry *QueueEntry, statuses []*git_model.CommitStatus, required []string) (bool, error) {
-	waiting, err := s.rerunFailed(ctx, entry, statuses, required)
+func (s *queueState) secondTry(ctx context.Context, entry *QueueEntry, statuses []*git_model.CommitStatus) (bool, error) {
+	runs, err := s.failedRuns(ctx, entry, statuses)
+	if err != nil || len(runs) == 0 {
+		return false, err
+	}
+	if s.rule.MergeQueue.MaxEntriesToBuild == 0 {
+		return true, nil
+	}
+	waiting, err := s.rerunFailed(ctx, entry, runs)
 	if err != nil || !waiting {
 		return false, err
 	}
@@ -46,8 +54,27 @@ func (s *queueState) secondTry(ctx context.Context, entry *QueueEntry, statuses 
 	return true, pull_model.UpdateMergeQueueEntry(ctx, entry.MergeQueueEntry)
 }
 
-func (s *queueState) failedTwice(ctx context.Context, entry *QueueEntry) (bool, error) {
-	runs, err := s.checkRuns(ctx, entry)
+func (s *queueState) failedRuns(ctx context.Context, entry *QueueEntry, statuses []*git_model.CommitStatus) ([]*actions_model.ActionRun, error) {
+	ids := container.Set[int64]{}
+	for _, status := range statuses {
+		if !status.State.IsFailure() && !status.State.IsError() && !status.State.IsWarning() {
+			continue
+		}
+		if status.CreatorID != user_model.ActionsUserID {
+			return nil, nil // only another system can run that check again
+		}
+		if id, _, ok := status.ParseGiteaActionsTargetURL(ctx); ok {
+			ids.Add(id)
+		}
+	}
+	runs, err := actions_model.GetRunsByRepoAndID(ctx, s.repo.ID, ids.Values())
+	return slices.DeleteFunc(runs, func(run *actions_model.ActionRun) bool {
+		return run.CommitSHA != entry.GroupHeadSHA || run.Ref != entry.GroupRef || run.TriggerEvent != string(webhook_module.HookEventMergeGroup) || run.Created < entry.ChecksStartedUnix
+	}), err
+}
+
+func (s *queueState) failedTwice(ctx context.Context, entry *QueueEntry, statuses []*git_model.CommitStatus) (bool, error) {
+	runs, err := s.failedRuns(ctx, entry, statuses)
 	if err != nil {
 		return false, err
 	}
@@ -61,17 +88,7 @@ func (s *queueState) failedTwice(ctx context.Context, entry *QueueEntry) (bool, 
 	return false, nil
 }
 
-func (s *queueState) rerunFailed(ctx context.Context, entry *QueueEntry, statuses []*git_model.CommitStatus, required []string) (bool, error) {
-	if slices.ContainsFunc(statuses, func(status *git_model.CommitStatus) bool {
-		return status.CreatorID != user_model.ActionsUserID && (status.State.IsFailure() || status.State.IsError()) &&
-			(len(required) == 0 || slices.ContainsFunc(required, func(name string) bool { return pull_service.RequiredContextMatcher(name)(status.Context) }))
-	}) {
-		return false, nil // only another system can run that check again
-	}
-	runs, err := s.checkRuns(ctx, entry)
-	if err != nil {
-		return false, err
-	}
+func (s *queueState) rerunFailed(ctx context.Context, entry *QueueEntry, runs []*actions_model.ActionRun) (bool, error) {
 	var waiting bool
 	for _, run := range runs {
 		if attempt, has, err := run.GetLatestAttempt(ctx); err != nil {

@@ -83,7 +83,7 @@ func (s *queueState) readyBatches(ctx context.Context, built []*QueueEntry, requ
 	last := failed[len(failed)-1]
 	wasSplit := last.State == pull_model.MergeQueueStateQueued
 	if reason == issues_model.MergeQueueRemovedChecksFailed && !wasSplit {
-		if waiting, err := s.secondTry(ctx, last, failedStatuses, required); err != nil || waiting {
+		if waiting, err := s.secondTry(ctx, last, failedStatuses); err != nil || waiting {
 			return group, err
 		}
 	}
@@ -94,7 +94,7 @@ func (s *queueState) readyBatches(ctx context.Context, built []*QueueEntry, requ
 	switch {
 	case len(failed) == 1 && wasSplit: // everything before it passed, so the failure is its own
 		if s.checkState(failedStatuses, required).IsFailure() {
-			if twice, err := s.failedTwice(ctx, last); err != nil {
+			if twice, err := s.failedTwice(ctx, last, failedStatuses); err != nil {
 				return nil, err
 			} else if twice {
 				return group, s.dropEntry(ctx, ready, reason, "")

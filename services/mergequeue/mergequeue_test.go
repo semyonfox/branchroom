@@ -497,10 +497,16 @@ func testMergeQueueSecondTry(t *testing.T, result actions_model.Status) {
 		_, err := db.GetEngine(t.Context()).ID(run.LatestAttemptID).Cols("status").Update(attempt)
 		require.NoError(t, err)
 	}
+	optional := *run
+	optional.ID, optional.Index, optional.WorkflowID, optional.LatestAttemptID, optional.Status = 0, 9001, "optional.yaml", 0, result
+	require.NoError(t, db.Insert(t.Context(), &optional))
+	otherJob := *job
+	otherJob.ID, otherJob.RunID, otherJob.RunAttemptID = 0, optional.ID, 0
+	require.NoError(t, db.Insert(t.Context(), &otherJob))
 	report := func(status commitstatus.CommitStatusState) {
 		require.NoError(t, git_model.NewCommitStatus(t.Context(), git_model.NewCommitStatusOptions{
 			Repo: state.repo, Creator: user_model.NewActionsUser(), SHA: git.MustIDFromString(first.GroupHeadSHA),
-			CommitStatus: &git_model.CommitStatus{Context: "ci", State: status},
+			CommitStatus: &git_model.CommitStatus{Context: "ci", State: status, TargetURL: fmt.Sprintf("%s/actions/runs/%d/jobs/%d", state.repo.Link(), run.ID, job.ID)},
 		}))
 	}
 	require.NoError(t, git_model.NewCommitStatus(t.Context(), git_model.NewCommitStatusOptions{
@@ -514,12 +520,19 @@ func testMergeQueueSecondTry(t *testing.T, result actions_model.Status) {
 	assert.Empty(t, readyGroup(t, state))
 	assert.Equal(t, 1, attempts(), "the rest of the run has to finish first")
 	state.rule.MergeQueue.CheckResponseTimeoutMinutes = 30
-	waiting, err := state.secondTry(t.Context(), first, nil, nil)
+	checks, err := state.groupChecks(t.Context(), state.entries, state.rule.StatusCheckContexts)
+	require.NoError(t, err)
+	waiting, err := state.secondTry(t.Context(), first, checks[first.GroupHeadSHA])
 	require.NoError(t, err)
 	assert.False(t, waiting, "but not longer than checks may take")
 	state.rule.MergeQueue.CheckResponseTimeoutMinutes = 180
 
+	assert.Zero(t, unittest.GetCount(t, &actions_model.ActionRunAttempt{RunID: optional.ID}), "an unrelated workflow must not be rerun")
 	setStatus(result)
+	state.rule.MergeQueue.MaxEntriesToBuild = 0
+	assert.Empty(t, readyGroup(t, state))
+	assert.Equal(t, 1, attempts(), "builds are paused")
+	state.rule.MergeQueue.MaxEntriesToBuild = 1
 	assert.Empty(t, readyGroup(t, state))
 	assert.Equal(t, 2, attempts())
 	report(commitstatus.CommitStatusFailure)
@@ -527,6 +540,7 @@ func testMergeQueueSecondTry(t *testing.T, result actions_model.Status) {
 	unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueEntry{ID: first.ID, State: pull_model.MergeQueueStateAwaitingChecks})
 
 	run = unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{ID: run.ID})
+	job = unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunJob{RunID: run.ID, RunAttemptID: run.LatestAttemptID})
 	setStatus(result)
 	report(commitstatus.CommitStatusFailure)
 	readyGroup(t, state)
