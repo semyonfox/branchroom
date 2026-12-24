@@ -1417,23 +1417,23 @@ func Routes(limiter *common.RateLimiter) (rest, mcp *web.Router) {
 					m.Get("", repo.ListEnvironments)
 					m.Group("/{environment}", func() {
 						m.Combo("").Get(repo.GetEnvironment).
-							Put(reqAdmin(), reqNotAgent(envAgentRefusal), bind(api.CreateOrUpdateEnvironmentOption{}), repo.CreateOrUpdateEnvironment).
-							Delete(reqAdmin(), reqNotAgent(envAgentRefusal), repo.DeleteEnvironment)
+							Put(mustNotBeArchived, reqAdmin(), reqNotAgent(envAgentRefusal), bind(api.CreateOrUpdateEnvironmentOption{}), repo.CreateOrUpdateEnvironment).
+							Delete(mustNotBeArchived, reqAdmin(), reqNotAgent(envAgentRefusal), repo.DeleteEnvironment)
 						m.Combo("/values").Get(reqWriteScope(auth_model.AccessTokenScopeCategoryRepository), repo.PullEnvironmentValues).
-							Patch(reqAdmin(), reqNotAgent(envAgentRefusal), bind(api.ChangeEnvironmentValuesOption{}), repo.ChangeEnvironmentValues)
+							Patch(mustNotBeArchived, reqAdmin(), reqNotAgent(envAgentRefusal), bind(api.ChangeEnvironmentValuesOption{}), repo.ChangeEnvironmentValues)
 						m.Get("/revisions", reqRepoWriter(unit.TypeActions), repo.ListEnvironmentRevisions)
-						m.Post("/rollback", reqAdmin(), reqNotAgent(envAgentRefusal), bind(api.RollbackEnvironmentOption{}), repo.RollbackEnvironment)
+						m.Post("/rollback", mustNotBeArchived, reqAdmin(), reqNotAgent(envAgentRefusal), bind(api.RollbackEnvironmentOption{}), repo.RollbackEnvironment)
 						m.Get("/access", reqAdmin(), repo.ListEnvironmentAccess)
 						m.Combo("/tokens").Get(reqAdmin(), repo.ListEnvironmentTokens).
-							Post(reqAdmin(), reqNotAgent(envAgentRefusal), bind(api.CreateEnvironmentTokenOption{}), repo.CreateEnvironmentToken)
+							Post(mustNotBeArchived, reqAdmin(), reqNotAgent(envAgentRefusal), bind(api.CreateEnvironmentTokenOption{}), repo.CreateEnvironmentToken)
 						m.Delete("/tokens/{id}", reqAdmin(), reqNotAgent(envAgentRefusal), repo.DeleteEnvironmentToken)
 					})
 				}, reqToken(), reqRepoReader(unit.TypeActions))
 				m.Group("/actions/runs/{run}/pending_deployments", func() {
 					m.Get("", repo.ListPendingDeployments)
-					m.Post("", reqRepoWriter(unit.TypeActions), bind(api.ReviewPendingDeploymentsOption{}), repo.ReviewPendingDeployments)
+					m.Post("", mustNotBeArchived, reqRepoWriter(unit.TypeActions), bind(api.ReviewPendingDeploymentsOption{}), repo.ReviewPendingDeployments)
 				}, reqToken(), reqRepoReader(unit.TypeActions))
-				m.Put("/previews/{id}", reqToken(), bind(api.ReportPreviewOption{}), repo.ReportPreview)
+				m.Put("/previews/{id}", reqToken(), mustNotBeArchived, bind(api.ReportPreviewOption{}), repo.ReportPreview)
 
 				m.Group("/actions/jobs", func() {
 					m.Get("/{job_id}", repo.GetWorkflowJob)
