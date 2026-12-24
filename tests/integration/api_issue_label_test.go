@@ -300,6 +300,12 @@ func TestAPIReplaceIssueLabelsWithLabelNames(t *testing.T) {
 	if assert.Len(t, apiLabels, 1) {
 		assert.Equal(t, label.Name, apiLabels[0].Name)
 	}
+	for _, labels := range [][]any{nil, {"missing-label"}, {999999}, {5}, {1.5}} {
+		MakeRequest(t, NewRequestWithJSON(t, "PUT", urlStr, api.IssueLabelsOption{Labels: labels}).AddTokenAuth(token), http.StatusUnprocessableEntity)
+	}
+	unittest.AssertExistsAndLoadBean(t, &issues_model.IssueLabel{IssueID: issue.ID, LabelID: label.ID})
+	MakeRequest(t, NewRequestWithJSON(t, "PUT", urlStr, api.IssueLabelsOption{Labels: []any{}}).AddTokenAuth(token), http.StatusOK)
+	unittest.AssertCount(t, &issues_model.IssueLabel{IssueID: issue.ID}, 0)
 }
 
 func TestAPIRepoLabelsMilestonesNeedIssuesOrPullsRead(t *testing.T) {

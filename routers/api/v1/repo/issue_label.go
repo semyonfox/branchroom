@@ -302,7 +302,12 @@ func prepareForReplaceOrAdd(ctx *context.APIContext, form api.IssueLabelsOption)
 		rv := reflect.ValueOf(label)
 		switch rv.Kind() {
 		case reflect.Float64:
-			labelIDs = append(labelIDs, int64(rv.Float()))
+			id := int64(rv.Float())
+			if id <= 0 || float64(id) != rv.Float() {
+				ctx.APIError(http.StatusUnprocessableEntity, "label IDs must be positive integers")
+				return nil, nil, errors.New("invalid label ID")
+			}
+			labelIDs = append(labelIDs, id)
 		case reflect.String:
 			labelNames = append(labelNames, rv.String())
 		default:
@@ -348,5 +353,9 @@ func prepareForReplaceOrAdd(ctx *context.APIContext, form api.IssueLabelsOption)
 		return nil, nil, err
 	}
 
-	return issue, labels, err
+	if !validIssueLabels(ctx, form.Labels, labels) {
+		ctx.APIError(http.StatusUnprocessableEntity, "provide existing repository or organisation labels, or [] to clear them")
+		return nil, nil, errors.New("invalid labels")
+	}
+	return issue, labels, nil
 }
