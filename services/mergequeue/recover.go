@@ -7,15 +7,11 @@ import (
 	"context"
 	"time"
 
-	actions_model "gitea.dev/models/actions"
-	"gitea.dev/models/db"
-	git_model "gitea.dev/models/git"
 	pull_model "gitea.dev/models/pull"
 	"gitea.dev/modules/globallock"
 	"gitea.dev/modules/log"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/timeutil"
-	webhook_module "gitea.dev/modules/webhook"
 	notify_service "gitea.dev/services/notify"
 
 	"xorm.io/builder"
@@ -37,7 +33,7 @@ func recoverQueues(ctx context.Context) {
 }
 
 // replay a lost request on the original commit without extending the deadline
-func (s *queueState) resumeChecks(ctx context.Context, built []*QueueEntry, checks map[string][]*git_model.CommitStatus) error {
+func (s *queueState) resumeChecks(ctx context.Context, built []*QueueEntry, checks map[string]groupResult) error {
 	cutoff := timeutil.TimeStampNow().AddDuration(-time.Duration(s.rule.MergeQueue.CheckResponseTimeoutMinutes) * time.Minute)
 	base := built[0].BaseSHA
 	for _, entry := range built {
@@ -46,18 +42,11 @@ func (s *queueState) resumeChecks(ctx context.Context, built []*QueueEntry, chec
 		}
 		event := *entry.MergeQueueEntry
 		event.BaseSHA, base = base, entry.GroupHeadSHA
-		if entry.State != pull_model.MergeQueueStateAwaitingChecks || entry.ChecksStartedUnix <= cutoff || len(checks[entry.GroupHeadSHA]) != 0 {
+		result := checks[entry.GroupHeadSHA]
+		if entry.State != pull_model.MergeQueueStateAwaitingChecks || entry.ChecksStartedUnix <= cutoff || len(result.statuses) != 0 || len(result.runIDs) != 0 {
 			continue
 		}
-		started, err := db.Exist[actions_model.ActionRun](ctx, builder.Eq{
-			"repo_id": s.repo.ID, "commit_sha": entry.GroupHeadSHA, "ref": entry.GroupRef, "trigger_event": webhook_module.HookEventMergeGroup,
-		}.And(builder.Gte{"created": entry.ChecksStartedUnix}))
-		if err != nil {
-			return err
-		}
-		if !started {
-			notify_service.MergeGroupChanged(ctx, entry.Enqueuer, s.repo, &event, api.HookMergeGroupChecksRequested, "")
-		}
+		notify_service.MergeGroupChanged(ctx, entry.Enqueuer, s.repo, &event, api.HookMergeGroupChecksRequested, "")
 	}
 	return nil
 }

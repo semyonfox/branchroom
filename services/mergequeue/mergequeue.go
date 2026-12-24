@@ -247,10 +247,10 @@ func (s *queueState) readyGroup(ctx context.Context, base string) ([]*QueueEntry
 	var ready, failedAt int
 	var undecided bool // a failure behind an entry without a result may be that entry's fault
 	var failureReason issues_model.MergeQueueRemovalReason
-	var failedStatuses []*git_model.CommitStatus
+	var failedChecks groupResult
 	for i, entry := range built {
-		statuses := checks[entry.GroupHeadSHA]
-		state := s.checkState(statuses, required)
+		result := checks[entry.GroupHeadSHA]
+		state := s.checkState(result.statuses, required)
 		nextState := pull_model.MergeQueueStateAwaitingChecks
 		var reason issues_model.MergeQueueRemovalReason
 		canAdvance := util.Iif(headGreen, i < cfg.MaxEntriesToMerge, i == ready)
@@ -263,7 +263,7 @@ func (s *queueState) readyGroup(ctx context.Context, base string) ([]*QueueEntry
 		case state.IsFailure() || state.IsError():
 			reason = issues_model.MergeQueueRemovedChecksFailed
 		default:
-			if expired, err := s.timedOut(ctx, entry); err != nil {
+			if expired, err := s.timedOut(ctx, entry, result); err != nil {
 				return nil, err
 			} else if expired {
 				reason = issues_model.MergeQueueRemovedChecksTimeout
@@ -272,7 +272,7 @@ func (s *queueState) readyGroup(ctx context.Context, base string) ([]*QueueEntry
 		if reason != "" {
 			nextState = pull_model.MergeQueueStateUnmergeable
 			if failureReason == "" && canAdvance && !undecided {
-				failedAt, failureReason, failedStatuses = i, reason, statuses
+				failedAt, failureReason, failedChecks = i, reason, result
 			}
 		} else {
 			undecided = !state.IsSuccess()
@@ -289,7 +289,7 @@ func (s *queueState) readyGroup(ctx context.Context, base string) ([]*QueueEntry
 	}
 	group := built[:min(ready, cfg.MaxEntriesToMerge)]
 	if failureReason == issues_model.MergeQueueRemovedChecksFailed {
-		if waiting, err := s.secondTry(ctx, built[failedAt], failedStatuses); err != nil || waiting {
+		if waiting, err := s.secondTry(ctx, built[failedAt], failedChecks); err != nil || waiting {
 			return group, err
 		}
 	}
@@ -309,7 +309,8 @@ func (s *queueState) invalidateFrom(ctx context.Context, index int) error {
 		}
 		notifyGroupDestroyed(ctx, s.repo, entry.Enqueuer, entry.MergeQueueEntry, "invalidated")
 		entry.State = pull_model.MergeQueueStateQueued
-		entry.BaseSHA, entry.GroupHeadSHA, entry.GroupRef, entry.ChecksStartedUnix = "", "", "", 0
+		entry.BaseSHA, entry.GroupHeadSHA, entry.GroupRef = "", "", ""
+		entry.ChecksStartedUnix, entry.ChecksMinRunID = 0, 0
 		if err := pull_model.UpdateMergeQueueEntry(ctx, entry.MergeQueueEntry); err != nil {
 			return err
 		}
@@ -429,11 +430,9 @@ func (s *queueState) buildEntries(ctx context.Context, base string) error {
 				addToQueue(s.repo.ID, s.branch)
 				continue
 			}
-			entry.State, entry.ChecksStartedUnix = pull_model.MergeQueueStateAwaitingChecks, timeutil.TimeStampNow()
-			if err := pull_model.UpdateMergeQueueEntry(ctx, entry.MergeQueueEntry); err != nil {
+			if err := s.requestChecks(ctx, entry, base); err != nil {
 				return err
 			}
-			notify_service.MergeGroupChanged(ctx, entry.Enqueuer, s.repo, entry.MergeQueueEntry, api.HookMergeGroupChecksRequested, "")
 			scheduled = true
 		}
 		if entry.State == pull_model.MergeQueueStateUnmergeable && s.rule.MergeQueue.GroupingStrategy != git_model.MergeQueueGroupingHeadGreen {

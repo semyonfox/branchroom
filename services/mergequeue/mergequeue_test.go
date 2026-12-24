@@ -166,6 +166,55 @@ func TestMergeQueueStaleChecks(t *testing.T) {
 	assert.Len(t, readyGroup(t, state), 1)
 }
 
+func TestMergeQueueRebuiltRun(t *testing.T) {
+	ctx := t.Context()
+	state := queueWithPendingChecks(t)
+	state.entries = state.entries[:1]
+	first := state.entries[0]
+	state.rule.EnableStatusCheck = true
+	state.rule.MergeQueue = git_model.DefaultMergeQueueConfig(repo_model.DefaultPullRequestsConfig())
+	defer timeutil.MockSet(time.Now().Add(-time.Second))()
+	start := timeutil.TimeStampNow()
+	newRun := func(index int64, created timeutil.TimeStamp) *actions_model.ActionRun {
+		run := &actions_model.ActionRun{RepoID: state.repo.ID, Index: index, WorkflowID: "ci.yaml", Ref: first.GroupRef, CommitSHA: first.GroupHeadSHA, TriggerEvent: "merge_group", Created: created}
+		_, err := db.GetEngine(ctx).NoAutoTime().Insert(run)
+		require.NoError(t, err)
+		return run
+	}
+	newJob := func(run *actions_model.ActionRun) *actions_model.ActionRunJob {
+		job := &actions_model.ActionRunJob{RunID: run.ID, RepoID: state.repo.ID, CommitSHA: first.GroupHeadSHA}
+		require.NoError(t, db.Insert(ctx, job))
+		return job
+	}
+	report := func(job *actions_model.ActionRunJob, result commitstatus.CommitStatusState) {
+		require.NoError(t, git_model.NewCommitStatus(ctx, git_model.NewCommitStatusOptions{
+			Repo: state.repo, Creator: user_model.NewActionsUser(), SHA: git.MustIDFromString(first.GroupHeadSHA),
+			CommitStatus: &git_model.CommitStatus{Context: "ci", State: result, TargetURL: fmt.Sprintf("%s/actions/runs/%d/jobs/%d", state.repo.Link(), job.RunID, job.ID)},
+		}))
+	}
+	previous := newJob(newRun(9000, start))
+	require.NoError(t, state.requestBatchChecks(ctx, state.entries, first.BaseSHA))
+	first.MergeQueueEntry = unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueEntry{ID: first.ID})
+	report(previous, commitstatus.CommitStatusSuccess)
+	assert.Empty(t, readyGroup(t, state), "the new request has no run yet")
+
+	older := newJob(newRun(9001, start))
+	current := newJob(newRun(9002, start))
+	report(current, commitstatus.CommitStatusPending)
+	require.Empty(t, readyGroup(t, state))
+	report(older, commitstatus.CommitStatusSuccess)
+	assert.Empty(t, readyGroup(t, state), "the older run finished last")
+	report(current, commitstatus.CommitStatusSuccess)
+	assert.Len(t, readyGroup(t, state), 1)
+
+	newest := newRun(9003, start+1)
+	assert.Empty(t, readyGroup(t, state), "the newest run has no jobs yet")
+	report(newJob(newRun(9004, start)), commitstatus.CommitStatusSuccess)
+	assert.Empty(t, readyGroup(t, state), "creation time precedes run ID")
+	report(newJob(newest), commitstatus.CommitStatusSuccess)
+	assert.Len(t, readyGroup(t, state), 1)
+}
+
 func TestMergeQueueAllGreen(t *testing.T) {
 	state := queueWithPendingChecks(t)
 	first, next := state.entries[0], state.entries[1]

@@ -512,6 +512,7 @@ func prepareBranchroomMigrationTasks() []*migration {
 		newMigration(31, "Add private areas", v29.AddPrivateAreas),
 		newMigration(32, "Add questions", v29.AddQuestions),
 		newMigration(33, "Add dev environment links", v29.AddRepositoryDevLinks),
+		newMigration(34, "Track merge queue check requests", v29.AddMergeQueueCheckRequests),
 	}
 }
 

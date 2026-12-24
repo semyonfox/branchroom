@@ -14,10 +14,8 @@ import (
 	issues_model "gitea.dev/models/issues"
 	pull_model "gitea.dev/models/pull"
 	user_model "gitea.dev/models/user"
-	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
-	notify_service "gitea.dev/services/notify"
 )
 
 // a batch is a run of built entries where only the last one has its own checks
@@ -30,18 +28,18 @@ func hasChecks(entry *QueueEntry) bool {
 	return entry.ChecksStartedUnix != 0
 }
 
-func (s *queueState) readyBatches(ctx context.Context, built []*QueueEntry, required []string, checks map[string][]*git_model.CommitStatus) ([]*QueueEntry, error) {
+func (s *queueState) readyBatches(ctx context.Context, built []*QueueEntry, required []string, checks map[string]groupResult) ([]*QueueEntry, error) {
 	cfg := s.rule.MergeQueue
 	var ready, start int
 	var failed []*QueueEntry
-	var failedStatuses []*git_model.CommitStatus
+	var failedChecks groupResult
 	var reason issues_model.MergeQueueRemovalReason
 	for i, entry := range built {
 		if !hasChecks(entry) {
 			continue
 		}
-		statuses := checks[entry.GroupHeadSHA]
-		state := s.checkState(statuses, required)
+		result := checks[entry.GroupHeadSHA]
+		state := s.checkState(result.statuses, required)
 		batch, inOrder := built[start:i+1], start == ready && failed == nil
 		start = i + 1
 		nextState := pull_model.MergeQueueStateAwaitingChecks
@@ -57,7 +55,7 @@ func (s *queueState) readyBatches(ctx context.Context, built []*QueueEntry, requ
 		case state.IsFailure() || state.IsError():
 			batchReason = issues_model.MergeQueueRemovedChecksFailed
 		default:
-			if expired, err := s.timedOut(ctx, entry); err != nil {
+			if expired, err := s.timedOut(ctx, entry, result); err != nil {
 				return nil, err
 			} else if expired {
 				batchReason = issues_model.MergeQueueRemovedChecksTimeout
@@ -66,7 +64,7 @@ func (s *queueState) readyBatches(ctx context.Context, built []*QueueEntry, requ
 		if batchReason != "" {
 			nextState = util.Iif(entry.State == pull_model.MergeQueueStateQueued, entry.State, pull_model.MergeQueueStateUnmergeable)
 			if inOrder {
-				failed, reason, failedStatuses = batch, batchReason, statuses
+				failed, reason, failedChecks = batch, batchReason, result
 			}
 		}
 		if entry.State != nextState {
@@ -83,10 +81,11 @@ func (s *queueState) readyBatches(ctx context.Context, built []*QueueEntry, requ
 	last := failed[len(failed)-1]
 	wasSplit := last.State == pull_model.MergeQueueStateQueued
 	if reason == issues_model.MergeQueueRemovedChecksFailed && !wasSplit {
-		if waiting, err := s.secondTry(ctx, last, failedStatuses); err != nil || waiting {
+		if waiting, err := s.secondTry(ctx, last, failedChecks); err != nil || waiting {
 			return group, err
 		}
 	}
+	failedStatuses := failedChecks.statuses
 	silent, err := s.noCheckStarted(ctx, last, failedStatuses)
 	if err != nil {
 		return nil, err
@@ -94,7 +93,7 @@ func (s *queueState) readyBatches(ctx context.Context, built []*QueueEntry, requ
 	switch {
 	case len(failed) == 1 && wasSplit: // everything before it passed, so the failure is its own
 		if s.checkState(failedStatuses, required).IsFailure() {
-			if twice, err := s.failedTwice(ctx, last, failedStatuses); err != nil {
+			if twice, err := s.failedTwice(ctx, failedChecks); err != nil {
 				return nil, err
 			} else if twice {
 				return group, s.dropEntry(ctx, ready, reason, "")
@@ -166,14 +165,9 @@ func (s *queueState) splitBatch(ctx context.Context, batch []*QueueEntry) error 
 
 // requestBatchChecks tests the last entry of a batch. Path filters have to see every change since base
 func (s *queueState) requestBatchChecks(ctx context.Context, batch []*QueueEntry, base string) error {
-	last := batch[len(batch)-1]
-	last.State, last.ChecksStartedUnix = pull_model.MergeQueueStateAwaitingChecks, timeutil.TimeStampNow()
-	if err := pull_model.UpdateMergeQueueEntry(ctx, last.MergeQueueEntry); err != nil {
+	if err := s.requestChecks(ctx, batch[len(batch)-1], base); err != nil {
 		return err
 	}
-	event := *last.MergeQueueEntry
-	event.BaseSHA = base
-	notify_service.MergeGroupChanged(ctx, last.Enqueuer, s.repo, &event, api.HookMergeGroupChecksRequested, "")
 	addToQueue(s.repo.ID, s.branch)
 	return nil
 }
