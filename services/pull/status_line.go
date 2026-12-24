@@ -106,7 +106,16 @@ func GetStatusLine(ctx context.Context, doer *user_model.User, pr *issues_model.
 
 	code := firstBlocker(r.Blockers)
 	if code == "" && r.LeftQueue != "" {
-		return line, line.sayLeftQueue(ctx, doer, r)
+		if err := line.sayLeftQueue(ctx, doer, r); err != nil {
+			return nil, err
+		}
+		if failing := failingChecks(r.Statuses); len(failing) > 0 {
+			line.say("optional_failing", checkNames(failing))
+		}
+		if r.RunsToApprove {
+			line.say("runs_need_approval")
+		}
+		return line, nil
 	}
 	if code == "" {
 		line.Blocking = false
@@ -350,7 +359,7 @@ func (r *Readiness) loadStatusFacts(ctx context.Context, pr *issues_model.PullRe
 			r.After = below[i].Index
 		}
 	}
-	if len(r.Blockers) == 0 && !r.Queued {
+	if len(r.Blockers) == 0 && !r.Queued && pb != nil && pb.RequireMergeQueue {
 		if err := r.loadLeftQueue(ctx, pr); err != nil {
 			return fmt.Errorf("loadStatusFacts: %w", err)
 		}
