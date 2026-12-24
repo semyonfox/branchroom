@@ -37,6 +37,7 @@ import (
 	"gitea.dev/services/context"
 	"gitea.dev/services/convert"
 	"gitea.dev/services/forms"
+	"gitea.dev/services/handover"
 	"gitea.dev/services/mailer"
 	org_service "gitea.dev/services/org"
 	"gitea.dev/services/privatearea"
@@ -376,6 +377,29 @@ func RegenerateBotToken(ctx *context.Context) {
 	}
 }
 
+func SetBotTokenResponsible(ctx *context.Context) {
+	u := getTargetBot(ctx)
+	if u == nil {
+		return
+	}
+	token, err := auth.GetAccessTokenByID(ctx, ctx.FormInt64("id"), u.ID)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	person, err := branchroom_model.SetTokenSponsor(ctx, token.ID, ctx.FormString("sponsor"))
+	if errors.Is(err, util.ErrInvalidArgument) {
+		ctx.JSONErrorWithField(ctx.Tr("settings.token_responsible_invalid"), "sponsor")
+		return
+	} else if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	audit.Record(ctx, audit_model.UserAccessTokenResponsible, u, "token", token.Name, "person", person)
+	ctx.Flash.Success(ctx.Tr("settings.token_responsible_changed", person, token.Name))
+	ctx.JSONRedirect("")
+}
+
 func BotSSHKeysPost(ctx *context.Context) {
 	if u := getTargetBot(ctx); u != nil {
 		user_setting.SSHKeysPost(ctx, u, setting.AppSubURL+"/-/admin/users/"+strconv.FormatInt(u.ID, 10))
@@ -424,6 +448,14 @@ func EditUser(ctx *context.Context) {
 	}
 	emails, err := user_model.GetEmailAddresses(ctx, u.ID)
 	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	if ctx.Data["GitBlocked"], err = user_model.IsGitBlocked(ctx, u); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	if ctx.Data["Holdings"], err = handover.FindHoldings(ctx, u); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
@@ -540,6 +572,7 @@ func EditUserPost(ctx *context.Context) {
 		Visibility:              optional.Some(form.Visibility),
 		Language:                optional.Some(form.Language),
 		UserType:                optional.Some(userType),
+		GitBlocked:              optional.Some(form.GitBlocked),
 	}
 
 	if err := user_service.UpdateUser(ctx, u, opts); err != nil {

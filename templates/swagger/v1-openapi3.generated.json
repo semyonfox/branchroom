@@ -7641,6 +7641,11 @@
             "type": "string",
             "x-go-name": "LoginName"
           },
+          "git_blocked": {
+            "description": "Whether nobody can use Git on the repositories this user owns",
+            "type": "boolean",
+            "x-go-name": "GitBlocked"
+          },
           "max_repo_creation": {
             "description": "Maximum number of repositories the user can create",
             "format": "int64",

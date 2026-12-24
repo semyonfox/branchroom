@@ -132,7 +132,7 @@ func FindResponsibleTokens(ctx context.Context, u *user_model.User) ([]*auth_mod
 	err := db.GetEngine(ctx).Select("access_token.*").
 		Join("INNER", "branchroom_token_identity", "branchroom_token_identity.token_id = access_token.id").
 		Where("access_token.uid <> ?", u.ID).
-		And(builder.Eq{"LOWER(branchroom_token_identity.sponsor)": u.LowerName}).
+		And("branchroom_token_identity.sponsor_id = ?", u.ID).
 		Asc("access_token.id").Find(&tokens)
 	return tokens, err
 }

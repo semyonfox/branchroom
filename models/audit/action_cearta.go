@@ -9,6 +9,8 @@ var (
 	UserSignInFailPassword = define("user:authentication:fail:password", "Failed password sign-in for user {scope}. Repeats within a minute are left out.")
 	UserOffboard           = define("user:offboard", "Ended all access of user {scope}. Kinds of access that could not be ended: {failed}.")
 
+	UserGitBlocked = define("user:git_blocked", "Changed whether Git access to the repositories of user {scope} is blocked to {blocked}.")
+
 	RepositoryPublicAccess = define("repository:public_access:update", "Changed public access of repository {scope}: {access}.")
 
 	RepositoryReportReaderAdd    = define("repository:report_reader:add", "Let user {person} read the private reports of repository {scope}.")
@@ -22,6 +24,8 @@ var (
 	PrivateAreaPersonRemove = define("repository:private_area:person:remove", "Removed {person} from private area {area} of repository {repository}.")
 	PrivateAreaPublish      = define("repository:private_area:publish", "Published pull request {pull_request} of private area {area} to repository {repository} as {commit}.")
 	PrivateAreaDelete       = define("repository:private_area:delete", "Deleted private area {area} of repository {repository}.")
+
+	UserAccessTokenResponsible = define("user:accesstoken:responsible", "Made {person} responsible for access token {token} of user {scope}.")
 
 	UserPackageVisibility         = define("user:package:visibility", "Package {package} of user {scope} is now {visibility} to people who can't read its repository.")
 	OrganizationPackageVisibility = define("organization:package:visibility", "Package {package} of organization {scope} is now {visibility} to people who can't read its repository.")

@@ -132,6 +132,11 @@ func GetAccessTokenBySHA(ctx context.Context, token string) (*AccessToken, error
 			if t.ExpiresUnix.IsExpired() {
 				return nil, util.NewNotExistErrorf("access token has expired")
 			}
+			if unanswered, err := branchroom_model.FindUnansweredTokens(ctx, t.ID); err != nil {
+				return nil, err
+			} else if len(unanswered) > 0 {
+				return nil, util.NewNotExistErrorf("nobody is responsible for this agent any more")
+			}
 			return &t, nil
 		}
 	}

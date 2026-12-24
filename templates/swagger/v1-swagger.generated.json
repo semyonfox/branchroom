@@ -33766,6 +33766,11 @@
           "x-go-name": "MaxRepoCreation"
         },
         "must_change_password": {
+        "git_blocked": {
+          "description": "Whether nobody can use Git on the repositories this user owns",
+          "type": "boolean",
+          "x-go-name": "GitBlocked"
+        },
           "description": "Whether the user must change password on next login",
           "type": "boolean",
           "x-go-name": "MustChangePassword"

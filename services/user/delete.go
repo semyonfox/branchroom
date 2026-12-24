@@ -76,6 +76,9 @@ func deleteUser(ctx context.Context, u *user_model.User, purge bool) (err error)
 	if _, err = e.Where(builder.In("token_id", builder.Select("id").From("access_token").Where(builder.Eq{"uid": u.ID}))).Delete(new(branchroom_model.TokenIdentity)); err != nil {
 		return err
 	}
+	if err = branchroom_model.ForgetSponsor(ctx, u.ID); err != nil {
+		return err
+	}
 	if err = branchroom_model.RevokeGrantsOfDeleted(ctx, branchroom_model.SubjectTypeUser, u.ID); err != nil {
 		return err
 	}

@@ -72,6 +72,8 @@ type EditUserOption struct {
 	AllowCreateOrganization *bool `json:"allow_create_organization"`
 	// Whether the user has restricted access privileges
 	Restricted *bool `json:"restricted"`
+	// Whether nobody can use Git on the repositories this user owns
+	GitBlocked *bool `json:"git_blocked"`
 	// User visibility level: public, limited, or private
 	Visibility VisibilityString `json:"visibility" binding:"In(,public,limited,private)"`
 	// The user type

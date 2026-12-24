@@ -6,6 +6,7 @@ package user
 import (
 	"context"
 	"fmt"
+	"strconv"
 
 	audit_model "gitea.dev/models/audit"
 	auth_model "gitea.dev/models/auth"
@@ -61,6 +62,7 @@ type UpdateOptions struct {
 	EmailNotificationsPreference optional.Option[string]
 	SetLastLogin                 bool
 	RepoAdminChangeTeamAccess    optional.Option[bool]
+	GitBlocked                   optional.Option[bool]
 }
 
 func UpdateUser(ctx context.Context, u *user_model.User, opts *UpdateOptions) error {
@@ -68,6 +70,10 @@ func UpdateUser(ctx context.Context, u *user_model.User, opts *UpdateOptions) er
 
 	oldIsActive, oldIsRestricted, oldIsAdmin, oldVisibility, oldType := u.IsActive, u.IsRestricted, u.IsAdmin, u.Visibility, u.Type
 	oldRepoAdminChangeTeamAccess := u.RepoAdminChangeTeamAccess
+	wasBlocked, err := user_model.IsGitBlocked(ctx, u)
+	if err != nil {
+		return err
+	}
 
 	if opts.KeepEmailPrivate.Has() {
 		u.KeepEmailPrivate = opts.KeepEmailPrivate.Value()
@@ -199,6 +205,15 @@ func UpdateUser(ctx context.Context, u *user_model.User, opts *UpdateOptions) er
 
 	if err := user_model.UpdateUserCols(ctx, u, cols...); err != nil {
 		return err
+	}
+
+	if opts.GitBlocked.Has() {
+		if blocked := opts.GitBlocked.Value(); blocked != wasBlocked {
+			if err := user_model.SetUserSetting(ctx, u.ID, user_model.SettingsKeyGitBlocked, strconv.FormatBool(blocked)); err != nil {
+				return err
+			}
+			audit.Record(ctx, audit_model.UserGitBlocked, u, "blocked", blocked)
+		}
 	}
 
 	if u.IsActive != oldIsActive {

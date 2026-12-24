@@ -57,6 +57,7 @@ type AdminEditUserForm struct {
 	AllowGitHook            bool
 	AllowCreateOrganization bool
 	ProhibitLogin           bool
+	GitBlocked              bool
 	Reset2FA                bool `form:"reset_2fa"`
 	Visibility              structs.VisibleType
 }

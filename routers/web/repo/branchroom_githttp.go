@@ -387,7 +387,11 @@ func authorizeBranchroomGitHTTPIdentity(ctx *context.Context, tokenAuthorized fu
 		branchroomGitHTTPNotFound(ctx)
 		return branchroomGitHTTPAuthorization{}, false
 	}
-	if !owner.IsOrganization() && !owner.IsActive {
+	if blocked, err := user_model.IsGitBlocked(ctx, owner); err != nil {
+		log.Error("Cearta Git HTTP owner lookup failed")
+		branchroomGitHTTPServerError(ctx)
+		return branchroomGitHTTPAuthorization{}, false
+	} else if blocked {
 		branchroomGitHTTPNotFound(ctx)
 		return branchroomGitHTTPAuthorization{}, false
 	}

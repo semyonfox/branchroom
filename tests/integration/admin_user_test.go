@@ -273,7 +273,7 @@ func TestAdminBotUser(t *testing.T) {
 		panel := NewHTMLParser(t, resp.Body)
 		assert.NotEmpty(t, panel.Find("#new-access-token-value").Text())
 		assert.Equal(t, 1, panel.Find(`[data-clipboard-target="#new-access-token-value"]`).Length())
-		assert.Equal(t, tokenURL, panel.Find("form.form-fetch-action").AttrOr("action", ""))
+		assert.Equal(t, tokenURL, panel.Find("form[data-global-init=initAccessTokenForm]").AttrOr("action", ""))
 		assert.Equal(t, 1, unittest.GetCount(t, &auth_model.AccessToken{UID: bot.ID}))
 
 		resp = session.MakeRequest(t, NewRequestWithValues(t, "POST", "/-/admin/users/2/access_tokens", map[string]string{
