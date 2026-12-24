@@ -50,7 +50,7 @@ func (im *importer) run(ctx context.Context) error {
 	for {
 		opts := &github.IssueListByRepoOptions{State: "all", Sort: "updated", Direction: "asc", ListOptions: github.ListOptions{PerPage: perPage, Page: page}}
 		if im.s.Cursor > 0 {
-			opts.Since = since
+			opts.Since = since.Add(-time.Second) // include writes and retries in the cursor second
 		}
 		issues, _, err := im.client.Issues.ListByRepo(ctx, im.s.Owner, im.s.Name, opts)
 		if err != nil {
@@ -58,6 +58,9 @@ func (im *importer) run(ctx context.Context) error {
 		}
 		next := since
 		for _, gi := range issues {
+			if gi.GetUpdatedAt().Time.Before(since) {
+				continue
+			}
 			if err := im.importIssue(ctx, gi); err != nil {
 				// the cursor stays at this item, so the next run tries it again before anything newer
 				im.s.Cursor = timeutil.TimeStamp(gi.GetUpdatedAt().Unix())
@@ -357,7 +360,7 @@ func saveHistory(ctx context.Context, posterID, issueID, commentID int64, oldCon
 func (im *importer) importComments(ctx context.Context, issue *issues_model.Issue, number int, since timeutil.TimeStamp) error {
 	opts := &github.IssueListCommentsOptions{Sort: new("created"), Direction: new("asc"), ListOptions: github.ListOptions{PerPage: perPage}}
 	if since > 0 {
-		opts.Since = new(since.AsTime())
+		opts.Since = since.Add(-1).AsTimePtr()
 	}
 	for {
 		comments, resp, err := im.client.Issues.ListComments(ctx, im.s.Owner, im.s.Name, number, opts)

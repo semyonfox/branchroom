@@ -67,6 +67,8 @@ type fakeGitHub struct {
 	slow    bool           // answers 429 without saying more, like a proxy in front of GitHub
 	calls   map[string]int // requests by what they are for
 	stall   func(r *http.Request)
+	fault   string
+	status  int
 }
 
 // fakeLine is a review comment on a line

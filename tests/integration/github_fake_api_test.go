@@ -34,6 +34,10 @@ func (f *fakeGitHub) api(w http.ResponseWriter, r *http.Request) {
 		redirect("/api/v3/repositories/" + strconv.FormatInt(f.id, 10) + strings.TrimPrefix(path, was) + "?" + r.URL.RawQuery)
 		return
 	}
+	if f.fault != "" && path == prefix+f.fault {
+		http.Error(w, http.StatusText(f.status), f.status)
+		return
+	}
 	var out any
 	status := http.StatusOK
 	var body map[string]any
@@ -78,7 +82,7 @@ func (f *fakeGitHub) api(w http.ResponseWriter, r *http.Request) {
 		}
 		found := []any{}
 		for _, i := range issues {
-			if !i.Updated.Before(since(r)) && f.gone[i.Number] == 0 {
+			if i.Updated.After(since(r)) && f.gone[i.Number] == 0 {
 				found = append(found, f.issueJSON(i))
 			}
 		}
@@ -277,7 +281,7 @@ func (f *fakeGitHub) api(w http.ResponseWriter, r *http.Request) {
 		case parts[0] == "issues" && sub == "comments" && r.Method == http.MethodGet:
 			found := []any{}
 			for id := int64(1000); id <= f.nextID; id++ {
-				if n := f.notes[id]; n != nil && n.Issue == number && !n.Updated.Before(since(r)) {
+				if n := f.notes[id]; n != nil && n.Issue == number && n.Updated.After(since(r)) {
 					found = append(found, f.noteJSON(n))
 				}
 			}
@@ -325,7 +329,7 @@ func (f *fakeGitHub) api(w http.ResponseWriter, r *http.Request) {
 		case parts[0] == "pulls" && sub == "comments" && r.Method == http.MethodGet:
 			found := []any{}
 			for _, id := range slices.Sorted(maps.Keys(f.lines)) {
-				if l := f.lines[id]; l.Issue == number && !l.Updated.Before(since(r)) {
+				if l := f.lines[id]; l.Issue == number && l.Updated.After(since(r)) {
 					found = append(found, f.lineJSON(l))
 				}
 			}

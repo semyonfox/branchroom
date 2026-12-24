@@ -69,7 +69,7 @@ func testGitHubSyncDiscussions(t *testing.T) {
 	// both sides edit the same issue: the newer edit wins and the older one stays in the edit history here
 	MakeRequest(t, NewRequestWithJSON(t, "PATCH", fmt.Sprintf("/api/v1/repos/user2/gh-all/issues/%d", local.Index), &api.EditIssueOption{Body: new("Edited here")}).AddTokenAuth(token), http.StatusCreated)
 	f.edit(func(f *fakeGitHub) {
-		f.clock = time.Now().Add(time.Minute) // GitHub's edit is the later one
+		f.clock = time.Now().Truncate(time.Second).Add(time.Minute) // GitHub's edit is the later one
 		f.issues[1].Body, f.issues[1].Updated = "Edited on GitHub", f.clock
 	})
 	runGitHubSync(t, repo)
@@ -81,7 +81,13 @@ func testGitHubSyncDiscussions(t *testing.T) {
 	assert.Equal(t, "Edited on GitHub", f.issues[1].Body, "GitHub's newer edit is not overwritten")
 
 	// a crash after GitHub stored a comment but before it was recorded here does not send it twice
-	f.edit(func(f *fakeGitHub) { f.dropped = true })
+	loseReply := func() {
+		f.edit(func(f *fakeGitHub) {
+			f.dropped = true
+			f.clock = f.clock.Add(-time.Second) // the write lands in the same second as the previous update
+		})
+	}
+	loseReply()
 	MakeRequest(t, NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/user2/gh-all/issues/%d/comments", local.Index), &api.CreateIssueCommentOption{Body: "Sent once"}).AddTokenAuth(token), http.StatusCreated)
 	require.NoError(t, githubsync.Run(ctx, repo.ID))
 	runGitHubSync(t, repo)
@@ -113,7 +119,9 @@ func testGitHubSyncDiscussions(t *testing.T) {
 	MakeRequest(t, NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/user2/gh-all/pulls/%d/reviews", pull.Index), &api.CreatePullReviewOptions{Event: api.ReviewStateApproved, Body: "Ship it"}).AddTokenAuth(token), http.StatusOK)
 	review := unittest.AssertExistsAndLoadBean(t, &issues_model.Review{IssueID: pull.ID, Type: issues_model.ReviewTypeApprove})
 	require.NoError(t, db.Insert(ctx, &branchroom_model.AgentAction{Kind: "review", TargetID: review.ID, Agent: "helper-bot"}))
+	loseReply()
 	pause(0)
+	runGitHubSync(t, repo)
 	s = runGitHubSync(t, repo)
 	assert.Empty(t, s.LastError)
 	require.Len(t, f.reviews[2], 1)
@@ -122,6 +130,21 @@ func testGitHubSyncDiscussions(t *testing.T) {
 	runGitHubSync(t, repo)
 	assert.Len(t, f.reviews[2], 1)
 	unittest.AssertCount(t, &issues_model.Review{IssueID: pull.ID}, 1) // our own review is not copied back
+
+	f.commit("another", head, "another.txt", "y")
+	require.Empty(t, runGitHubSync(t, repo).LastError)
+	loseReply()
+	MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/gh-all/pulls", &api.CreatePullRequestOption{
+		Head: "another", Base: "main", Title: "Opened here",
+	}).AddTokenAuth(token), http.StatusCreated)
+	runGitHubSync(t, repo)
+	assert.Empty(t, runGitHubSync(t, repo).LastError)
+	require.Len(t, f.issues, 3)
+	assert.Equal(t, "another", f.issues[3].Head)
+	unittest.AssertCount(t, &issues_model.PullRequest{BaseRepoID: repo.ID}, 2)
+	left, err := repo_model.FindPendingGitHubSyncItems(ctx, repo.ID)
+	require.NoError(t, err)
+	assert.Empty(t, left)
 }
 
 func testGitHubSyncEdits(t *testing.T) {

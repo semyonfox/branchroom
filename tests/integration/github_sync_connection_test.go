@@ -57,6 +57,27 @@ func testGitHubSyncFailures(t *testing.T) {
 	assert.Empty(t, s.LastError)
 	unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{RepoID: repo.ID, Index: 1})
 
+	f.edit(func(f *fakeGitHub) {
+		f.addIssue(2, "Before", mona)
+		f.addIssue(3, "Interrupted", mona)
+		f.addNote(3, "Retry this comment", mona)
+		f.addIssue(4, "After", mona)
+		f.fault, f.status = "/issues/3/comments", http.StatusServiceUnavailable
+	})
+	assert.Contains(t, runGitHubSync(t, repo).LastError, "503")
+	unittest.AssertNotExistsBean(t, &issues_model.Issue{RepoID: repo.ID, Index: 4})
+	f.edit(func(f *fakeGitHub) { f.status = http.StatusTooManyRequests })
+	s = runGitHubSync(t, repo)
+	assert.Contains(t, s.LastError, "rate limited")
+	assert.True(t, s.PausedUntil.AsTime().After(time.Now()))
+	f.edit(func(f *fakeGitHub) { f.fault = "" })
+	s.PausedUntil = 0
+	require.NoError(t, repo_model.UpdateGitHubSyncCols(t.Context(), s, "paused_until"))
+	assert.Empty(t, runGitHubSync(t, repo).LastError)
+	unittest.AssertCount(t, &issues_model.Issue{RepoID: repo.ID}, 4)
+	issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{RepoID: repo.ID, Index: 3})
+	unittest.AssertCount(t, &issues_model.Comment{IssueID: issue.ID, Content: "Retry this comment"}, 1)
+
 	// polling GitHub costs none of the token owner's hourly limit while nothing changes
 	runGitHubSync(t, repo)
 	f.edit(func(f *fakeGitHub) { f.counted = 0 })

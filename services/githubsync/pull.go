@@ -184,7 +184,7 @@ func (im *importer) importPull(ctx context.Context, issue *issues_model.Issue, n
 	}
 	opts := &github.PullRequestListCommentsOptions{Sort: "created", Direction: "asc", ListOptions: github.ListOptions{PerPage: perPage}}
 	if since > 0 {
-		opts.Since = since.AsTime()
+		opts.Since = since.Add(-1).AsTime()
 	}
 	for {
 		comments, resp, err := im.client.PullRequests.ListComments(ctx, im.s.Owner, im.s.Name, number, opts)
