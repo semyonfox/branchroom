@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"gitea.dev/modules/json"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -264,4 +266,57 @@ func TestCLIUsage(t *testing.T) {
 			t.Errorf("%s returned %d, stdout length %d, stderr %q", args, code, len(out), diag)
 		}
 	}
+}
+
+func TestCLIResponseCodes(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv(envToken, "test")
+	var status atomic.Int32
+	t.Setenv(envHost, testServer(t, map[string]http.HandlerFunc{
+		"/": func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Retry-After", "23")
+			reply(int(status.Load()), `{"message":"request failed"}`)(w, r)
+		},
+	}))
+	for httpCode, want := range map[int]int{401: 3, 403: 4, 404: 5, 409: 6, 429: 1, 503: 1} {
+		status.Store(int32(httpCode))
+		for _, cmd := range []string{"auth status --json", "inbox --json", "--repo a/b issue view 1 --json"} {
+			code, out, diag := cliOutput(t, strings.Fields(cmd)...)
+			assert.Equal(t, want, code, "%s HTTP %d", cmd, httpCode)
+			if strings.HasPrefix(cmd, "auth") {
+				assert.True(t, json.Valid([]byte(out)))
+			} else {
+				assert.Empty(t, out)
+			}
+			if httpCode == 429 {
+				assert.Contains(t, diag+out, "23")
+			}
+		}
+	}
+	t.Setenv(envToken, "")
+	code, _, _ := cliOutput(t, "inbox")
+	assert.Equal(t, exitAuth, code)
+}
+
+func TestCLIReadiness(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv(envToken, "test")
+	t.Setenv(envHost, testServer(t, map[string]http.HandlerFunc{
+		"GET /api/v1/repos/a/b/pulls/{id}":        reply(200, `{"number":1,"state":"open","title":"patch","base":{"ref":"main"}}`),
+		"GET /api/v1/repos/a/b/pulls/2/readiness": reply(200, `{"ready":true}`),
+		"GET /api/v1/repos/a/b/pulls/3/readiness": reply(200, `{"ready":true,"head_sha":"abc1234","base":"main"}`),
+		"POST /api/v1/repos/a/b/pulls/{id}/merge": func(w http.ResponseWriter, r *http.Request) {
+			t.Error("unsafe merge attempted")
+		},
+	}))
+	code, out, _ := cliOutput(t, "--repo", "a/b", "pr", "view", "1", "--json")
+	assert.Equal(t, 0, code)
+	assert.JSONEq(t, `{"pull_request":{"number":1,"state":"open","title":"patch","base":{"ref":"main"}},"readiness":null}`, out)
+	for _, id := range []string{"1", "2"} {
+		code, _, diag := cliOutput(t, "--repo", "a/b", "pr", "merge", id)
+		assert.Equal(t, 1, code)
+		assert.Contains(t, diag, "readiness")
+	}
+	code, _, _ = cliOutput(t, "--repo", "a/b", "pr", "merge", "3", "--head", "0000000")
+	assert.Equal(t, 6, code)
 }

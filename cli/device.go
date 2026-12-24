@@ -66,6 +66,12 @@ func oauthPost(ctx context.Context, serverURL, path string, form url.Values, out
 		return fmt.Errorf("oauthPost: %w", err)
 	}
 	if resp.StatusCode != http.StatusOK {
+		if resp.StatusCode == http.StatusTooManyRequests {
+			return errors.New(rateLimitMessage(resp))
+		}
+		if resp.StatusCode >= 500 {
+			return fmt.Errorf("%s answered the sign-in with HTTP %d", serverURL, resp.StatusCode)
+		}
 		e := &oauthError{}
 		if json.Unmarshal(data, e) == nil && e.Code != "" {
 			return e

@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -89,7 +90,12 @@ func (e *apiError) exitCode() int {
 		return exitPermission
 	case http.StatusNotFound:
 		return exitNotFound
-	case http.StatusConflict, http.StatusMethodNotAllowed, http.StatusUnprocessableEntity:
+	case http.StatusMethodNotAllowed:
+		if e.Message == "User not allowed to merge PR" {
+			return exitPermission
+		}
+		return exitBlocked
+	case http.StatusConflict, http.StatusUnprocessableEntity:
 		return exitBlocked
 	}
 	return exitError1
@@ -121,7 +127,9 @@ func (c *client) do(ctx context.Context, method, path string, body io.Reader, he
 	if req.Header.Get("Content-Type") == "" && body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	req.Header.Set("Accept", "application/json")
+	if req.Header.Get("Accept") == "" {
+		req.Header.Set("Accept", "application/json")
+	}
 	req.Header.Set("User-Agent", name+"/"+version)
 	// only send the token to its own server, never to a redirect or download host elsewhere
 	if sameServer(target, c.host.URL) && c.host.Token != "" {
@@ -143,7 +151,20 @@ func (c *client) do(ctx context.Context, method, path string, body io.Reader, he
 	if json.Unmarshal(data, &payload) == nil && payload.Message != "" {
 		msg = payload.Message
 	}
+	if resp.StatusCode == http.StatusTooManyRequests {
+		msg = rateLimitMessage(resp)
+	}
 	return resp, &apiError{Status: resp.StatusCode, Message: cmp.Or(msg, resp.Status), Body: data, host: c.host, what: method + " " + path}
+}
+
+func rateLimitMessage(resp *http.Response) string {
+	if delay, err := strconv.ParseUint(resp.Header.Get("Retry-After"), 10, 64); err == nil {
+		return fmt.Sprintf("rate limit reached. Try again in %d seconds", delay)
+	}
+	if when, err := http.ParseTime(resp.Header.Get("Retry-After")); err == nil {
+		return "rate limit reached. Try again after " + when.Format(time.RFC3339)
+	}
+	return "rate limit reached. Try again later"
 }
 
 // absolute resolves the root-relative links the server sends, like /owner/repo/actions/runs/2

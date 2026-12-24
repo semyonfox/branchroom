@@ -167,7 +167,10 @@ func authStatus(ctx context.Context, cmd *cli.Command) error {
 			err = (&client{host: h, http: newHTTPClient()}).get(ctx, "/user", &u)
 		}
 		if err != nil {
-			s.Error, failed = err.Error(), err
+			s.Error = err.Error()
+			if failed == nil {
+				failed = err
+			}
 		} else {
 			s.User = u.Login
 		}
@@ -186,10 +189,7 @@ func authStatus(ctx context.Context, cmd *cli.Command) error {
 			}
 		}
 	}
-	if failed != nil {
-		return &exitError{code: exitAuth, err: errors.New("a sign-in does not work")}
-	}
-	return nil
+	return failed
 }
 
 func authLogout(ctx context.Context, cmd *cli.Command) error {
@@ -202,6 +202,8 @@ func authLogout(ctx context.Context, cmd *cli.Command) error {
 		if serverURL, err = normalizeURL(flag); err != nil {
 			return err
 		}
+	} else if len(cfg.Hosts) == 0 {
+		return notLoggedIn("")
 	} else if len(cfg.Hosts) == 1 {
 		serverURL = cfg.Hosts[0].URL
 	} else {

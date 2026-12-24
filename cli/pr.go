@@ -273,6 +273,11 @@ func pullArg(ctx context.Context, cmd *cli.Command) (*client, repoRef, int64, er
 	return nil, repoRef{}, 0, &exitError{code: exitNotFound, err: fmt.Errorf("no open pull request for branch %s. Create one with `%s pr create`", branch, name)}
 }
 
+func missingEndpoint(err error) bool {
+	e, ok := errors.AsType[*apiError](err)
+	return ok && (e.Status == http.StatusNotFound || e.Status == http.StatusMethodNotAllowed)
+}
+
 func prView(ctx context.Context, cmd *cli.Command) error {
 	c, repo, n, err := pullArg(ctx, cmd)
 	if err != nil {
@@ -284,7 +289,10 @@ func prView(ctx context.Context, cmd *cli.Command) error {
 		return describe(err, what)
 	}
 	if err := c.get(ctx, repo.path("/pulls/%d/readiness", n), &rawReadiness); err != nil {
-		return describe(err, what)
+		if !missingEndpoint(err) {
+			return describe(err, "readiness of "+what)
+		}
+		rawReadiness = json.Value("null")
 	}
 	if cmd.Bool("json") {
 		return printJSON(map[string]json.Value{"pull_request": raw, "readiness": rawReadiness})
@@ -297,7 +305,7 @@ func prView(ctx context.Context, cmd *cli.Command) error {
 	if err := json.Unmarshal(rawReadiness, &r); err != nil {
 		return err
 	}
-	fmt.Printf("#%d %s\n%s by %s, %s -> %s at %s\n%s\n", p.Number, p.Title, pullState(p), p.User.Login, p.Head.Ref, p.Base.Ref, short(r.HeadSHA), p.HTMLURL)
+	fmt.Printf("#%d %s\n%s by %s, %s -> %s at %s\n%s\n", p.Number, p.Title, pullState(p), p.User.Login, p.Head.Ref, p.Base.Ref, short(cmp.Or(r.HeadSHA, p.Head.SHA)), p.HTMLURL)
 	if r.StatusLine != "" {
 		fmt.Printf("\n%s\n", r.StatusLine)
 	}
@@ -317,12 +325,18 @@ func prView(ctx context.Context, cmd *cli.Command) error {
 		fmt.Printf("\nReview: %s\n", review)
 	}
 	if p.State == "open" {
+		if r.HeadSHA == "" || r.Base == "" {
+			fmt.Fprintln(os.Stderr, "Merge readiness is unavailable on this server. Check the pull request in the browser.")
+			return nil
+		}
 		if repo := p.Base.Repo; repo != nil && repo.DefaultBranch != p.Base.Ref {
 			fmt.Printf("\nIt merges into %s, not %s. The rules of %s apply once it targets that branch.\n", p.Base.Ref, repo.DefaultBranch, repo.DefaultBranch)
 		}
 		if entry, err := queueEntry(ctx, c, repo, n); err == nil {
 			fmt.Printf("\nMerge queue: %s for %s, %s\n", ordinal(entry.Position), entry.BaseBranch, strings.ReplaceAll(entry.State, "_", " "))
 			return nil
+		} else if !missingEndpoint(err) {
+			return describe(err, "merge queue of "+what)
 		}
 		printReadiness(p.Number, r)
 	}
@@ -402,8 +416,11 @@ func prMerge(ctx context.Context, cmd *cli.Command) error {
 		return describe(err, what)
 	}
 	var r readiness
-	if err := c.get(ctx, repo.path("/pulls/%d/readiness", n), &r); err != nil {
-		return describe(err, what)
+	if err := c.get(ctx, repo.path("/pulls/%d/readiness", n), &r); err != nil && !missingEndpoint(err) {
+		return describe(err, "readiness of "+what)
+	}
+	if r.HeadSHA == "" || r.Base == "" {
+		return fmt.Errorf("cannot verify merge readiness for #%d on this server. Review and merge it in the browser", n)
 	}
 
 	reviewed, source := cmd.String("head"), "--head"
@@ -450,7 +467,7 @@ func prMerge(ctx context.Context, cmd *cli.Command) error {
 		if e, ok := errors.AsType[*apiError](err); ok && e.Status == http.StatusConflict {
 			return blockedErrorf("the server refused to merge #%d: %s. Check it with `%s pr view %d`", n, e.Message, name, n)
 		}
-		if e, ok := errors.AsType[*apiError](err); ok && e.Message == "User not allowed to merge PR" {
+		if e, ok := errors.AsType[*apiError](err); ok && e.Status == http.StatusMethodNotAllowed && e.Message == "User not allowed to merge PR" {
 			return &exitError{code: exitPermission, err: fmt.Errorf("you are not allowed to merge #%d. Ask someone who can merge into %s", n, r.Base)}
 		}
 		if e, ok := errors.AsType[*apiError](err); ok && e.Status == http.StatusMethodNotAllowed {
@@ -466,8 +483,10 @@ func prMerge(ctx context.Context, cmd *cli.Command) error {
 	if resp.StatusCode != http.StatusOK { // accepted, but nothing has merged
 		if entry, err := queueEntry(ctx, c, repo, n); err == nil {
 			fmt.Fprintf(os.Stderr, "Not merged yet. #%d is %s in the merge queue for %s\n", n, ordinal(entry.Position), entry.BaseBranch)
-		} else {
+		} else if cmd.Bool("auto") && missingEndpoint(err) {
 			fmt.Fprintf(os.Stderr, "Not merged yet. #%d will merge once its checks and approvals pass\n", n)
+		} else {
+			fmt.Fprintf(os.Stderr, "Merge request accepted for #%d. Check its progress with `%s pr view %d`\n", n, name, n)
 		}
 		return nil
 	}
