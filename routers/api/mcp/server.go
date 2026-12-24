@@ -74,7 +74,11 @@ func (c *client) request(ctx context.Context, method, path, contentType string, 
 		return "", err
 	}
 	r.Header.Set("Content-Type", contentType)
-	return c.dispatch(r).text()
+	response := c.dispatch(r)
+	if response.code == http.StatusNoContent {
+		return `{"status":204}`, nil
+	}
+	return response.text()
 }
 
 func (c *client) dispatch(r *http.Request) *response {
@@ -91,7 +95,11 @@ func (r *response) text() (string, error) {
 		return "", errors.New("REST response exceeds 8 MiB, narrow the request")
 	}
 	if r.code < 200 || r.code >= 300 {
-		return "", fmt.Errorf("REST returned %d: %s", r.code, r.body.String())
+		message := r.body.String()
+		if message == "" {
+			message = http.StatusText(r.code)
+		}
+		return "", fmt.Errorf("REST returned %d: %s", r.code, message)
 	}
 	return r.body.String(), nil
 }
