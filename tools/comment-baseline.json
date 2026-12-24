@@ -330,7 +330,7 @@
   "services/privatearea/push.go": 12,
   "services/privatearea/report.go": 5,
   "services/privatearea/setup.go": 3,
-  "services/privatearea/sync.go": 5,
+  "services/privatearea/sync.go": 6,
   "services/privatearea/view.go": 7,
   "services/pull/approvers.go": 5,
   "services/pull/deferred_checks.go": 5,
