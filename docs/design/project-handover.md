@@ -25,8 +25,8 @@ Our inference: a waiting time doesn't stop either, because both owners agreed. W
 - Private repositories are left out unless the owner opts in. A public repository of a limited or private profile counts as private.
 - Only the successor can claim. For an organisation, any of its owners can.
 - The wait is 30 days, counted from the claim or from the last time the owner opened a page, whichever is later.
-- The owner gets an email at once and then every week, at every confirmed address, and a banner on every page. The email has an objection link that works without signing in, for owners who lost access.
-- One objection ends the claim. The same successor can't claim again for 90 days.
+- The owner gets an email at once and then every week, at the primary and every confirmed address, and a banner on every page. The email has an objection link that works without signing in, for owners who lost access.
+- One objection ends the claim. The same successor can't claim again for 90 days. After a withdrawal or a refusal it is 7 days, so repeated claims can't flood the owner.
 - After the wait an administrator decides. Not the claimant, not the successor, and not an owner of the successor organisation.
 - Inactivity alone never moves anything.
 
@@ -52,7 +52,7 @@ There is one row per owner, so two claims can't run at once. Every change is a c
 | Approve, refuse | | | Yes, if not involved | |
 | Read the state | Yes | Yes | Yes | With its owner's token |
 
-All changes need a signed-in person in the browser. The API is read-only and MCP has no tool for it, because a token doesn't prove that a person decided. An impersonated session can't make any of these changes either. Bot accounts can't be named.
+All changes need a signed-in person in the browser. The API is read-only and MCP has no tool for it, because a token doesn't prove that a person decided. An impersonated session can't make any of these changes either. `GET /api/v1/user/successor` shows the state. Bot accounts can't be named.
 
 ## What happens to the rest
 
@@ -71,7 +71,7 @@ All changes need a signed-in person in the browser. The API is read-only and MCP
 
 | Trap | Before | Now |
 | --- | --- | --- |
-| Deactivated owner | Git refused everyone, while pages and the API still worked. [Added in 2020](https://github.com/go-gitea/gitea/pull/13527) so repositories of inactive accounts can't be visited. | Git keeps working. Blocking it is a separate switch on the account. The upgrade turns it on for accounts that were inactive already, so nothing opens up by surprise. |
+| Deactivated owner | Git refused everyone, while pages and the API still worked. [Added in 2020](https://github.com/go-gitea/gitea/pull/13527) so repositories of inactive accounts can't be visited. | Git keeps working. Blocking it is a separate switch on the account. The upgrade turns it on for accounts that were inactive already, until they come back, so nothing opens up by surprise. |
 | Purge | The dialog named nothing it would delete | Lists it, and offers a handover first |
 | Bot without a responsible person | The token kept working, even after that person was deleted. A rename broke the link. | The token stops until an administrator names someone else. The link follows the account, not the name. |
 

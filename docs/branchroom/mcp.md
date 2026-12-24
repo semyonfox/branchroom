@@ -25,7 +25,11 @@ agent" and enter its name, model and harness. For example, use "Claude Opus 5.5"
 as the model and "T3 Code" as the harness. You can also add a task URL and the
 username of the responsible person. For personal tokens, this is the token owner.
 Tokens owned by bot accounts must name an active individual user as the responsible
-person. Only site administrators can create bot accounts.
+person. Only site administrators can create bot accounts. The token stops working
+when that person is gone, until an administrator names someone else.
+
+There is no tool for [handing over repositories](handover.md). Those decisions need
+a person signed in to the site.
 
 For `POST /api/v1/users/{username}/tokens`, include `agent_identity`:
 
