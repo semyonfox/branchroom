@@ -296,6 +296,9 @@ func GetActionsUserRepoPermission(ctx context.Context, repo *repo_model.Reposito
 
 	var taskRepo *repo_model.Repository
 	if task.RepoID != repo.ID {
+		if repo.IsPrivateArea() {
+			return perm, nil
+		}
 		if err := task.Job.LoadRepo(ctx); err != nil {
 			return perm, err
 		}
@@ -718,6 +721,9 @@ func RepoUserPermissionCacheKey(repoID int64, doer *user_model.User) string {
 func CanReadWorkflowCrossRepo(ctx context.Context, targetRepo *repo_model.Repository, run *actions_model.ActionRun) (bool, error) {
 	if err := run.LoadRepo(ctx); err != nil {
 		return false, err
+	}
+	if targetRepo.IsPrivateArea() && run.Repo.ID != targetRepo.ID {
+		return false, nil
 	}
 	if targetRepo.IsPrivate && !run.Repo.IsPrivate {
 		return false, nil

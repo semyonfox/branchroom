@@ -6,18 +6,26 @@ package integration
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"testing"
 
+	actions_model "gitea.dev/models/actions"
 	branchroom_model "gitea.dev/models/branchroom"
+	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
+	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
+	"gitea.dev/services/privatearea"
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestPrivateAreaPages(t *testing.T) {
@@ -105,4 +113,37 @@ func TestPrivateAreaPages(t *testing.T) {
 	assert.Contains(t, post(owner, remove, map[string]string{"confirm": "wrong"}), "embargo")
 	assert.NotContains(t, post(owner, remove, map[string]string{"confirm": "embargo"}), "embargo")
 	unittest.AssertNotExistsBean(t, &repo_model.Repository{ID: hidden.ID})
+}
+
+func TestPrivateAreaVisibility(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
+		ctx := t.Context()
+		parent := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+		actions := parent.MustGetUnit(ctx, unit.TypeActions)
+		actions.ActionsConfig().AddCollaborativeOwner(parent.OwnerID)
+		require.NoError(t, repo_model.UpdateRepoUnitConfig(ctx, actions))
+		_, area := newPrivateArea(t, privatearea.CreateOptions{Name: "visibility", Role: branchroom_model.AreaRoleWrite})
+		hidden := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: area.HiddenRepoID})
+
+		t.Run("ActionsSharing", func(t *testing.T) {
+			other := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 2})
+			cfg := hidden.MustGetUnit(ctx, unit.TypeActions).ActionsConfig()
+			assert.Empty(t, cfg.CollaborativeOwnerIDs)
+			// stores created before sharing was removed can still have this setting
+			cfg.AddCollaborativeOwner(other.OwnerID)
+			allowed, err := access_model.CanReadWorkflowCrossRepo(ctx, hidden, &actions_model.ActionRun{RepoID: other.ID, Repo: other})
+			require.NoError(t, err)
+			assert.False(t, allowed)
+			for _, source := range []*repo_model.Repository{other, hidden} {
+				job := &actions_model.ActionRunJob{RepoID: source.ID}
+				require.NoError(t, db.Insert(ctx, job))
+				task := &actions_model.ActionTask{RepoID: source.ID, JobID: job.ID}
+				task.GenerateAndFillToken()
+				require.NoError(t, db.Insert(ctx, task))
+				permission, err := access_model.GetActionsUserRepoPermission(ctx, hidden, user_model.NewActionsUser(), task.ID)
+				require.NoError(t, err)
+				assert.Equal(t, source.ID == hidden.ID, permission.CanRead(unit.TypeCode))
+			}
+		})
+	})
 }
