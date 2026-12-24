@@ -145,10 +145,10 @@
 					<table class="ui table unstackable tw-my-2">
 					{{range $category := .ScopeCategories}}
 						<tr>
-							<td>{{$category}}</td>
-							<td><label class="gt-checkbox"><input type="radio" name="scope-{{$category}}" value="" checked> {{ctx.Locale.Tr "settings.permission_no_access"}}</label></td>
-							<td><label class="gt-checkbox"><input type="radio" name="scope-{{$category}}" value="read:{{$category}}"> {{ctx.Locale.Tr "settings.permission_read"}}</label></td>
-							<td><label class="gt-checkbox"><input type="radio" name="scope-{{$category}}" value="write:{{$category}}"> {{ctx.Locale.Tr "settings.permission_write"}}</label></td>
+							<td id="scope-of-{{$category}}">{{$category}}</td>
+							<td><label class="gt-checkbox"><input type="radio" name="scope-{{$category}}" aria-describedby="scope-of-{{$category}}" value="" checked> {{ctx.Locale.Tr "settings.permission_no_access"}}</label></td>
+							<td><label class="gt-checkbox"><input type="radio" name="scope-{{$category}}" aria-describedby="scope-of-{{$category}}" value="read:{{$category}}"> {{ctx.Locale.Tr "settings.permission_read"}}</label></td>
+							<td><label class="gt-checkbox"><input type="radio" name="scope-{{$category}}" aria-describedby="scope-of-{{$category}}" value="write:{{$category}}"> {{ctx.Locale.Tr "settings.permission_write"}}</label></td>
 						</tr>
 					{{end}}
 					</table>

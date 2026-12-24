@@ -23,6 +23,7 @@ const pages: Record<string, string> = {
   '/user/settings/repos': 'my repositories',
   '/user/settings/organization': 'my groups leave team',
   '?tab=stars': 'favourites favorites bookmarks liked saved',
+  '/user/login': 'log in account settings theme dark notifications keys tokens',
   '/user/logout': 'log out logoff leave switch account',
   '/-/admin': 'admin server site instance manage users',
   '/issues/new': 'report bug problem ticket ask request feature write',
@@ -50,6 +51,10 @@ const pages: Record<string, string> = {
   '/settings/audit_logs': 'history who did what log security events',
   '/settings/lfs': 'large files storage',
 };
+
+export function fileKeywords(path: string): string | undefined {
+  return /(?:^|\/)readme(?:\.[^/]*)?$/i.test(path) ? 'about introduction how run install start instructions' : undefined;
+}
 
 export function pageKeywords(url: string): string | undefined {
   const page = Object.keys(pages).filter((end) => url.endsWith(end)).sort((a, b) => b.length - a.length)[0];

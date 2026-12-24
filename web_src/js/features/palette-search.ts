@@ -92,7 +92,7 @@ export function typos(a: string, b: string, limit: number): number {
 }
 
 // 1 is the same word, 0 has nothing to do with it
-function wordScore(query: string, word: string): number {
+function wordScore(query: string, word: string, spelt: boolean): number {
   const queryStem = stem(query), wordStem = stem(word);
   if (query === word || queryStem === wordStem) return 1;
   const groups = meaning.get(query) ?? meaning.get(queryStem);
@@ -103,11 +103,11 @@ function wordScore(query: string, word: string): number {
   if (word.length > 3 && query.startsWith(word)) return 0.6;
   if (query.length > 2 && word.includes(query)) return 0.6;
   if (sameMeaning) return 0.7;
-  if (/\d/.test(query)) return 0; // a number is meant exactly
-  const limit = query.length > 7 ? 2 : query.length > 3 ? 1 : 0;
-  if (!limit) return 0;
-  const count = typos(query, word, limit);
-  if (count <= limit) return 0.75 - 0.1 * count;
+  if (spelt || query.length < 3 || /\d/.test(query)) return 0; // a number is meant exactly
+  const limit = query.length > 7 ? 2 : 1;
+  let count = typos(query, word, limit);
+  if (count > limit && queryStem.length > 3 && typos(queryStem, wordStem, 1) === 1) count = 1;
+  if (count <= limit) return query.length === 3 ? 0.35 : 0.75 - 0.1 * count;
   // the end of the word may not be typed yet
   return word.length > query.length && query.length > 4 && typos(query, word.slice(0, query.length), 1) <= 1 ? 0.5 : 0;
 }
@@ -150,6 +150,7 @@ export function searchPalette<T extends PaletteText>(items: T[], query: string):
   const words = [...new Set(useful.length ? useful : all)];
   if (!words.length) return {matches: text ? [] : items.map((item) => ({item, score: 0})), closest: []};
 
+  const spelt = words.map((word) => meaning.has(word) || items.some((item) => prepare(item).words.has(word)));
   const memo = words.map(() => new Map<string, number>());
   const scores = items.map((item) => {
     const {words: itemWords} = prepare(item);
@@ -157,7 +158,7 @@ export function searchPalette<T extends PaletteText>(items: T[], query: string):
       let best = 0;
       for (const [itemWord, weight] of itemWords) {
         let score = memo[i].get(itemWord);
-        if (score === undefined) memo[i].set(itemWord, score = wordScore(word, itemWord));
+        if (score === undefined) memo[i].set(itemWord, score = wordScore(word, itemWord, spelt[i]));
         best = Math.max(best, score * weight);
       }
       return best;

@@ -2,6 +2,7 @@ import '../css/index.css';
 import {initInbox} from './features/inbox.ts';
 import {initInboxQueue} from './features/inbox-queue.ts';
 import {initBranchroom} from './features/branchroom.ts';
+import {rememberRepo} from './features/palette-pages.ts';
 import {localUserSettings, paletteRecentKey} from './modules/user-settings.ts';
 
 import {initDashboardRepoList} from './features/dashboard.ts';
@@ -246,6 +247,7 @@ if (paletteTrigger) {
           } catch { /* storage can be disabled */ }
         }
       }, {capture: true});
+      rememberRepo(document.querySelector<HTMLDialogElement>('#forge-palette')!, userID);
       const stored: unknown = JSON.parse(localUserSettings.getString(recentKey, '[]'));
       const pageURL = location.pathname + location.search;
       // same title means the same page to the reader, like / and /inbox

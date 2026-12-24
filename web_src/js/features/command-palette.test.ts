@@ -17,6 +17,8 @@ test('finds other words, typos and split words, and offers the closest when noth
   const first = (query: string) => labels(pages, query).matches[0]?.item.label;
   expect(['read me', 'merge request', 'colaborators', 'how do I change the theme', 'login broken'].map(first)).toEqual(['README.md', 'Pull requests', 'Collaborators', 'Appearance', 'Sign in fails on Safari']);
   expect(first('v13')).toBeUndefined();
+  expect(labels(['Round to tenths', 'Code'], 'rouding').matches[0].item.label).toBe('Round to tenths');
+  expect(labels(['dara/pace-board'], 'dark').matches).toEqual([]); // a real word isn't a typo of another
   const unsure = labels(pages, 'safari battery drain overnight');
   expect(unsure.matches).toEqual([]);
   expect(unsure.closest[0].item.label).toBe('Sign in fails on Safari');

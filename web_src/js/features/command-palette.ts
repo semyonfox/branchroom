@@ -1,8 +1,8 @@
 import {GET} from '../modules/fetch.ts';
 import {localUserSettings, paletteRecentKey} from '../modules/user-settings.ts';
 import {pathEscapeSegments} from '../utils/url.ts';
-import {pageKeywords} from './palette-keywords.ts';
-import {menuPages, settingsPages} from './palette-pages.ts';
+import {fileKeywords, pageKeywords} from './palette-keywords.ts';
+import {menuPages, paletteRepo, settingsPages} from './palette-pages.ts';
 import {searchPalette} from './palette-search.ts';
 import type {PalettePage} from './palette-pages.ts';
 
@@ -49,16 +49,13 @@ function createPalette() {
   // native modal dialogs make the rest of the page inert and restore focus on close
   document.body.append(dialog);
   const text = (key: string) => dialog.getAttribute(`data-${key}`)!;
-  const repoLink = dialog.getAttribute('data-repo-link') || '';
   const userID = dialog.getAttribute('data-user-id');
+  const repo = paletteRepo(dialog, userID);
+  const repoLink = repo?.link ?? '';
   const signedIn = Boolean(userID);
   const repoSearchURL = `${window.config.appSubUrl}/${signedIn ? 'repo/search' : 'api/v1/repos/search'}`;
   const issueSearchURL = signedIn ? `${repoLink}/issues/search` : `${window.config.appSubUrl}/api/v1/repos${repoLink.slice(window.config.appSubUrl.length)}/issues`;
   const allIssuesURL = `${window.config.appSubUrl}/${signedIn ? 'issues/search' : 'api/v1/repos/issues/search'}`;
-  const finder = document.querySelector('[data-tree-list-url]');
-  const defaultBranch = dialog.getAttribute('data-default-branch');
-  const ref = finder?.getAttribute('data-current-ref-name-sub-url') || (defaultBranch && `branch/${pathEscapeSegments(defaultBranch)}`);
-  const treeURL = finder?.getAttribute('data-tree-list-url') || (repoLink && ref ? `${repoLink}/tree-list/${ref}` : '');
   const input = document.createElement('input');
   input.id = 'forge-palette-input';
   input.type = 'search';
@@ -72,7 +69,7 @@ function createPalette() {
   const header = document.createElement('div');
   header.className = 'forge-palette-header';
   const scope = document.createElement('span');
-  scope.textContent = repoLink ? repoLink.slice(window.config.appSubUrl.length + 1) : '';
+  scope.textContent = repo?.name ?? '';
   header.append(input, scope);
   const list = document.createElement('div');
   list.id = 'forge-palette-results';
@@ -111,18 +108,20 @@ function createPalette() {
     );
     items.push({section: 'commands', label: text('explore'), detail: text('explore-detail'), url: `${base}/explore/repos`});
     if (signedIn) items.push({section: 'commands', label: text('new-repository'), url: `${base}/repo/create`});
-    if (repoLink && signedIn) items.push({section: 'commands', label: text('new-issue'), url: `${repoLink}/issues/new`});
+    const query = input.value.trim();
+    const inRepo = repo && (repo.current || query); // the last repository only takes part in a search
+    if (inRepo && signedIn) items.push({section: 'commands', label: text('new-issue'), detail: repo.current ? undefined : repo.name, url: `${repoLink}/issues/new`});
     // only offer repo settings where the page already links to them, which means the viewer may open them
-    if (repoLink && document.querySelector(`a[href="${CSS.escape(`${repoLink}/settings`)}"]`)) items.push({section: 'commands', label: text('repo-settings'), url: `${repoLink}/settings`});
+    if (inRepo && repo.pages.some((page) => page.url === `${repoLink}/settings`)) items.push({section: 'commands', label: text('repo-settings'), detail: repo.current ? undefined : repo.name, url: `${repoLink}/settings`});
     if (signedIn) items.push({section: 'commands', label: text('settings'), detail: text('settings-detail'), url: `${base}/user/settings`});
     for (const action of document.querySelectorAll<HTMLElement>('[data-palette-action]')) {
       if (action.matches(':disabled, [aria-disabled="true"]')) continue;
       items.push({section: 'commands', label: action.getAttribute('data-palette-action')!, key: action.getAttribute('data-palette-key') || undefined, action});
     }
     for (const item of items) item.keywords ??= item.url && pageKeywords(item.url);
-    if (!input.value.trim()) return items;
+    if (!query) return items;
     const known = new Set(items.map((item) => item.url));
-    for (const page of [...menuPages(scope.textContent), ...pages]) {
+    for (const page of [...(repo?.pages ?? []), ...menuPages(), ...pages]) {
       if (known.has(page.url)) continue;
       known.add(page.url);
       items.push({section: 'commands', ...page});
@@ -274,16 +273,25 @@ function createPalette() {
     if (pagesLoaded || !userID) return;
     pagesLoaded = true;
     const base = window.config.appSubUrl;
-    const linked = (url: string) => document.querySelector(`a[href="${CSS.escape(url)}"]`);
-    const admin = linked(`${base}/-/admin`);
+    const admin = document.querySelector(`a[href="${CSS.escape(`${base}/-/admin`)}"]`);
     // some pages have the same name in each menu, the nearest one comes first
     const menus: [string, string][] = [];
-    if (repoLink && linked(`${repoLink}/settings`)) menus.push([`${repoLink}/settings`, text('repo-settings')]);
+    if (repo?.pages.some((page) => page.url === `${repoLink}/settings`)) menus.push([`${repoLink}/settings`, text('repo-settings')]);
     menus.push([`${base}/user/settings`, text('settings')]);
     if (admin) menus.push([`${base}/-/admin`, admin.textContent.trim()]);
     const loaded = await Promise.allSettled(menus.map(([url, detail]) => settingsPages(url, userID, detail)));
     pages = loaded.flatMap((menu) => menu.status === 'fulfilled' ? menu.value : []);
     if (dialog.open && input.value.trim()) render();
+  }
+
+  // the last repository may be gone by now, which is no reason to report an error here
+  async function inRepository(load: () => Promise<PaletteResult[]>): Promise<PaletteResult[]> {
+    try {
+      return await load();
+    } catch (error) {
+      if (repo?.current) throw error;
+      return [];
+    }
   }
 
   async function search(query: string) {
@@ -296,19 +304,19 @@ function createPalette() {
         return readRepositories(data).map((item) => ({...item, found: true}));
       })(),
     ];
-    if (treeURL) tasks.push((async () => {
+    if (repo?.treeURL) tasks.push(inRepository(async () => {
       if (!files) {
-        const data = await readJSON(treeURL, signal);
+        const data = await readJSON(repo.treeURL, signal);
         if (!Array.isArray(data) || data.some((item) => typeof item !== 'string')) throw new Error('Invalid files');
-        files = data.map((file: string) => ({section: 'files', label: file, url: `${repoLink}/src/${ref}/${pathEscapeSegments(file)}`}));
+        files = data.map((file: string) => ({section: 'files', label: file, detail: repo.current ? undefined : repo.name, keywords: fileKeywords(file), url: `${repoLink}/src/${repo.ref}/${pathEscapeSegments(file)}`}));
       }
       const {matches, closest} = searchPalette(files, query);
       return [...matches, ...closest].slice(0, 6).map(({item}) => item);
-    })());
-    if (repoLink) tasks.push((async () => {
+    }));
+    if (repoLink) tasks.push(inRepository(async () => {
       const data = await readJSON(`${issueSearchURL}?q=${encoded}&state=all&type=all&limit=6`, signal);
       return readIssues(data).map((item) => ({...item, found: true}));
-    })());
+    }));
     tasks.push((async () => {
       const data = await readJSON(`${allIssuesURL}?q=${encoded}&state=all&limit=10`, signal);
       return readAllIssues(data).map((item) => ({...item, found: true}));
