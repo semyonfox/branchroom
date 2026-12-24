@@ -41,7 +41,12 @@ func DumpDatabase(filePath string, dbType setting.DatabaseType) error {
 	tbs = append(tbs, t)
 
 	if dbType != "" {
-		return xormEngine.DumpTablesToFile(tbs, filePath, schemas.DBType(dbType))
+		err = xormEngine.DumpTablesToFile(tbs, filePath, schemas.DBType(dbType))
+	} else {
+		err = xormEngine.DumpTablesToFile(tbs, filePath)
 	}
-	return xormEngine.DumpTablesToFile(tbs, filePath)
+	if err == nil && setting.Database.Type.IsSQLite3() && (dbType == "" || dbType.IsSQLite3()) {
+		return dumpSQLiteSequences(filePath, tbs)
+	}
+	return err
 }
