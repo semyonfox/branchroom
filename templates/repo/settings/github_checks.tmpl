@@ -1,0 +1,46 @@
+{{template "repo/settings/layout_head" (dict "ctxData" . "pageClass" "repository settings github-sync")}}
+	<div class="repo-setting-content">
+		<h4 class="ui top attached header">{{ctx.Locale.Tr "repo.settings.github_checks"}}</h4>
+		<div class="ui attached segment">
+			<p>{{ctx.Locale.Tr "repo.settings.github_checks.desc" .GitHubSync.FullName}}</p>
+			{{with .Result}}
+				{{if .Runs}}
+					<p class="tw-text-18"><strong>{{ctx.Locale.Tr "repo.settings.github_checks.share" .Percent}}</strong></p>
+					<p>{{ctx.Locale.Tr "repo.settings.github_checks.sum" .Repeated.String .Took.String .Runs (DateUtils.AbsoluteShort .Since)}}</p>
+				{{else}}
+					<p>{{ctx.Locale.Tr "repo.settings.github_checks.none"}}</p>
+				{{end}}
+			{{end}}
+			<form method="post" action="{{.Link}}">
+				<button type="submit" class="ui {{if not .Result}}primary {{end}}button">{{ctx.Locale.Tr (Iif .Result "repo.settings.github_checks.again" "repo.settings.github_checks.count")}}</button>
+				<a class="ui button" href="{{.RepoLink}}/settings/github_sync">{{ctx.Locale.Tr "repo.settings.github_sync"}}</a>
+			</form>
+		</div>
+		{{if and .Result .Result.Matching}}
+			<h4 class="ui top attached header">{{ctx.Locale.Tr "repo.settings.github_checks.matching"}} <span class="ui small label">{{len .Result.Matching}}</span></h4>
+			<div class="ui attached segment tw-overflow-x-auto">
+				<table class="ui very basic compact table">
+					<thead><tr><th>{{ctx.Locale.Tr "repo.settings.github_checks.run"}}</th><th>{{ctx.Locale.Tr "repo.settings.github_checks.earlier"}}</th><th>{{ctx.Locale.Tr "repo.settings.github_checks.took"}}</th></tr></thead>
+					<tbody>
+						{{range $run := .Result.Matching}}
+							<tr>
+								<td class="tw-break-anywhere"><a href="{{$run.URL}}" rel="noopener noreferrer" target="_blank">{{$run.Name}}</a> <span class="tw-text-text-light">{{$run.Event}}, {{$run.Branch}}</span></td>
+								<td class="tw-break-anywhere"><a href="{{$run.Matches.URL}}" rel="noopener noreferrer" target="_blank">{{$run.Matches.Event}}, {{$run.Matches.Branch}}</a></td>
+								<td class="tw-whitespace-nowrap">{{$run.Took}}</td>
+							</tr>
+						{{end}}
+					</tbody>
+				</table>
+			</div>
+		{{end}}
+		<h4 class="ui top attached header">{{ctx.Locale.Tr "repo.settings.github_checks.how"}}</h4>
+		<div class="ui attached segment">
+			<ul>
+				<li>{{ctx.Locale.Tr "repo.settings.github_checks.how_match"}}</li>
+				<li>{{ctx.Locale.Tr "repo.settings.github_checks.how_time"}}</li>
+				<li>{{ctx.Locale.Tr "repo.settings.github_checks.how_purpose"}}</li>
+			</ul>
+			<p>{{ctx.Locale.Tr "repo.settings.github_checks.here"}}</p>
+		</div>
+	</div>
+{{template "repo/settings/layout_footer" .}}

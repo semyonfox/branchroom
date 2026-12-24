@@ -1389,6 +1389,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware, limiter *common.R
 		m.Get("/audit_logs", repo_setting.ViewAuditLogs)
 		m.Combo("/github_sync").Get(repo_setting.GitHubSync).Post(repo_setting.GitHubSyncPost)
 		m.Combo("/github_sync/switch").Get(repo_setting.GitHubSwitch).Post(repo_setting.GitHubSwitchPost)
+		m.Combo("/github_sync/checks").Get(repo_setting.GitHubChecks).Post(repo_setting.GitHubChecksPost)
 		// the follow handler must be under "settings", otherwise this incomplete repo can't be accessed
 		m.Group("/migrate", func() {
 			m.Post("/retry", repo.MigrateRetryPost)

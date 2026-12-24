@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	repo_model "gitea.dev/models/repo"
@@ -88,12 +89,12 @@ var answers, _ = lru.New[cacheKey, cachedAnswer](2000)
 // It also leaves a fifth of the hourly limit to the token's owner, who shares it across all their tokens.
 type politeTransport struct {
 	next        http.RoundTripper
-	pausedUntil time.Time
+	pausedUntil atomic.Int64
 }
 
 func (t *politeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	if time.Now().Before(t.pausedUntil) {
-		return nil, &rateLimitError{until: t.pausedUntil}
+	if until := time.Unix(t.pausedUntil.Load(), 0); time.Now().Before(until) {
+		return nil, &rateLimitError{until: until}
 	}
 	key := cacheKey{auth: sha256.Sum256([]byte(req.Header.Get("Authorization"))), url: req.URL.String()}
 	cached, ok := answers.Get(key)
@@ -108,7 +109,7 @@ func (t *politeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	limit, _ := strconv.Atoi(resp.Header.Get("X-RateLimit-Limit"))
 	left, _ := strconv.Atoi(resp.Header.Get("X-RateLimit-Remaining"))
 	if reset, err := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil && left < limit/5 {
-		t.pausedUntil = time.Unix(reset, 0)
+		t.pausedUntil.Store(reset)
 	}
 	if ok && resp.StatusCode == http.StatusNotModified {
 		_ = resp.Body.Close()

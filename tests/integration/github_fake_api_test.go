@@ -103,6 +103,13 @@ func (f *fakeGitHub) api(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		out = map[string]any{"total_count": len(f.checks[parts[1]]), "check_runs": f.page(w, r, list(f.checks[parts[1]]))}
+	case parts[0] == "actions" && f.noRuns:
+		fail(http.StatusForbidden, "Resource not accessible by personal access token")
+	case path == prefix+"/actions/runs":
+		out = map[string]any{"total_count": len(f.runs), "workflow_runs": f.page(w, r, list(f.runs))}
+	case len(parts) == 4 && parts[0] == "actions" && parts[3] == "jobs":
+		i := slices.IndexFunc(f.runs, func(run map[string]any) bool { return fmt.Sprint(run["id"]) == parts[2] })
+		out = map[string]any{"jobs": f.runs[i]["jobs"]}
 	case len(parts) == 3 && parts[0] == "commits" && parts[2] == "statuses":
 		out = f.page(w, r, list(f.results[parts[1]]))
 	case len(parts) == 3 && parts[0] == "commits" && parts[2] == "status":

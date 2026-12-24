@@ -57,7 +57,8 @@ type fakeGitHub struct {
 	merges  map[string]*fakeMerge
 	refuse  string // the reason GitHub gives for not merging
 	stacks  []*fakeStack
-	noRuns  bool // the token may not read check runs
+	noRuns  bool             // the token may not read check runs
+	runs    []map[string]any // workflow runs, the newest first, each with its jobs
 	posts   []string
 	id      int64          // GitHub's own id of the repository, a new one after it was deleted and made again
 	was     string         // the name it had before it was renamed, GitHub redirects from there

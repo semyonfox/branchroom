@@ -43,6 +43,7 @@
 				<form method="post" action="{{.RepoLink}}/settings/github_sync">
 					<input type="hidden" name="action" value="sync">
 					<button type="submit" class="ui button">{{ctx.Locale.Tr "repo.settings.sync_mirror"}}</button>
+					<a class="ui button" href="{{.RepoLink}}/settings/github_sync/checks">{{ctx.Locale.Tr "repo.settings.github_checks"}}</a>
 				</form>
 			</div>
 			<h4 class="ui top attached header">{{ctx.Locale.Tr "repo.settings.github_sync.direction"}}</h4>

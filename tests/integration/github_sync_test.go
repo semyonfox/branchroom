@@ -54,6 +54,7 @@ func TestBranchroomGitHubSync(t *testing.T) {
 		t.Run("Disconnect", testGitHubSyncDisconnect)
 		t.Run("Routes", testGitHubSyncRoutes)
 		t.Run("PrivateArea", testGitHubSyncPrivateArea)
+		t.Run("RepeatedChecks", testGitHubRepeatedChecks)
 	})
 }
 
