@@ -279,9 +279,19 @@ func testGitHubWorkChecks(t *testing.T) {
 	post(f.revParse("refs/heads/main"))
 	assert.Empty(t, f.results)
 	post(sha)
+	f.edit(func(f *fakeGitHub) { f.noRuns = false })
+	s := runGitHubSync(t, repo)
+	s.Cursor, s.LocalCursor = 0, 0
+	require.NoError(t, repo_model.UpdateGitHubSyncCols(ctx, s, "cursor", "local_cursor"))
+	require.Empty(t, runGitHubSync(t, repo).LastError)
+	assert.Len(t, f.results[sha], 1)
+	post(sha)
 	require.Len(t, f.results[sha], 1)
 	assert.Equal(t, githubsync.BatchContext, f.results[sha][0]["context"])
 	assert.Equal(t, "success", f.results[sha][0]["state"])
+	require.NoError(t, githubsync.PostResult(ctx, repo, []githubsync.BatchPull{{PullRequest: pull, HeadSHA: sha}}, commitstatus.CommitStatusFailure, "Failed on rerun"))
+	require.Len(t, f.results[sha], 2)
+	assert.Equal(t, "failure", f.results[sha][0]["state"])
 }
 
 func testGitHubWorkSwitch(t *testing.T) {

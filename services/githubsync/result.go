@@ -96,11 +96,37 @@ func PostResult(ctx context.Context, repo *repo_model.Repository, pulls []BatchP
 			}
 			status.TargetURL = new(httplib.MakeAbsoluteURL(ctx, pull.Issue.Link()))
 		}
+		if same, err := sameResult(ctx, client, s, head, status); err != nil {
+			errs = append(errs, fmt.Errorf("PostResult: #%d: %w", pull.Index, err))
+			continue
+		} else if same {
+			continue
+		}
 		if _, _, err := client.Repositories.CreateStatus(ctx, s.Owner, s.Name, head, status); err != nil {
 			errs = append(errs, fmt.Errorf("PostResult: #%d: %w", pull.Index, classify(err)))
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// GitHub appends a new status even when a restored queue repeats the same result
+func sameResult(ctx context.Context, client *github.Client, s *repo_model.GitHubSync, head string, want github.RepoStatus) (bool, error) {
+	opts := &github.ListOptions{PerPage: perPage}
+	for {
+		result, resp, err := client.Repositories.GetCombinedStatus(ctx, s.Owner, s.Name, head, opts)
+		if err != nil {
+			return false, classify(err)
+		}
+		for _, got := range result.Statuses {
+			if got.GetContext() == want.GetContext() {
+				return got.GetState() == want.GetState() && got.GetDescription() == want.GetDescription() && got.GetTargetURL() == want.GetTargetURL(), nil
+			}
+		}
+		if resp.NextPage == 0 {
+			return false, nil
+		}
+		opts.Page = resp.NextPage
+	}
 }
 
 // PostResultLater is for the merge queue, which holds a lock that must not wait for GitHub
