@@ -12,8 +12,11 @@ import (
 	"time"
 
 	audit_model "gitea.dev/models/audit"
+	"gitea.dev/models/db"
 	handover_model "gitea.dev/models/handover"
 	"gitea.dev/models/organization"
+	"gitea.dev/models/perm"
+	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/globallock"
 	"gitea.dev/modules/log"
@@ -400,4 +403,21 @@ func peopleOf(ctx context.Context, u *user_model.User) ([]*user_model.User, erro
 		return nil, err
 	}
 	return organization.GetTeamMembers(ctx, &organization.SearchMembersOptions{TeamID: owners.ID})
+}
+
+// DependsOnOnePerson reports whether nobody could carry on with a personal repository
+func DependsOnOnePerson(ctx context.Context, repo *repo_model.Repository) (bool, error) {
+	if repo.Owner.IsOrganization() {
+		return false, nil // the organisation's own settings say so
+	}
+	if s, err := handover_model.GetSuccessorOfOwner(ctx, repo.OwnerID); err == nil {
+		if s.IsAccepted() && (s.IncludePrivate || !IsPrivate(repo.Owner, repo)) {
+			return false, nil
+		}
+	} else if !errors.Is(err, util.ErrNotExist) {
+		return false, err
+	}
+	others, err := db.GetEngine(ctx).Table("collaboration").Join("INNER", "`user`", "`user`.id = collaboration.user_id").
+		Where("collaboration.repo_id = ? AND collaboration.mode >= ?", repo.ID, perm.AccessModeAdmin).And(usableAccountCond()).Exist()
+	return !others, err
 }

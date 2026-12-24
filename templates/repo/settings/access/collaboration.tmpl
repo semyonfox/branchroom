@@ -1,5 +1,8 @@
 {{template "repo/settings/layout_head" (dict "pageClass" "repository settings collaboration")}}
 	<div class="repo-setting-content">
+		{{if .DependsOnOnePerson}}
+			<div class="ui info message">{{ctx.Locale.Tr "handover.warn_repo" .Repository.OwnerName}} {{if eq .Repository.OwnerID .SignedUserID}}<a href="{{AppSubUrl}}/user/settings/successor">{{ctx.Locale.Tr "handover.warn_repo_link"}}</a>{{end}}</div>
+		{{end}}
 		<h4 class="ui top attached header">
 			{{ctx.Locale.Tr "repo.settings.collaboration"}}
 			<div class="ui right">

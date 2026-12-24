@@ -17,6 +17,7 @@ import (
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	"gitea.dev/services/context"
+	"gitea.dev/services/handover"
 	repo_service "gitea.dev/services/repository"
 )
 
@@ -31,6 +32,10 @@ func Collaboration(ctx *context.Context) {
 		return
 	}
 	ctx.Data["Collaborators"] = users
+	if ctx.Data["DependsOnOnePerson"], err = handover.DependsOnOnePerson(ctx, ctx.Repo.Repository); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
 
 	teams, err := organization.GetRepoTeams(ctx, ctx.Repo.Repository.OwnerID, ctx.Repo.Repository.ID)
 	if err != nil {
