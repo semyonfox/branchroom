@@ -4,6 +4,7 @@
 package githubsync
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -161,7 +162,7 @@ func adopt(ctx context.Context, repoID int64, kind string, localID, remoteID int
 	if item == nil || item.RemoteID != 0 {
 		return nil, nil //nolint:nilnil // nil means there is nothing to adopt
 	}
-	item.RemoteID, item.Hash = remoteID, hash
+	item.RemoteID, item.Hash = remoteID, cmp.Or(item.Hash, hash) // older pending writes have no hash
 	return item, repo_model.UpdateGitHubSyncItem(ctx, item)
 }
 
@@ -401,7 +402,7 @@ func (im *importer) importComment(ctx context.Context, issue *issues_model.Issue
 	body, markerKind, localID := splitMarker(im.s, rawBody)
 	hash := contentHash(body)
 	if item == nil && markerKind == kind {
-		if adopted, err := adopt(ctx, im.repo.ID, kind, localID, remoteID, hash); err != nil || adopted != nil {
+		if item, err = adopt(ctx, im.repo.ID, kind, localID, remoteID, hash); err != nil {
 			return err
 		}
 	}

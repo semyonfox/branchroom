@@ -66,7 +66,7 @@ func (ex *exporter) exportReview(ctx context.Context, r *issues_model.Review, li
 	if err != nil {
 		return err
 	}
-	if item, err = pending(ctx, item, ex.repo.ID, repo_model.GitHubItemReview, r.ID); err != nil {
+	if item, err = pending(ctx, item, ex.repo.ID, repo_model.GitHubItemReview, r.ID, contentHash(r.Content)); err != nil {
 		return err
 	}
 	records := []*repo_model.GitHubSyncItem{item}
@@ -108,7 +108,7 @@ func (ex *exporter) exportReview(ctx context.Context, r *issues_model.Review, li
 		return err
 	}
 	*ex.again = true // GitHub may allow the merge now
-	item.RemoteID, item.Hash = gr.GetID(), contentHash(r.Content)
+	item.RemoteID = gr.GetID()
 	return repo_model.UpdateGitHubSyncItem(ctx, item)
 }
 
@@ -214,7 +214,7 @@ func (ex *exporter) lineDraft(ctx context.Context, c *issues_model.Comment) (*gi
 	if err != nil {
 		return nil, nil, err
 	}
-	if item, err = pending(ctx, item, ex.repo.ID, repo_model.GitHubItemCode, c.ID); err != nil {
+	if item, err = pending(ctx, item, ex.repo.ID, repo_model.GitHubItemCode, c.ID, contentHash(c.Content)); err != nil {
 		return nil, nil, err
 	}
 	side := "RIGHT"
@@ -277,7 +277,7 @@ func (ex *exporter) exportLines(ctx context.Context, lines []*issues_model.Comme
 				continue
 			}
 		} else {
-			if item, err = pending(ctx, item, ex.repo.ID, repo_model.GitHubItemCode, c.ID); err != nil {
+			if item, err = pending(ctx, item, ex.repo.ID, repo_model.GitHubItemCode, c.ID, hash); err != nil {
 				return err
 			}
 			gc, _, err = from.client.PullRequests.CreateCommentInReplyTo(ctx, ex.s.Owner, ex.s.Name, int(parent.RemoteID), body, roots[key])

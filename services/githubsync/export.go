@@ -315,11 +315,15 @@ func lastEditor(ctx context.Context, issueID, commentID, authorID int64) (int64,
 }
 
 // pending records a write before it is sent, so a crash can never leave a GitHub item without a local record
-func pending(ctx context.Context, item *repo_model.GitHubSyncItem, repoID int64, kind string, localID int64) (*repo_model.GitHubSyncItem, error) {
+func pending(ctx context.Context, item *repo_model.GitHubSyncItem, repoID int64, kind string, localID int64, hash string) (*repo_model.GitHubSyncItem, error) {
 	if item != nil {
+		if item.RemoteID == 0 && item.Hash != hash {
+			item.Hash = hash
+			return item, repo_model.UpdateGitHubSyncItem(ctx, item)
+		}
 		return item, nil
 	}
-	item = &repo_model.GitHubSyncItem{RepoID: repoID, Kind: kind, LocalID: localID}
+	item = &repo_model.GitHubSyncItem{RepoID: repoID, Kind: kind, LocalID: localID, Hash: hash}
 	return item, repo_model.InsertGitHubSyncItem(ctx, item)
 }
 
@@ -350,7 +354,8 @@ func (ex *exporter) createIssue(ctx context.Context, issue *issues_model.Issue, 
 	if err != nil {
 		return nil, err
 	}
-	if item, err = pending(ctx, item, ex.repo.ID, repo_model.GitHubItemIssue, issue.ID); err != nil {
+	opened := issueText{title: issue.Title, body: issue.Content}.hash()
+	if item, err = pending(ctx, item, ex.repo.ID, repo_model.GitHubItemIssue, issue.ID, opened); err != nil {
 		return nil, err
 	}
 	var number int
@@ -368,7 +373,7 @@ func (ex *exporter) createIssue(ctx context.Context, issue *issues_model.Issue, 
 		}
 		number, updated = gi.GetNumber(), timeutil.TimeStamp(gi.GetUpdatedAt().Unix())
 	}
-	item.RemoteID, item.Hash, item.RemoteUpdated = int64(number), issueText{title: issue.Title, body: issue.Content}.hash(), updated
+	item.RemoteID, item.Hash, item.RemoteUpdated = int64(number), opened, updated
 	if err := repo_model.UpdateGitHubSyncItem(ctx, item); err != nil {
 		return nil, err
 	}
@@ -456,7 +461,7 @@ func (ex *exporter) exportComment(ctx context.Context, c *issues_model.Comment, 
 			return repo_model.UpdateGitHubSyncItem(ctx, item)
 		}
 	} else {
-		if item, err = pending(ctx, item, ex.repo.ID, repo_model.GitHubItemComment, c.ID); err != nil {
+		if item, err = pending(ctx, item, ex.repo.ID, repo_model.GitHubItemComment, c.ID, hash); err != nil {
 			return err
 		}
 		gc, _, err = from.client.Issues.CreateComment(ctx, ex.s.Owner, ex.s.Name, int(parent.RemoteID), github.IssueCommentRequest{Body: body})

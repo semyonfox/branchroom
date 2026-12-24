@@ -80,27 +80,32 @@ func testGitHubSyncDiscussions(t *testing.T) {
 	assert.NotEmpty(t, history, "the edit made here is kept in the history")
 	assert.Equal(t, "Edited on GitHub", f.issues[1].Body, "GitHub's newer edit is not overwritten")
 
+	s := runGitHubSync(t, repo)
+	pause := func(until timeutil.TimeStamp) {
+		s.PausedUntil = until
+		require.NoError(t, repo_model.UpdateGitHubSyncCols(ctx, s, "paused_until"))
+	}
 	// a crash after GitHub stored a comment but before it was recorded here does not send it twice
-	loseReply := func() {
+	sendOnce := func() {
+		require.NoError(t, queue.GetManager().FlushAll(ctx, 10*time.Second))
 		f.edit(func(f *fakeGitHub) {
 			f.dropped = true
 			f.clock = f.clock.Add(-time.Second) // the write lands in the same second as the previous update
 		})
+		pause(0)
+		require.Contains(t, runGitHubSync(t, repo).LastError, "502")
 	}
-	loseReply()
+	pause(timeutil.TimeStampNow().Add(3600))
 	MakeRequest(t, NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/user2/gh-all/issues/%d/comments", local.Index), &api.CreateIssueCommentOption{Body: "Sent once"}).AddTokenAuth(token), http.StatusCreated)
-	require.NoError(t, githubsync.Run(ctx, repo.ID))
-	runGitHubSync(t, repo)
-	s := runGitHubSync(t, repo)
-	assert.Empty(t, s.LastError)
-	sent := 0
-	for _, n := range f.notes {
-		if strings.HasPrefix(n.Body, "Sent once") {
-			sent++
-		}
-	}
-	assert.Equal(t, 1, sent)
-	unittest.AssertCount(t, &issues_model.Comment{IssueID: local.ID, Content: "Sent once"}, 1)
+	sendOnce()
+	f.edit(func(f *fakeGitHub) {
+		n := f.notes[f.nextID]
+		n.Body = strings.Replace(n.Body, "Sent once", "Edited before retry", 1)
+	})
+	assert.Empty(t, runGitHubSync(t, repo).LastError)
+	require.Len(t, f.notes, 3)
+	assert.Contains(t, f.notes[f.nextID].Body, "Edited before retry")
+	unittest.AssertCount(t, &issues_model.Comment{IssueID: local.ID, Content: "Edited before retry"}, 1)
 
 	// an approval here becomes a comment on GitHub unless the token's own account made it, an agent's never approves
 	head := f.commit("feature", f.revParse("refs/heads/main"), "feature.txt", "x")
@@ -111,17 +116,11 @@ func testGitHubSyncDiscussions(t *testing.T) {
 	})
 	runGitHubSync(t, repo)
 	pull := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{RepoID: repo.ID, Title: "From GitHub"})
-	pause := func(until timeutil.TimeStamp) {
-		s.PausedUntil = until
-		require.NoError(t, repo_model.UpdateGitHubSyncCols(ctx, s, "paused_until"))
-	}
 	pause(timeutil.TimeStampNow().Add(3600)) // the review would be sent before it is credited below
 	MakeRequest(t, NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/user2/gh-all/pulls/%d/reviews", pull.Index), &api.CreatePullReviewOptions{Event: api.ReviewStateApproved, Body: "Ship it"}).AddTokenAuth(token), http.StatusOK)
 	review := unittest.AssertExistsAndLoadBean(t, &issues_model.Review{IssueID: pull.ID, Type: issues_model.ReviewTypeApprove})
 	require.NoError(t, db.Insert(ctx, &branchroom_model.AgentAction{Kind: "review", TargetID: review.ID, Agent: "helper-bot"}))
-	loseReply()
-	pause(0)
-	runGitHubSync(t, repo)
+	sendOnce()
 	s = runGitHubSync(t, repo)
 	assert.Empty(t, s.LastError)
 	require.Len(t, f.reviews[2], 1)
@@ -133,13 +132,16 @@ func testGitHubSyncDiscussions(t *testing.T) {
 
 	f.commit("another", head, "another.txt", "y")
 	require.Empty(t, runGitHubSync(t, repo).LastError)
-	loseReply()
+	pause(timeutil.TimeStampNow().Add(3600))
 	MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/gh-all/pulls", &api.CreatePullRequestOption{
 		Head: "another", Base: "main", Title: "Opened here",
 	}).AddTokenAuth(token), http.StatusCreated)
-	runGitHubSync(t, repo)
+	sendOnce()
+	f.edit(func(f *fakeGitHub) { f.issues[3].Title = "Renamed before retry" })
 	assert.Empty(t, runGitHubSync(t, repo).LastError)
 	require.Len(t, f.issues, 3)
+	assert.Equal(t, "Renamed before retry", f.issues[3].Title)
+	unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{RepoID: repo.ID, Title: "Renamed before retry"})
 	assert.Equal(t, "another", f.issues[3].Head)
 	unittest.AssertCount(t, &issues_model.PullRequest{BaseRepoID: repo.ID}, 2)
 	left, err := repo_model.FindPendingGitHubSyncItems(ctx, repo.ID)
