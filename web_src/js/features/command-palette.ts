@@ -17,6 +17,7 @@ export type PaletteResult = {
   keywords?: string;
   found?: boolean; // by the server, which also matches descriptions and comments the label doesn't show
   secondary?: boolean;
+  near?: boolean;
   url?: string;
   key?: string;
   action?: HTMLElement;
@@ -117,7 +118,7 @@ function createPalette() {
     }
     for (const item of items) item.keywords ??= item.url && pageKeywords(item.url);
     if (!query) return items;
-    onPage ??= pageControls(document).filter(({el}) => !el.closest('[data-palette-action]')).map((control) => ({section: 'page', label: control.label, detail: control.under || undefined, control, secondary: true}));
+    onPage ??= pageControls(document).filter(({el}) => !el.closest('[data-palette-action]')).map((control) => ({section: 'page', label: control.label, detail: control.under || undefined, control, near: true}));
     items.push(...onPage);
     const known = new Set(items.map((item) => item.url));
     for (const page of [...(repo?.pages ?? []), ...menuPages(), ...pages]) {

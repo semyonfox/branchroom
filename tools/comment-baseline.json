@@ -417,7 +417,7 @@
   "web_src/js/features/palette-keywords.ts": 1,
   "web_src/js/features/palette-pages.ts": 9,
   "web_src/js/features/palette-results.ts": 3,
-  "web_src/js/features/palette-search.ts": 14,
+  "web_src/js/features/palette-search.ts": 17,
   "web_src/js/features/repo-history.ts": 4,
   "web_src/js/features/repo-issue-summary.ts": 1,
   "web_src/js/features/repo-pull-conflicts.ts": 3,

@@ -3,7 +3,8 @@ export type PaletteText = {
   detail?: string;
   keywords?: string; // other words people use for it, never shown
   found?: boolean; // by the server, which also matches descriptions and comments the label doesn't show
-  secondary?: boolean; // a row or button of a page, which comes after a page that fits as well
+  secondary?: boolean; // a row or button of another page, which comes after a page that fits as well
+  near?: boolean; // on the page someone is looking at, so probably what they mean
 };
 export type Ranked<T> = {item: T, score: number};
 
@@ -14,8 +15,14 @@ const synonyms = [
   'repository repo repositories project codebase',
   'ci actions action workflow pipeline build builds job',
   'password passwd pwd passphrase',
-  'delete remove erase drop',
+  'delete remove erase drop throw trash bin rid destroy',
   'edit change modify update adjust',
+  'name rename called',
+  'assign assignee assignees give',
+  'lock stop close prevent',
+  'reviewer reviewers review look approve',
+  'full real',
+  'reply replies replying answer comment comments conversation',
   'create new add make start',
   'login signin sign auth authentication session',
   'logout signout logoff',
@@ -24,7 +31,7 @@ const synonyms = [
   'people person user users member members contributor colleague teammate',
   'organisation organization org team group company',
   'secret secrets credential credentials env',
-  'token pat apikey',
+  'token pat apikey script',
   'documentation docs doc guide manual readme instructions howto help',
   'mail email emails',
   'notification notifications notif notifs notify alert alerts',
@@ -50,7 +57,7 @@ const synonyms = [
   'docker container containers dockerfile compose',
   'date dates calendar day',
 ];
-const fillers = new Set('a an and any are at be by can do does for from get go how i in into is it me my of on or our please put see set show some somebody someone something that the their them these this to use want was we what when where which who with you your'.split(' '));
+const fillers = new Set('a an and any are ask at away be by can do does for from get getting go how i in into is it less lots many much me my of on or our please put see set show so some somebody someone something that the their them these this to too use want was we what when where which who with you your'.split(' '));
 
 const vague = new Set('add change check create edit find make manage new open use view'.split(' ')); // say less than the thing they are about
 
@@ -169,14 +176,16 @@ export function searchPalette<T extends PaletteText>(items: T[], query: string):
   const weights = words.map((word, i) => (Math.log(1 + items.length / (1 + scores.filter((score) => score[i] > 0.5).length)) + 0.1) * (vague.has(word) ? 0.25 : 1));
   const total = weights.reduce((sum, weight) => sum + weight, 0);
   const ranked = items.map((item, index) => {
-    const {label, length} = prepare(item);
+    const {label, length, words: itemWords} = prepare(item);
     const fit = scores[index].reduce((sum, value, i) => sum + value * weights[i], 0) / total;
     let score = fit;
-    if (label === text) score += 1;
+    if (label === text) score += item.secondary ? 0.2 : 1; // "Label" on a settings page is rarely what is meant
     else if (label.startsWith(text)) score += 0.15;
     else if (label.includes(text)) score += 0.07;
+    if (words.every((word) => itemWords.get(word) === 1)) score += 0.1; // all of it is in the name, not in other words for it
     score -= Math.min(length, 20) / 1000; // of two equal matches the shorter name is meant
-    if (item.secondary) score -= 0.05;
+    if (item.secondary) score -= 0.12;
+    if (item.near && fit >= 0.5) score += 0.15;
     if (item.found) score = Math.max(score, 0.5);
     return {item, score, fit, index};
   }).sort((a, b) => b.score - a.score || a.index - b.index);
