@@ -5,7 +5,6 @@ package mergequeue
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"time"
 
@@ -15,12 +14,10 @@ import (
 	issues_model "gitea.dev/models/issues"
 	pull_model "gitea.dev/models/pull"
 	user_model "gitea.dev/models/user"
-	"gitea.dev/modules/commitstatus"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 	notify_service "gitea.dev/services/notify"
-	pull_service "gitea.dev/services/pull"
 )
 
 // a batch is a run of built entries where only the last one has its own checks
@@ -33,27 +30,18 @@ func hasChecks(entry *QueueEntry) bool {
 	return entry.ChecksStartedUnix != 0
 }
 
-func (s *queueState) readyBatches(ctx context.Context, built []*QueueEntry, required []string) ([]*QueueEntry, error) {
+func (s *queueState) readyBatches(ctx context.Context, built []*QueueEntry, required []string, checks map[string][]*git_model.CommitStatus) ([]*QueueEntry, error) {
 	cfg := s.rule.MergeQueue
 	var ready, start int
 	var failed []*QueueEntry
 	var failedStatuses []*git_model.CommitStatus
-	var err error
 	var reason issues_model.MergeQueueRemovalReason
 	for i, entry := range built {
 		if !hasChecks(entry) {
 			continue
 		}
-		state := commitstatus.CommitStatusSuccess
-		var statuses []*git_model.CommitStatus
-		if s.rule.EnableStatusCheck || len(required) > 0 {
-			if statuses, err = pull_service.GetLatestPullCommitStatuses(ctx, s.repo.ID, entry.GroupHeadSHA); err != nil {
-				return nil, err
-			}
-			// a split tests the same commit again, so results from before that don't count
-			statuses = slices.DeleteFunc(statuses, func(status *git_model.CommitStatus) bool { return status.CreatedUnix < entry.ChecksStartedUnix })
-			state = pull_service.MergeRequiredContextsCommitStatus(statuses, required)
-		}
+		statuses := checks[entry.GroupHeadSHA]
+		state := s.checkState(statuses, required)
 		batch, inOrder := built[start:i+1], start == ready && failed == nil
 		start = i + 1
 		nextState := pull_model.MergeQueueStateAwaitingChecks
@@ -129,18 +117,22 @@ func (s *queueState) readyBatches(ctx context.Context, built []*QueueEntry, requ
 
 // noCheckStarted tells a missing runner from a hanging check. Queued Actions jobs post a pending check before any runner takes them
 func (s *queueState) noCheckStarted(ctx context.Context, entry *QueueEntry, statuses []*git_model.CommitStatus) (bool, error) {
-	if slices.ContainsFunc(statuses, func(status *git_model.CommitStatus) bool {
-		return status.CreatorID != user_model.ActionsUserID || !status.State.IsPending()
-	}) {
-		return false, nil
+	var jobs []int64
+	for _, status := range statuses {
+		if status.CreatorID != user_model.ActionsUserID || !status.State.IsPending() {
+			return false, nil
+		}
+		if _, job, ok := status.ParseGiteaActionsTargetURL(ctx); ok {
+			jobs = append(jobs, job)
+		}
 	}
-	started, err := db.GetEngine(ctx).
-		Where("repo_id = ? AND commit_sha = ? AND created >= ? AND started > 0", s.repo.ID, entry.GroupHeadSHA, entry.ChecksStartedUnix).
+	if len(jobs) == 0 {
+		return true, nil
+	}
+	started, err := db.GetEngine(ctx).In("id", jobs).
+		Where("repo_id = ? AND commit_sha = ? AND started > 0", s.repo.ID, entry.GroupHeadSHA).
 		Exist(new(actions_model.ActionRunJob))
-	if err != nil {
-		return false, fmt.Errorf("noCheckStarted: %w", err)
-	}
-	return !started, nil
+	return !started, err
 }
 
 // splitBatch looks for the broken entry with as many runs at once as the queue may use, one of them halves the batch.

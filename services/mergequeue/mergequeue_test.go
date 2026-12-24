@@ -122,7 +122,7 @@ func TestMergeQueueWaitsForDeferredMatrix(t *testing.T) {
 	first := state.entries[0]
 	state.rule.EnableStatusCheck = true
 	state.rule.MergeQueue = git_model.MergeQueueConfig{GroupingStrategy: git_model.MergeQueueGroupingHeadGreen, MaxEntriesToMerge: 1, CheckResponseTimeoutMinutes: 180}
-	run := &actions_model.ActionRun{RepoID: state.repo.ID, Index: 9000, WorkflowID: "ci.yaml", CommitSHA: first.GroupHeadSHA, TriggerEvent: "merge_group", Status: actions_model.StatusRunning}
+	run := &actions_model.ActionRun{RepoID: state.repo.ID, Index: 9000, WorkflowID: "ci.yaml", CommitSHA: first.GroupHeadSHA, Ref: first.GroupRef, TriggerEvent: "merge_group", Status: actions_model.StatusRunning}
 	require.NoError(t, db.Insert(t.Context(), run))
 	setup := &actions_model.ActionRunJob{RunID: run.ID, RepoID: state.repo.ID, CommitSHA: first.GroupHeadSHA, Name: "setup", Status: actions_model.StatusSuccess}
 	build := &actions_model.ActionRunJob{RunID: run.ID, RepoID: state.repo.ID, CommitSHA: first.GroupHeadSHA, Name: "build", Status: actions_model.StatusPending, IsMatrixDeferred: true}
@@ -136,6 +136,33 @@ func TestMergeQueueWaitsForDeferredMatrix(t *testing.T) {
 	build.Status = actions_model.StatusSkipped
 	_, err := db.GetEngine(t.Context()).ID(build.ID).Cols("status").Update(build)
 	require.NoError(t, err)
+	assert.Len(t, readyGroup(t, state), 1)
+}
+
+func TestMergeQueueStaleChecks(t *testing.T) {
+	state := queueWithPendingChecks(t)
+	first := state.entries[0]
+	state.rule.EnableStatusCheck = true
+	state.rule.MergeQueue = git_model.DefaultMergeQueueConfig(repo_model.DefaultPullRequestsConfig())
+	state.rule.MergeQueue.CheckResponseTimeoutMinutes = 180
+	ctx := t.Context()
+	setQueueCheck(t, first, commitstatus.CommitStatusSuccess)
+	_, err := db.GetEngine(ctx).Where("sha = ?", first.GroupHeadSHA).NoAutoTime().Cols("created_unix").
+		Update(&git_model.CommitStatus{CreatedUnix: first.ChecksStartedUnix - 1})
+	require.NoError(t, err)
+	assert.Empty(t, readyGroup(t, state), "a previous group tested this SHA")
+
+	run := &actions_model.ActionRun{RepoID: state.repo.ID, Index: 9000, WorkflowID: "ci.yaml", Ref: first.GroupRef, CommitSHA: first.GroupHeadSHA, TriggerEvent: "merge_group", Created: first.ChecksStartedUnix - 1}
+	_, err = db.GetEngine(ctx).NoAutoTime().Insert(run)
+	require.NoError(t, err)
+	job := &actions_model.ActionRunJob{RunID: run.ID, RepoID: state.repo.ID, CommitSHA: first.GroupHeadSHA, Status: actions_model.StatusSuccess}
+	require.NoError(t, db.Insert(ctx, job))
+	require.NoError(t, git_model.NewCommitStatus(ctx, git_model.NewCommitStatusOptions{
+		Repo: state.repo, Creator: user_model.NewActionsUser(), SHA: git.MustIDFromString(first.GroupHeadSHA),
+		CommitStatus: &git_model.CommitStatus{Context: "ci", State: commitstatus.CommitStatusSuccess, TargetURL: fmt.Sprintf("%s/actions/runs/%d/jobs/%d", state.repo.Link(), run.ID, job.ID)},
+	}))
+	assert.Empty(t, readyGroup(t, state), "an earlier run finished late")
+	setQueueCheck(t, first, commitstatus.CommitStatusSuccess)
 	assert.Len(t, readyGroup(t, state), 1)
 }
 
@@ -522,6 +549,10 @@ func TestProcessQueueBatchWithoutRunner(t *testing.T) {
 	clock := time.Now()
 	defer timeutil.MockSet(clock)()
 	state := queueBatch(t, 4, 1)
+	rule := unittest.AssertExistsAndLoadBean(t, &git_model.ProtectedBranch{RepoID: state.repo.ID, RuleName: state.branch})
+	rule.StatusCheckContexts = []string{"ci"}
+	_, err := db.GetEngine(t.Context()).ID(rule.ID).Cols("config").Update(rule)
+	require.NoError(t, err)
 	ctx, repo, rounds := t.Context(), state.repo, 0
 	for {
 		require.NoError(t, processQueue(ctx, repo.ID, state.branch))
@@ -535,6 +566,10 @@ func TestProcessQueueBatchWithoutRunner(t *testing.T) {
 		for _, entry := range entries {
 			if hasChecks(entry) && entry.ChecksStartedUnix == timeutil.TimeStampNow() {
 				setQueueCheckNow(t, entry, user_model.NewActionsUser(), commitstatus.CommitStatusPending)
+				require.NoError(t, git_model.NewCommitStatus(ctx, git_model.NewCommitStatusOptions{
+					Repo: repo, Creator: entry.Enqueuer, SHA: git.MustIDFromString(entry.GroupHeadSHA),
+					CommitStatus: &git_model.CommitStatus{Context: "optional", State: commitstatus.CommitStatusSuccess},
+				}))
 			}
 		}
 		clock = clock.Add(3 * time.Hour)

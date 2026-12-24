@@ -212,8 +212,12 @@ func (s *queueState) readyGroup(ctx context.Context, base string) ([]*QueueEntry
 		return nil, err
 	}
 	required = pull_service.MergeQueueRequiredContexts(required)
+	checks, err := s.groupChecks(ctx, built, required)
+	if err != nil {
+		return nil, err
+	}
 	if s.batches() {
-		return s.readyBatches(ctx, built, required)
+		return s.readyBatches(ctx, built, required, checks)
 	}
 	cfg := s.rule.MergeQueue
 	headGreen := cfg.GroupingStrategy == git_model.MergeQueueGroupingHeadGreen
@@ -222,15 +226,8 @@ func (s *queueState) readyGroup(ctx context.Context, base string) ([]*QueueEntry
 	var failureReason issues_model.MergeQueueRemovalReason
 	var failedStatuses []*git_model.CommitStatus
 	for i, entry := range built {
-		state := commitstatus.CommitStatusSuccess
-		var statuses []*git_model.CommitStatus
-		if s.rule.EnableStatusCheck || len(required) > 0 {
-			statuses, err = pull_service.GetLatestPullCommitStatuses(ctx, s.repo.ID, entry.GroupHeadSHA)
-			if err != nil {
-				return nil, err
-			}
-			state = pull_service.MergeRequiredContextsCommitStatus(statuses, required)
-		}
+		statuses := checks[entry.GroupHeadSHA]
+		state := s.checkState(statuses, required)
 		nextState := pull_model.MergeQueueStateAwaitingChecks
 		var reason issues_model.MergeQueueRemovalReason
 		canAdvance := headGreen || i == ready
