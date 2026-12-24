@@ -187,6 +187,7 @@ func TestCloneAndWorktree(t *testing.T) {
 	gitExe, err := exec.LookPath("git")
 	require.NoError(t, err)
 	backend := &cgi.Handler{Path: gitExe, Args: []string{"http-backend"}, Env: []string{"GIT_PROJECT_ROOT=" + dir, "GIT_HTTP_EXPORT_ALL=1"}}
+	var repeated atomic.Bool
 	routes := map[string]http.HandlerFunc{
 		"/api/v1/repos/alice/demo/issues/2": reply(200, `{"number":2,"title":"Start"}`),
 		"/api/v1/repos/alice/demo/actions/runs": func(w http.ResponseWriter, r *http.Request) {
@@ -194,7 +195,13 @@ func TestCloneAndWorktree(t *testing.T) {
 			assert.Empty(t, r.URL.Query().Get("branch"))
 			reply(200, `{"workflow_runs":[]}`)(w, r)
 		},
-		"/api/v1/repos/alice/demo/pulls":   reply(200, "[]"),
+		"/api/v1/repos/alice/demo/pulls": func(w http.ResponseWriter, r *http.Request) {
+			body := "[]"
+			if repeated.Load() && r.URL.Query().Get("page") != "3" {
+				body = `[{"number":1}]`
+			}
+			reply(200, body)(w, r)
+		},
 		"/api/v1/repos/alice/demo/pulls/7": reply(http.StatusOK, `{"number":7,"head":{"ref":"feature","repo":{"full_name":"alice/demo"}}}`),
 		"/api/v1/repos/alice/demo/pulls/9": reply(http.StatusOK, `{"number":9,"head":{"ref":"main","repo":{"full_name":"another/demo"}}}`),
 		"/api/v1/repos/alice/demo/pulls/8": reply(http.StatusOK, `{"number":8,"head":{"ref":"main","repo":{"full_name":"mallory/demo"}}}`),
@@ -270,6 +277,12 @@ func TestCloneAndWorktree(t *testing.T) {
 		code, out, diag := cliOutput(t, strings.Fields(args)...)
 		assert.Equal(t, exitOK, code, diag)
 		assert.Contains(t, out, "feature-2")
+	}
+	repeated.Store(true)
+	for _, s := range []string{"pr view", "stack status"} {
+		code, _, diag := cliOutput(t, strings.Fields("--repo alice/demo "+s)...)
+		assert.Equal(t, 1, code)
+		assert.Contains(t, diag, "repeated page")
 	}
 }
 

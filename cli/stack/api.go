@@ -45,6 +45,7 @@ func (c *client) repository(ctx context.Context) (*api.Repository, error) {
 // openPulls maps head branch to open pull request, ignoring pull requests from forks
 func (c *client) openPulls(ctx context.Context) (map[string]*api.PullRequest, error) {
 	pulls := map[string]*api.PullRequest{}
+	var first int64
 	for page := 1; ; page++ {
 		var batch []*api.PullRequest
 		if err := c.do(ctx, http.MethodGet, fmt.Sprintf("/pulls?state=open&limit=50&page=%d", page), nil, &batch); err != nil {
@@ -53,7 +54,16 @@ func (c *client) openPulls(ctx context.Context) (map[string]*api.PullRequest, er
 		if len(batch) == 0 { // a short page proves nothing, the server may cap pages below 50
 			return pulls, nil
 		}
-		for _, pr := range batch {
+		for i, pr := range batch {
+			if pr == nil {
+				return nil, errors.New("server returned a null pull request")
+			}
+			if i == 0 {
+				if page > 1 && pr.Index == first {
+					return nil, fmt.Errorf("server repeated page %d of open pull requests", page-1)
+				}
+				first = pr.Index
+			}
 			if pr.Head != nil && pr.Base != nil && pr.Head.RepoID == pr.Base.RepoID {
 				pulls[pr.Head.Ref] = pr
 			}
