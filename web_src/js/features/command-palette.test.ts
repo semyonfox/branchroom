@@ -10,6 +10,7 @@ test('ranks exact names before prefixes and paths, and keeps the order without a
   expect(found(' TIDES ')).toEqual(['tides', 'Tides guide', 'Tides calendar', 'src/tides.go']);
   expect(found('tides guide')[0]).toBe('Tides guide');
   expect(found('')).toEqual(files);
+  expect(labels(['Merge without waiting for the rules', 'Select merge style'], 'merge').matches[0].item.label).toBe('Select merge style');
 });
 
 test('finds other words, typos and split words, and offers the closest when nothing fits', () => {

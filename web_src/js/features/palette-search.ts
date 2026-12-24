@@ -180,12 +180,12 @@ export function searchPalette<T extends PaletteText>(items: T[], query: string):
     const fit = scores[index].reduce((sum, value, i) => sum + value * weights[i], 0) / total;
     let score = fit;
     if (label === text) score += item.secondary ? 0.2 : 1; // "Label" on a settings page is rarely what is meant
-    else if (label.startsWith(text)) score += 0.15;
+    else if (label.startsWith(text)) score += 0.05 + 0.1 * text.length / label.length; // "merge" says little about a sentence that starts with it
     else if (label.includes(text)) score += 0.07;
     if (words.every((word) => itemWords.get(word) === 1)) score += 0.1; // all of it is in the name, not in other words for it
     score -= Math.min(length, 20) / 1000; // of two equal matches the shorter name is meant
     if (item.secondary) score -= 0.12;
-    if (item.near && fit >= 0.5) score += 0.15;
+    if (item.near && fit >= 0.5) score += 0.25;
     if (item.found) score = Math.max(score, 0.5);
     return {item, score, fit, index};
   }).sort((a, b) => b.score - a.score || a.index - b.index);
