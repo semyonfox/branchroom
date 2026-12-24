@@ -16,6 +16,15 @@
 				<a class="ui button" href="{{.RepoLink}}/settings/github_sync">{{ctx.Locale.Tr "repo.settings.github_sync"}}</a>
 			</form>
 		</div>
+		<h4 class="ui top attached header">{{ctx.Locale.Tr "repo.settings.github_checks.how"}}</h4>
+		<div class="ui attached segment">
+			<ul>
+				<li>{{ctx.Locale.Tr "repo.settings.github_checks.how_match"}}</li>
+				<li>{{ctx.Locale.Tr "repo.settings.github_checks.how_time"}}</li>
+				<li>{{ctx.Locale.Tr "repo.settings.github_checks.how_purpose"}}</li>
+			</ul>
+			<p>{{ctx.Locale.Tr "repo.settings.github_checks.here"}}</p>
+		</div>
 		{{if and .Result .Result.Matching}}
 			<h4 class="ui top attached header">{{ctx.Locale.Tr "repo.settings.github_checks.matching"}} <span class="ui small label">{{len .Result.Matching}}</span></h4>
 			<div class="ui attached segment tw-overflow-x-auto">
@@ -33,14 +42,5 @@
 				</table>
 			</div>
 		{{end}}
-		<h4 class="ui top attached header">{{ctx.Locale.Tr "repo.settings.github_checks.how"}}</h4>
-		<div class="ui attached segment">
-			<ul>
-				<li>{{ctx.Locale.Tr "repo.settings.github_checks.how_match"}}</li>
-				<li>{{ctx.Locale.Tr "repo.settings.github_checks.how_time"}}</li>
-				<li>{{ctx.Locale.Tr "repo.settings.github_checks.how_purpose"}}</li>
-			</ul>
-			<p>{{ctx.Locale.Tr "repo.settings.github_checks.here"}}</p>
-		</div>
 	</div>
 {{template "repo/settings/layout_footer" .}}
