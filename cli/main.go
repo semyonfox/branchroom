@@ -61,6 +61,12 @@ func newApp() *cli.Command {
 			&cli.StringFlag{Name: "repo", Aliases: []string{"R"}, Usage: "repository as OWNER/NAME, defaults to the git remote"},
 		},
 		Before: func(ctx context.Context, cmd *cli.Command) (context.Context, error) {
+			if cmd.IsSet("repo") {
+				owner, repo, ok := strings.Cut(cmd.String("repo"), "/")
+				if !ok || owner == "" || repo == "" || strings.Contains(repo, "/") {
+					return ctx, usageErrorf("--repo must look like OWNER/NAME")
+				}
+			}
 			return context.WithValue(ctx, rootKey{}, cmd), nil
 		},
 		OnUsageError: func(_ context.Context, _ *cli.Command, err error, _ bool) error {
@@ -117,6 +123,20 @@ func checkArguments(ctx context.Context, cmd *cli.Command) (context.Context, err
 		return ctx, usageErrorf("usage: %s", strings.TrimSpace(cmd.FullName()+" "+cmd.ArgsUsage))
 	}
 	switch cmd.Name {
+	case "create":
+		for _, flag := range []string{"body", "notes"} {
+			if cmd.IsSet(flag) && cmd.IsSet(flag+"-file") {
+				return ctx, usageErrorf("choose either --%s or --%s-file", flag, flag)
+			}
+		}
+	case "checkout":
+		if cmd.Args().Len() > 1 && !cmd.Bool("worktree") {
+			return ctx, usageErrorf("a directory only goes with --worktree")
+		}
+	case "list":
+		if cmd.IsSet("all") && cmd.Bool("all") && cmd.IsSet("branch") {
+			return ctx, usageErrorf("choose either --all or --branch")
+		}
 	case "logs":
 		if cmd.Args().Present() {
 			if id, err := strconv.ParseInt(cmd.Args().First(), 10, 64); err != nil || id < 1 {

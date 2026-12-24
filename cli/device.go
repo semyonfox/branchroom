@@ -62,7 +62,7 @@ func oauthPost(ctx context.Context, serverURL, path string, form url.Values, out
 		return fmt.Errorf("cannot reach %s: %w. Check the URL and your network", serverURL, errors.Unwrap(err))
 	}
 	defer resp.Body.Close()
-	data, err := readAllLimited(resp.Body)
+	data, err := readAllLimited(resp.Body, 16*1024*1024)
 	if err != nil {
 		return fmt.Errorf("oauthPost: %w", err)
 	}

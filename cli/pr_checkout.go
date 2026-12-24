@@ -27,9 +27,6 @@ func prCheckout(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 	dir := cmd.Args().Get(1)
-	if dir != "" && !cmd.Bool("worktree") {
-		return usageErrorf("a directory only goes with --worktree")
-	}
 	var p pull
 	if err := c.get(ctx, repo.path("/pulls/%d", n), &p); err != nil {
 		return describe(err, fmt.Sprintf("pull request %s#%d", repo, n))

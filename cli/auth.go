@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/url"
 	"os"
 	"strings"
@@ -82,7 +81,7 @@ func readToken() (string, error) {
 		}
 		return strings.TrimSpace(string(data)), nil
 	}
-	data, err := io.ReadAll(io.LimitReader(os.Stdin, 4096))
+	data, err := readAllLimited(os.Stdin, 4096)
 	if err != nil {
 		return "", fmt.Errorf("readToken: %w", err)
 	}
@@ -254,14 +253,21 @@ func credentialHelper(exe string) string {
 
 // authGitCredential speaks git's credential helper protocol on stdin and stdout
 func authGitCredential(ctx context.Context, cmd *cli.Command) error {
-	if cmd.Args().First() != "get" {
-		return nil // nothing to store or erase, the token lives in our config
+	switch cmd.Args().First() {
+	case "store", "erase", "capability":
+		return nil
+	case "get":
+	default:
+		return usageErrorf("expected get, store or erase")
 	}
 	attrs := map[string]string{}
 	scanner := bufio.NewScanner(os.Stdin)
 	for scanner.Scan() && scanner.Text() != "" {
 		k, v, _ := strings.Cut(scanner.Text(), "=")
 		attrs[k] = v
+	}
+	if err := scanner.Err(); err != nil {
+		return fmt.Errorf("reading Git credentials: %w", err)
 	}
 	cfg, err := loadConfig()
 	if err != nil {
@@ -284,6 +290,9 @@ func authGitCredential(ctx context.Context, cmd *cli.Command) error {
 				return err
 			}
 			token = h.Token
+		}
+		if strings.ContainsAny(h.User+token, "\n\t") || strings.IndexFunc(h.User+token, terminal.Control) >= 0 {
+			return errors.New("invalid characters in Git credentials")
 		}
 		fmt.Printf("username=%s\npassword=%s\n", h.User, token)
 		return nil

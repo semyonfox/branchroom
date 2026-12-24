@@ -282,7 +282,37 @@ func TestCLIUsage(t *testing.T) {
 	t.Setenv(envConfig, t.TempDir())
 	t.Setenv(envHost, "")
 	t.Setenv(envToken, "")
-	for _, args := range []string{"unknown", "pr unknown", "pr list --json --bad", "issue create", "issue view", "issue view 0", "issue close 1 2", "agent stop", "ci logs 0", "pr ask 1", "pr merge --head abc", "pr list --limit 0", "ci list --limit xyz", "issue list --state unknown", "stack sync extra", "stack submit --repo invalid", "release download", "api", "version extra", "auth logout --bad"} {
+	for _, args := range []string{
+		"unknown",
+		"pr unknown",
+		"pr list --json --bad",
+		"issue create",
+		"issue view",
+		"issue view 0",
+		"issue close 1 2",
+		"agent stop",
+		"ci logs 0",
+		"pr ask 1",
+		"pr merge --head abc",
+		"pr list --limit 0",
+		"ci list --limit xyz",
+		"issue list --state unknown",
+		"stack sync extra",
+		"stack submit --repo invalid",
+		"release download",
+		"api",
+		"version extra",
+		"auth logout --bad",
+		"auth git-credential typo",
+		"api -d data --input - /user",
+		"api -H invalid /user",
+		"--repo invalid issue list",
+		"issue create -t x --body y -F -",
+		"release create v1 --notes x -F -",
+		"release download v1 --pattern [",
+		"pr checkout 1 dir",
+		"ci list --all --branch main",
+	} {
 		code, out, diag := cliOutput(t, strings.Fields(args)...)
 		if code != exitUsage || out != "" || diag == "" {
 			t.Errorf("%s returned %d, stdout length %d, stderr %q", args, code, len(out), diag)
@@ -416,4 +446,37 @@ func TestCLIListPages(t *testing.T) {
 	code, out, diag := cliOutput(t, "--repo", "a/b", "ci", "logs", "10", "--job", "3")
 	assert.Equal(t, 0, code, diag)
 	assert.Contains(t, out, "last job")
+}
+
+func TestCLIInput(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv(envToken, "")
+	var sent atomic.Int32
+	t.Setenv(envHost, testServer(t, map[string]http.HandlerFunc{
+		"/": func(w http.ResponseWriter, r *http.Request) { sent.Add(1); reply(200, `{"login":"test"}`)(w, r) },
+	}))
+	defer func(old *os.File) { os.Stdin = old }(os.Stdin)
+	for _, tc := range []struct {
+		args string
+		size int64
+	}{
+		{"auth login --with-token", 4097},
+		{"auth git-credential get", 65537},
+		{"api -X POST --input - /user", 16*1024*1024 + 1},
+	} {
+		t.Setenv(envToken, "")
+		if strings.HasPrefix(tc.args, "api") {
+			t.Setenv(envToken, "test")
+		}
+		f, err := os.CreateTemp(t.TempDir(), "input")
+		require.NoError(t, err)
+		require.NoError(t, f.Truncate(tc.size))
+		os.Stdin = f
+		code, out, diag := cliOutput(t, strings.Fields(tc.args)...)
+		require.NoError(t, f.Close())
+		assert.Equal(t, 1, code, tc.args)
+		assert.Empty(t, out)
+		assert.Contains(t, diag, "too long")
+	}
+	assert.Zero(t, sent.Load())
 }

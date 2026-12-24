@@ -223,8 +223,12 @@ func jsonBody(v any) io.Reader {
 	return bytes.NewReader(data)
 }
 
-func readAllLimited(r io.Reader) ([]byte, error) {
-	return io.ReadAll(io.LimitReader(r, 16*1024*1024))
+func readAllLimited(r io.Reader, limit int64) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("input too long (maximum %d bytes)", limit)
+	}
+	return data, err
 }
 
 func (c *client) get(ctx context.Context, path string, out any) error {

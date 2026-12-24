@@ -14,6 +14,7 @@ import (
 	"gitea.dev/cli/internal/terminal"
 
 	"github.com/urfave/cli/v3"
+	"golang.org/x/net/http/httpguts"
 )
 
 func apiCommand() *cli.Command {
@@ -34,6 +35,20 @@ func apiCommand() *cli.Command {
 			path := cmd.Args().First()
 			if path == "" {
 				return usageErrorf("give the API path, e.g. `%s api /user`", name)
+			}
+			if cmd.IsSet("data") && cmd.IsSet("input") {
+				return usageErrorf("choose either --data or --input")
+			}
+			if !httpguts.ValidHeaderFieldName(cmd.String("method")) {
+				return usageErrorf("invalid HTTP method")
+			}
+			header := http.Header{}
+			for _, h := range cmd.StringSlice("header") {
+				k, v, ok := strings.Cut(h, ":")
+				if !ok || !httpguts.ValidHeaderFieldName(strings.TrimSpace(k)) || !httpguts.ValidHeaderFieldValue(v) {
+					return usageErrorf("--header must look like 'Name: value'")
+				}
+				header.Add(strings.TrimSpace(k), strings.TrimSpace(v))
 			}
 			c, err := newClient(ctx)
 			if err != nil {
@@ -58,14 +73,6 @@ func apiCommand() *cli.Command {
 					return err
 				}
 				body = strings.NewReader(string(data))
-			}
-			header := http.Header{}
-			for _, h := range cmd.StringSlice("header") {
-				k, v, ok := strings.Cut(h, ":")
-				if !ok {
-					return usageErrorf("--header must look like 'Name: value'")
-				}
-				header.Add(strings.TrimSpace(k), strings.TrimSpace(v))
 			}
 			resp, err := c.do(ctx, strings.ToUpper(cmd.String("method")), path, body, header)
 			if err != nil {

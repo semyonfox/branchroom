@@ -85,7 +85,12 @@ func releaseCommand() *cli.Command {
 				Usage:     "Download a release's files",
 				ArgsUsage: "TAG",
 				Flags: []cli.Flag{
-					&cli.StringFlag{Name: "pattern", Aliases: []string{"p"}, Usage: "only files whose names match this glob"},
+					&cli.StringFlag{Name: "pattern", Aliases: []string{"p"}, Usage: "only files whose names match this glob", Validator: func(pattern string) error {
+						if _, err := path.Match(pattern, ""); err != nil {
+							return usageErrorf("--pattern: %v", err)
+						}
+						return nil
+					}},
 					&cli.StringFlag{Name: "dir", Aliases: []string{"D"}, Value: ".", Usage: "directory to save into"},
 				},
 				Action: releaseDownload,
@@ -135,9 +140,7 @@ func releaseDownload(ctx context.Context, cmd *cli.Command) error {
 	downloaded := 0
 	for _, a := range r.Assets {
 		if p := cmd.String("pattern"); p != "" {
-			if ok, err := path.Match(p, a.Name); err != nil {
-				return usageErrorf("--pattern: %v", err)
-			} else if !ok {
+			if ok, _ := path.Match(p, a.Name); !ok {
 				continue
 			}
 		}
@@ -258,7 +261,7 @@ func uploadAsset(ctx context.Context, c *client, repo repoRef, releaseID int64, 
 
 func readFileOrStdin(file string) ([]byte, error) {
 	if file == "-" {
-		return readAllLimited(os.Stdin)
+		return readAllLimited(os.Stdin, 16*1024*1024)
 	}
 	data, err := os.ReadFile(file)
 	if err != nil {

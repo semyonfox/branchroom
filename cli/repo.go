@@ -173,10 +173,7 @@ func hostFromRemotes(ctx context.Context, cfg *config) *host {
 // repo finds the repository for this command: --repo, then the first git remote that points at the server
 func (c *client) repo(ctx context.Context) (repoRef, error) {
 	if flag := rootCmd(ctx).String("repo"); flag != "" {
-		owner, name, ok := strings.Cut(flag, "/")
-		if !ok || owner == "" || name == "" || strings.Contains(name, "/") {
-			return repoRef{}, usageErrorf("--repo must look like OWNER/NAME, got %q", flag)
-		}
+		owner, name, _ := strings.Cut(flag, "/")
 		repo := repoRef{Owner: owner, Name: name}
 		for _, r := range gitRemotes(ctx) {
 			if o, n, ok := matchRemote(c.host.URL, r.url); ok && strings.EqualFold(o, owner) && strings.EqualFold(n, name) {
