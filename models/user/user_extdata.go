@@ -12,6 +12,7 @@ import (
 	"gitea.dev/models/auth"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/timeutil"
+	"gitea.dev/modules/util"
 )
 
 type ExtDoerData interface {
@@ -57,18 +58,18 @@ const (
 )
 
 type extDoerToken struct {
-	repositoryIDs []int64
-	expiresUnix   timeutil.TimeStamp
 	credential    string // empty for package registry tokens
 	scope         auth.AccessTokenScope
 	publicOnly    bool
+	expiresUnix   timeutil.TimeStamp
+	repositoryIDs []int64
 }
 
 var _ ExtDoerData = (*extDoerToken)(nil)
 
-func NewTokenExtDoerData(credentialKind string, credentialID int64, scope auth.AccessTokenScope) ExtDoerData {
+func NewTokenExtDoerData(credentialKind string, credentialID int64, scope auth.AccessTokenScope, expiresUnix ...timeutil.TimeStamp) ExtDoerData {
 	publicOnly, err := scope.PublicOnly()
-	e := &extDoerToken{scope: scope, publicOnly: publicOnly || err != nil}
+	e := &extDoerToken{scope: scope, publicOnly: publicOnly || err != nil, expiresUnix: util.OptionalArg(expiresUnix)}
 	if credentialKind != "" {
 		e.credential = credentialKind + ":" + strconv.FormatInt(credentialID, 10)
 	}
@@ -118,6 +119,13 @@ func GetDoerTokenScope(u *User) (auth.AccessTokenScope, bool) {
 		return token.scope, true
 	}
 	return "", false
+}
+
+func GetDoerTokenExpiry(u *User) timeutil.TimeStamp {
+	if token := getDoerToken(u); token != nil {
+		return token.expiresUnix
+	}
+	return 0
 }
 
 func IsPublicOnlyDoer(u *User) bool {
@@ -176,14 +184,6 @@ func GetDoerRepositoryIDs(u *User) []int64 {
 		return t.repositoryIDs
 	}
 	return nil
-}
-
-// GetDoerTokenExpiry is zero when the doer's token never expires or the doer used no token
-func GetDoerTokenExpiry(u *User) timeutil.TimeStamp {
-	if t := getDoerToken(u); t != nil {
-		return t.expiresUnix
-	}
-	return 0
 }
 
 func DoerTokenAllowsRepositoryID(u *User, id int64) bool {

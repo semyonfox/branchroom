@@ -5,55 +5,57 @@ package auth
 
 import (
 	"context"
-	"strings"
 
+	audit_model "gitea.dev/models/audit"
 	auth_model "gitea.dev/models/auth"
-	access_model "gitea.dev/models/perm/access"
-	repo_model "gitea.dev/models/repo"
+	branchroom_model "gitea.dev/models/branchroom"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/util"
+	"gitea.dev/services/audit"
 )
 
-func ResolveTokenRepositories(ctx context.Context, doer *user_model.User, names []string) ([]int64, error) {
-	ids := make([]int64, 0, len(names))
-	for _, name := range names {
-		owner, repoName, ok := strings.Cut(name, "/")
-		if !ok || owner == "" || repoName == "" {
-			return nil, util.NewInvalidArgumentErrorf("invalid repository name: %s", name)
-		}
-		repo, err := repo_model.GetRepositoryByOwnerAndName(ctx, owner, repoName)
-		if repo_model.IsErrRepoNotExist(err) {
-			return nil, util.NewNotExistErrorf("repository not found")
-		}
-		if err != nil {
-			return nil, err
-		}
-		permission, err := access_model.GetDoerRepoPermission(ctx, repo, doer)
-		if err != nil {
-			return nil, err
-		}
-		if !permission.HasAnyUnitAccessOrPublicAccess() {
-			return nil, util.NewNotExistErrorf("repository not found")
-		}
-		ids = append(ids, repo.ID)
+func CreateAccessToken(ctx context.Context, doer, owner *user_model.User, token *auth_model.AccessToken) error {
+	if err := restrictNewAccessToken(doer, token); err != nil {
+		return err
 	}
-	return ids, nil
+	token.UID = owner.ID
+	if exist, err := auth_model.AccessTokenByNameExists(ctx, token); err != nil {
+		return err
+	} else if exist {
+		return util.NewAlreadyExistErrorf("access token name has been used already")
+	}
+	if err := branchroom_model.PrepareTokenIdentity(ctx, token.UID, token.AgentIdentity); err != nil {
+		return err
+	}
+	if err := auth_model.NewAccessToken(ctx, token); err != nil {
+		return err
+	}
+	audit.Record(ctx, audit_model.UserAccessTokenAdd, owner, "token", token.Name, "token_scope", token.Scope)
+	return nil
 }
 
-func TokenRepositoryNames(ctx context.Context, t *auth_model.AccessToken) ([]string, error) {
-	names := make([]string, 0, len(t.RepositoryIDs))
-	for _, id := range t.RepositoryIDs {
-		repo, err := repo_model.GetRepositoryByID(ctx, id)
-		if repo_model.IsErrRepoNotExist(err) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		if err := repo.LoadOwner(ctx); err != nil {
-			return nil, err
-		}
-		names = append(names, repo.FullName())
+// restrictNewAccessToken keeps a token-authenticated doer from creating a token that can do more or lives longer than its own
+func restrictNewAccessToken(doer *user_model.User, token *auth_model.AccessToken) error {
+	doerScope, ok := user_model.GetDoerTokenScope(doer)
+	if !ok {
+		return nil
 	}
-	return names, nil
+	hasScope, err := doerScope.CanCreateChildScope(token.Scope)
+	if err != nil {
+		return err
+	}
+	if !hasScope {
+		return util.NewPermissionDeniedErrorf("cannot create an access token with a broader scope than the authenticating token")
+	}
+	if token.Scope, err = token.Scope.EnforcePublicOnlyFrom(doerScope); err != nil {
+		return err
+	}
+
+	doerExpiry := user_model.GetDoerTokenExpiry(doer)
+	if token.ExpiresUnix == 0 {
+		token.ExpiresUnix = doerExpiry
+	} else if doerExpiry != 0 && token.ExpiresUnix > doerExpiry {
+		return util.NewPermissionDeniedErrorf("cannot create an access token that expires later than the authenticating token")
+	}
+	return nil
 }

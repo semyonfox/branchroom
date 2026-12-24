@@ -37,7 +37,6 @@
 								{{end}}
 							</p>
 
-                            <p class="tw-my-1">{{ctx.Locale.Tr "settings.token_expiry"}}: {{if $token.ExpiresUnix}}{{DateUtils.AbsoluteShort $token.ExpiresUnix}}{{else}}{{ctx.Locale.Tr "settings.token_expiry_none"}}{{end}}</p>
                             <p class="tw-my-1">{{ctx.Locale.Tr "settings.token_repositories"}}:</p>
                             {{if $token.RepositoryIDs}}<ul>{{range $name := index $.TokenRepositories $token.ID}}<li>{{$name}}</li>{{end}}</ul>{{else}}<p>{{ctx.Locale.Tr "settings.token_all_repositories"}}</p>{{end}}
 							{{if $token.DisplayProposeOnly}}
@@ -53,15 +52,12 @@
 							</ul>
 							{{end}}
 						</details>
-						<div class="item-body">
-							<i>{{ctx.Locale.Tr "settings.added_on" (DateUtils.AbsoluteShort $token.CreatedUnix)}} — {{svg "octicon-info"}} {{if $token.HasUsed}}{{ctx.Locale.Tr "settings.last_used"}} <span {{if $token.HasRecentActivity}}class="tw-text-green"{{end}}>{{DateUtils.AbsoluteShort $token.UpdatedUnix}}</span>{{else}}{{ctx.Locale.Tr "settings.no_activity"}}{{end}}</i>
+						<div class="item-body tw-block">
+							{{template "shared/credential_state" $token}}
 						</div>
 					</div>
 					<div class="item-trailing">
-						<button type="button" class="ui tiny button link-action" data-modal-confirm="#regenerate-token" data-url="{{$.Link}}/regenerate?id={{$token.ID}}">
-							{{svg "octicon-sync"}}
-							{{ctx.Locale.Tr "settings.regenerate_token"}}
-						</button>
+						{{template "shared/regenerate_token_button" dict "URL" (print $.Link "/regenerate?id=" $token.ID) "ExpiresUnix" $token.ExpiresUnix}}
 						<button type="button" class="ui red tiny button link-action" data-modal-confirm="#delete-token" data-url="{{$.Link}}/delete?id={{$token.ID}}">
 							{{svg "octicon-trash"}}
 							{{ctx.Locale.Tr "settings.delete_token"}}
@@ -79,6 +75,7 @@
 					<label for="name">{{ctx.Locale.Tr "settings.token_name"}}</label>
 					<input id="name" name="name" required maxlength="255">
 				</div>
+				{{template "shared/expires_field"}}
 				<div class="field">
 					<label for="token-can-do">{{ctx.Locale.Tr "settings.token_can_do"}}</label>
 					<select id="token-can-do" name="scope-can-do" aria-describedby="token-propose-only-help">
@@ -120,20 +117,6 @@
                     {{end}}
                 </div>
 
-                <div class="field">
-                    <label>{{ctx.Locale.Tr "settings.token_expiry"}}</label>
-                    <select name="expiry">
-                        <option value="7">{{ctx.Locale.Tr "settings.token_expiry_7"}}</option>
-                        <option value="30" selected>{{ctx.Locale.Tr "settings.token_expiry_30"}}</option>
-                        <option value="90">{{ctx.Locale.Tr "settings.token_expiry_90"}}</option>
-                        <option value="custom">{{ctx.Locale.Tr "settings.token_expiry_custom"}}</option>
-                        <option value="none">{{ctx.Locale.Tr "settings.token_expiry_none"}}</option>
-                    </select>
-                </div>
-                <div class="field tw-hidden" data-token-custom-expiry>
-                    <label>{{ctx.Locale.Tr "settings.token_expiry_custom"}}</label>
-                    <input type="date" name="expires-date">
-                </div>
                 <div class="field" data-token-full-access>
                     <label>{{ctx.Locale.Tr "settings.token_repositories"}}</label>
                     <select name="repository-access">
@@ -189,12 +172,4 @@
 	{{template "base/modal_actions_confirm"}}
 </dialog>
 
-<dialog class="modal-dialog" id="regenerate-token">
-	<div class="header">
-		{{ctx.Locale.Tr "settings.access_token_regeneration"}}
-	</div>
-	<div class="content">
-		<p>{{ctx.Locale.Tr "settings.access_token_regeneration_desc"}}</p>
-	</div>
-	{{template "base/modal_actions_confirm"}}
-</dialog>
+{{template "shared/regenerate_token_modal"}}

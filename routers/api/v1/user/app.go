@@ -5,6 +5,7 @@
 package user
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -14,9 +15,8 @@ import (
 	auth_model "gitea.dev/models/auth"
 	branchroom_model "gitea.dev/models/branchroom"
 	"gitea.dev/models/db"
-	user_model "gitea.dev/models/user"
 	api "gitea.dev/modules/structs"
-	"gitea.dev/modules/timeutil"
+	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
 	"gitea.dev/routers/api/v1/utils"
 	"gitea.dev/services/audit"
@@ -68,22 +68,12 @@ func ListAccessTokens(ctx *context.APIContext) {
 			ctx.APIErrorInternal(err)
 			return
 		}
-		identity, err := branchroom_model.GetTokenIdentity(ctx, tokens[i].ID)
-		if err != nil {
+		if tokens[i].AgentIdentity, err = branchroom_model.GetTokenIdentity(ctx, tokens[i].ID); err != nil {
 			ctx.APIErrorInternal(err)
 			return
 		}
-		apiTokens[i] = &api.AccessToken{
-			AgentIdentity:  identity,
-			ID:             tokens[i].ID,
-			ExpiresAt:      tokens[i].ExpiresAt(),
-			Repositories:   names,
-			Name:           tokens[i].Name,
-			TokenLastEight: tokens[i].TokenLastEight,
-			Scopes:         tokens[i].Scope.StringSlice(),
-			Created:        tokens[i].CreatedUnix.AsTime(),
-			Updated:        tokens[i].UpdatedUnix.AsTime(),
-		}
+		apiTokens[i] = convert.ToAccessToken(tokens[i])
+		apiTokens[i].Repositories = names
 	}
 
 	ctx.SetTotalCountHeader(count)
@@ -117,35 +107,6 @@ func CreateAccessToken(ctx *context.APIContext) {
 
 	form := web.GetForm[*api.CreateAccessTokenOption](ctx)
 
-	t := &auth_model.AccessToken{
-		UID:           ctx.ContextUser.ID,
-		Name:          form.Name,
-		AgentIdentity: form.AgentIdentity,
-	}
-
-	if form.ExpiresAt != nil {
-		t.ExpiresUnix = timeutil.TimeStamp(form.ExpiresAt.Unix())
-	}
-	if err := t.ValidateExpiry(); err != nil {
-		ctx.APIError(http.StatusUnprocessableEntity, err.Error())
-		return
-	}
-	ids, err := auth_service.ResolveTokenRepositories(ctx, ctx.ContextUser, form.Repositories)
-	if err != nil {
-		ctx.APIError(http.StatusUnprocessableEntity, err.Error())
-		return
-	}
-	t.RepositoryIDs = ids
-	exist, err := auth_model.AccessTokenByNameExists(ctx, t)
-	if err != nil {
-		ctx.APIErrorInternal(err)
-		return
-	}
-	if exist {
-		ctx.APIError(http.StatusBadRequest, "access token name has been used already")
-		return
-	}
-
 	scope, err := auth_model.AccessTokenScope(strings.Join(form.Scopes, ",")).Normalize()
 	if err != nil {
 		ctx.APIError(http.StatusBadRequest, fmt.Sprintf("invalid access token scope provided: %v", err))
@@ -155,63 +116,31 @@ func CreateAccessToken(ctx *context.APIContext) {
 		ctx.APIError(http.StatusBadRequest, "access token must have a scope")
 		return
 	}
-	t.Scope = scope
-
-	// a token-authenticated request must not mint a token with a broader scope than its own
-	apiTokenScope, hasApiTokenScope := user_model.GetDoerTokenScope(ctx.Doer)
-	if hasApiTokenScope {
-		hasScope, err := apiTokenScope.CanCreateChildScope(scope)
-		if err != nil {
-			ctx.APIErrorInternal(err)
-			return
-		}
-		if !hasScope {
-			ctx.APIError(http.StatusForbidden, "cannot create an access token with a broader scope than the authenticating token")
-			return
-		}
-		// a public-only token must not mint a token that drops the public-only restriction
-		if t.Scope, err = t.Scope.EnforcePublicOnlyFrom(apiTokenScope); err != nil {
-			ctx.APIErrorInternal(err)
-			return
-		}
-		if expires := user_model.GetDoerTokenExpiry(ctx.Doer); expires != 0 {
-			if t.ExpiresUnix > expires {
-				ctx.APIError(http.StatusForbidden, "cannot create an access token that outlives the authenticating token")
-				return
-			}
-			if t.ExpiresUnix == 0 {
-				t.ExpiresUnix = expires // a child of an expiring token expires with it
-			}
-		}
-	}
-
-	if err := branchroom_model.PrepareTokenIdentity(ctx, t.UID, t.AgentIdentity); err != nil {
+	repositoryIDs, err := auth_service.ResolveTokenRepositories(ctx, ctx.ContextUser, form.Repositories)
+	if err != nil {
 		ctx.APIError(http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-	if err := t.PrepareProposeOnly(); err != nil {
+	expiresUnix, ok := utils.ParseExpiresAt(ctx, form.ExpiresAt)
+	if !ok {
+		return
+	}
+
+	t := &auth_model.AccessToken{Name: form.Name, Scope: scope, ExpiresUnix: expiresUnix, RepositoryIDs: repositoryIDs, AgentIdentity: form.AgentIdentity}
+	if err := auth_service.CreateAccessToken(ctx, ctx.Doer, ctx.ContextUser, t); errors.Is(err, util.ErrAlreadyExist) {
+		ctx.APIError(http.StatusBadRequest, err.Error())
+		return
+	} else if errors.Is(err, util.ErrInvalidArgument) {
 		ctx.APIError(http.StatusUnprocessableEntity, err.Error())
 		return
-	}
-	if err := auth_model.NewAccessToken(ctx, t); err != nil {
-		ctx.APIErrorInternal(err)
+	} else if err != nil {
+		ctx.APIErrorAuto(err)
 		return
 	}
 
-	audit.Record(ctx, audit_model.UserAccessTokenAdd, ctx.ContextUser, "token", t.Name, "token_scope", t.Scope)
-
-	ctx.JSON(http.StatusCreated, &api.AccessToken{
-		AgentIdentity:  t.AgentIdentity,
-		Name:           t.Name,
-		Token:          t.Token,
-		ID:             t.ID,
-		TokenLastEight: t.TokenLastEight,
-		Scopes:         t.Scope.StringSlice(),
-		Created:        t.CreatedUnix.AsTime(),
-		Updated:        t.UpdatedUnix.AsTime(),
-		ExpiresAt:      t.ExpiresAt(),
-		Repositories:   form.Repositories,
-	})
+	token := convert.ToAccessToken(t)
+	token.Repositories = form.Repositories
+	ctx.JSON(http.StatusCreated, token)
 }
 
 // DeleteAccessToken delete access tokens

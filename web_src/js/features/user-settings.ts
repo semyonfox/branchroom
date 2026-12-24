@@ -5,9 +5,13 @@ import {registerGlobalInitFunc} from '../modules/observer.ts';
 
 export function initUserSettings() {
   registerGlobalInitFunc('initAccessTokenForm', (form: HTMLFormElement) => {
-    const expiry = form.querySelector<HTMLSelectElement>('[name=expiry]')!;
+    const expiry = form.querySelector<HTMLSelectElement>('[data-global-init=initExpiresField] select')!;
     const access = form.querySelector<HTMLSelectElement>('[name=repository-access]')!;
-    expiry.addEventListener('change', () => toggleElem(form.querySelector('[data-token-custom-expiry]')!, expiry.value === 'custom'));
+    const expireInAMonth = () => {
+      expiry.value = '1-month';
+      expiry.dispatchEvent(new Event('change', {bubbles: true}));
+    };
+    queueMicrotask(expireInAMonth); // the field inside this form is initialised after it
     access.addEventListener('change', () => toggleElem(form.querySelector('[data-token-repository-picker]')!, access.value === 'selected'));
     const canDo = form.querySelector<HTMLSelectElement>('[name=scope-can-do]')!;
     const agentFields = form.querySelector<HTMLElement>('#token-agent-fields')!;
@@ -18,10 +22,10 @@ export function initUserSettings() {
       for (const el of form.querySelectorAll<HTMLElement>('[data-token-full-access]')) toggleElem(el, !proposeOnly);
       toggleElem(form.querySelector('#token-propose-only-help')!, proposeOnly);
       agent.required = proposeOnly || agentAlwaysRequired;
-      expiry.querySelector<HTMLOptionElement>('[value=none]')!.disabled = proposeOnly;
+      expiry.querySelector<HTMLOptionElement>('[value=""]')!.disabled = proposeOnly;
       if (!proposeOnly) return;
       showElem(agentFields);
-      if (expiry.value === 'none') expiry.value = '30';
+      if (!expiry.value) expireInAMonth();
       access.value = 'selected';
       access.dispatchEvent(new Event('change'));
     });

@@ -147,7 +147,7 @@ func GetDoerPermissionUser(ctx context.Context, id int64, extDoerData string) (u
 		if err != nil {
 			return nil, err
 		}
-		if source.IsExpired() {
+		if source.ExpiresUnix.IsExpired() {
 			return nil, util.NewNotExistErrorf("access token expired")
 		}
 		u.ExtDoerData = NewAccessTokenExtDoerData(source)

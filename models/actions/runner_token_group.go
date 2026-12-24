@@ -6,10 +6,8 @@ package actions
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"gitea.dev/models/db"
-	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 
 	"xorm.io/builder"
@@ -17,11 +15,7 @@ import (
 
 // NewOneTimeRunnerGroupToken is NewOneTimeRunnerToken for a runner that joins the group
 func NewOneTimeRunnerGroupToken(ctx context.Context, group *ActionRunnerGroup) (*ActionRunnerToken, error) {
-	token := &ActionRunnerToken{
-		GroupID: group.ID, Token: util.CryptoRandomString(40), IsActive: true,
-		ExpiresUnix: timeutil.TimeStamp(time.Now().Add(RunnerTokenOneTimeLifetime).Unix()),
-	}
-	return token, db.Insert(ctx, token)
+	return insertOneTimeRunnerToken(ctx, &ActionRunnerToken{GroupID: group.ID})
 }
 
 // GetOneTimeRunnerGroupToken returns the one-time token with the ID if it registers a runner into one of the owner's groups, the site's if ownerID is 0

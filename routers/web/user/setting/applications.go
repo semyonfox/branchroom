@@ -7,9 +7,7 @@ package setting
 import (
 	"errors"
 	"net/http"
-	"strconv"
 	"strings"
-	"time"
 
 	audit_model "gitea.dev/models/audit"
 	auth_model "gitea.dev/models/auth"
@@ -21,6 +19,7 @@ import (
 	"gitea.dev/modules/templates"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
+	"gitea.dev/routers/common"
 	"gitea.dev/services/audit"
 	auth_service "gitea.dev/services/auth"
 	"gitea.dev/services/context"
@@ -77,6 +76,9 @@ func NewAccessTokensPanel(ctx *context.Context, owner *user_model.User, link str
 			return nil
 		}
 	}
+	if limit := setting.Security.MaxTokenDuration; limit > 0 {
+		ctx.Data["ExpiresFieldMax"] = timeutil.TimeStampNow().AddDuration(limit)
+	}
 	panel := &AccessTokensPanel{
 		TokenRepositories: names,
 		TokenAgents:       agents,
@@ -118,93 +120,36 @@ func CreateAccessToken(ctx *context.Context, owner *user_model.User) {
 		return
 	}
 
-	t := &auth_model.AccessToken{
-		UID:   owner.ID,
-		Name:  form.Name,
-		Scope: scope,
+	expiresUnix, ok := common.ParseExpiresField(ctx)
+	if !ok {
+		return
 	}
 
-	expiry := ctx.FormString("expiry")
-	switch expiry {
-	case "none":
-	case "custom":
-		date, err := time.Parse("2006-01-02", ctx.FormString("expires-date"))
-		if err != nil {
-			ctx.JSONError(ctx.Tr("settings.token_invalid_expiry"))
-			return
-		}
-		t.ExpiresUnix = timeutil.TimeStamp(date.Unix())
-	default:
-		if expiry == "" {
-			expiry = "30"
-		}
-		days, err := strconv.Atoi(expiry)
-		if err != nil || (days != 7 && days != 30 && days != 90) {
-			ctx.JSONError(ctx.Tr("settings.token_invalid_expiry"))
-			return
-		}
-		t.ExpiresUnix = timeutil.TimeStampNow().AddDuration(time.Duration(days) * 24 * time.Hour)
-	}
+	t := &auth_model.AccessToken{Name: form.Name, Scope: scope, ExpiresUnix: expiresUnix}
 	if err := t.ValidateExpiry(); err != nil {
-		ctx.JSONError(ctx.Tr("settings.token_invalid_expiry"))
+		ctx.JSONErrorWithField(ctx.Tr("settings.token_invalid_expiry"), "expires")
 		return
 	}
 	if ctx.FormString("repository-access") == "selected" {
 		names := ctx.Req.Form["repositories"]
-		if len(names) == 0 {
+		if t.RepositoryIDs, err = auth_service.ResolveTokenRepositories(ctx, owner, names); err != nil || len(names) == 0 {
 			ctx.JSONError(ctx.Tr("settings.token_select_repository"))
 			return
 		}
-		ids, err := auth_service.ResolveTokenRepositories(ctx, owner, names)
-		if err != nil {
-			ctx.JSONError(ctx.Tr("settings.token_select_repository"))
-			return
-		}
-		t.RepositoryIDs = ids
 	}
-	exist, err := auth_model.AccessTokenByNameExists(ctx, t)
-	if err != nil {
-		ctx.ServerErrorAuto(err)
-		return
-	}
-	if exist {
-		ctx.JSONErrorWithField(ctx.Tr("settings.generate_token_name_duplicate", t.Name), "name")
-		return
-	}
-
-	// a token-authenticated request must not mint a token with a broader scope than its own, nor
-	// drop the public-only restriction. Web routes accept basic-auth PATs/OAuth tokens too, so this
-	// must mirror the REST API guard in routers/api/v1/user/app.go.
-	apiTokenScope, hasApiTokenScope := user_model.GetDoerTokenScope(ctx.Doer)
-	if hasApiTokenScope {
-		hasScope, err := apiTokenScope.CanCreateChildScope(t.Scope)
-		if err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-		if !hasScope {
-			ctx.HTTPError(http.StatusForbidden, "cannot create an access token with a broader scope than the authenticating token")
-			return
-		}
-		if t.Scope, err = t.Scope.EnforcePublicOnlyFrom(apiTokenScope); err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
-	}
-
 	if agent := ctx.FormString("agent"); agent != "" || ctx.FormString("task_url") != "" || ctx.FormString("sponsor") != "" || ctx.FormString("model") != "" || ctx.FormString("harness") != "" {
 		t.AgentIdentity = &api.AgentIdentity{Agent: agent, TaskURL: ctx.FormString("task_url"), Sponsor: ctx.FormString("sponsor"), Model: ctx.FormString("model"), Harness: ctx.FormString("harness"), ApprovesAsOwner: ctx.FormBool("approves_as_owner")}
 	}
-	if err := errors.Join(branchroom_model.PrepareTokenIdentity(ctx, owner.ID, t.AgentIdentity), t.PrepareProposeOnly()); err != nil {
+	if err := auth_service.CreateAccessToken(ctx, ctx.Doer, owner, t); errors.Is(err, util.ErrAlreadyExist) {
+		ctx.JSONErrorWithField(ctx.Tr("settings.generate_token_name_duplicate", t.Name), "name")
+		return
+	} else if errors.Is(err, util.ErrInvalidArgument) {
 		ctx.JSONError(err.Error())
 		return
-	}
-	if err := auth_model.NewAccessToken(ctx, t); err != nil {
+	} else if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-
-	audit.Record(ctx, audit_model.UserAccessTokenAdd, owner, "token", t.Name, "token_scope", t.Scope)
 
 	panel := NewAccessTokensPanel(ctx, owner, ctx.Link)
 	if ctx.Written() {
@@ -248,15 +193,21 @@ func ApplicationsRegenerateToken(ctx *context.Context) {
 
 // RegenerateAccessToken regenerates an access token belonging to owner
 func RegenerateAccessToken(ctx *context.Context, owner *user_model.User) {
-	t, err := auth_model.RegenerateAccessToken(ctx, ctx.FormInt64("id"), owner.ID)
-	if err != nil {
+	expiresUnix, ok := common.ParseExpiresField(ctx)
+	if !ok {
+		return
+	}
+	t, err := auth_model.RegenerateAccessToken(ctx, ctx.FormInt64("id"), owner.ID, expiresUnix)
+	if errors.Is(err, util.ErrInvalidArgument) {
+		ctx.JSONErrorWithField(ctx.Tr("settings.token_invalid_expiry"), "expires")
+		return
+	} else if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
 	audit.Record(ctx, audit_model.UserAccessTokenRegenerate, owner, "token", t.Name)
 
-	ctx.Flash.Success(ctx.Tr("settings.generate_token_success"))
-	ctx.Flash.Info(t.Token)
+	common.FlashNewToken(ctx, t.Token)
 	ctx.JSONRedirect("")
 }
 

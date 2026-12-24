@@ -61,6 +61,9 @@ type swaggerParameterBodies struct {
 	CreateKeyOption api.CreateKeyOption
 
 	// in:body
+	CreateDeployKeyOption api.CreateDeployKeyOption
+
+	// in:body
 	CreateDeployKeyTokenOption api.CreateDeployKeyTokenOption
 
 	// in:body

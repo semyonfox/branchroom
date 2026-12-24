@@ -1556,7 +1556,7 @@ func Routes(limiter *common.RateLimiter) (rest, mcp *web.Router) {
 				}, reqRepoReader(unit.TypeActions))
 				m.Group("/keys", func() {
 					m.Combo("").Get(repo.ListDeployKeys).
-						Post(reqNotAgent(agentKeyRefusal), bind(api.CreateKeyOption{}), repo.CreateDeployKey)
+						Post(reqNotAgent(agentKeyRefusal), bind(api.CreateDeployKeyOption{}), repo.CreateDeployKey)
 					m.Post("/tokens", reqNotAgent(agentKeyRefusal), bind(api.CreateDeployKeyTokenOption{}), repo.CreateDeployToken)
 					m.Combo("/{id}").Get(repo.GetDeployKey).
 						Delete(repo.DeleteDeployKey)

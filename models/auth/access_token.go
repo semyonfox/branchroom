@@ -46,7 +46,7 @@ type AccessToken struct {
 // AfterLoad is invoked from XORM after setting the values of all fields of this object.
 func (t *AccessToken) AfterLoad() {
 	t.HasUsed = t.UpdatedUnix > t.CreatedUnix
-	t.HasRecentActivity = t.UpdatedUnix.AddDuration(7*24*time.Hour) > timeutil.TimeStampNow()
+	t.HasRecentActivity = t.HasUsed && t.UpdatedUnix.AddDuration(7*24*time.Hour) > timeutil.TimeStampNow()
 }
 
 func init() {
@@ -85,7 +85,7 @@ func NewAccessToken(ctx context.Context, t *AccessToken) error {
 }
 
 // RegenerateAccessToken regenerates the token value of an existing access token owned by userID, keeping its name and scope.
-func RegenerateAccessToken(ctx context.Context, id, userID int64) (*AccessToken, error) {
+func RegenerateAccessToken(ctx context.Context, id, userID int64, expiresUnix timeutil.TimeStamp) (*AccessToken, error) {
 	t := &AccessToken{}
 	has, err := db.GetEngine(ctx).Where("id=? AND uid=?", id, userID).Get(t)
 	if err != nil {
@@ -95,7 +95,14 @@ func RegenerateAccessToken(ctx context.Context, id, userID int64) (*AccessToken,
 	}
 
 	t.setNewTokenValue()
-	if _, err := db.GetEngine(ctx).ID(t.ID).Cols("token_hash", "token_salt", "token_last_eight").NoAutoTime().Update(t); err != nil {
+	t.ExpiresUnix = expiresUnix
+	if err := t.ValidateExpiry(); err != nil {
+		return nil, err
+	}
+	if t.DisplayProposeOnly() && expiresUnix == 0 {
+		return nil, util.NewInvalidArgumentErrorf("a propose-only token must have an end date")
+	}
+	if _, err := db.GetEngine(ctx).ID(t.ID).Cols("token_hash", "token_salt", "token_last_eight", "expires_unix").NoAutoTime().Update(t); err != nil {
 		return nil, err
 	}
 	return t, nil
@@ -110,7 +117,7 @@ func (t *AccessToken) DisplayPublicOnly() bool {
 	return publicOnly
 }
 
-// GetAccessTokenBySHA returns access token by given token value
+// GetAccessTokenBySHA returns the unexpired access token by given token value
 func GetAccessTokenBySHA(ctx context.Context, token string) (*AccessToken, error) {
 	if len(token) < 8 {
 		return nil, util.NewNotExistErrorf("access token not found")
@@ -121,7 +128,10 @@ func GetAccessTokenBySHA(ctx context.Context, token string) (*AccessToken, error
 		return nil, err
 	}
 	for _, t := range tokens {
-		if !t.IsExpired() && VerifyToken(ctx, &t, token, t.TokenSalt, t.TokenHash) {
+		if VerifyToken(ctx, &t, token, t.TokenSalt, t.TokenHash) {
+			if t.ExpiresUnix.IsExpired() {
+				return nil, util.NewNotExistErrorf("access token has expired")
+			}
 			return &t, nil
 		}
 	}
@@ -205,18 +215,6 @@ func DeleteAccessTokenByID(ctx context.Context, id, userID int64) error {
 		_, err = db.GetEngine(ctx).ID(id).Delete(new(branchroom_model.TokenIdentity))
 		return err
 	})
-}
-
-func (t *AccessToken) ExpiresAt() *time.Time {
-	if t.ExpiresUnix == 0 {
-		return nil
-	}
-	value := t.ExpiresUnix.AsTime()
-	return &value
-}
-
-func (t *AccessToken) IsExpired() bool {
-	return t.ExpiresUnix != 0 && t.ExpiresUnix <= timeutil.TimeStampNow()
 }
 
 func (t *AccessToken) ValidateExpiry() error {
