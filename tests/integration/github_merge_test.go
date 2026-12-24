@@ -113,6 +113,22 @@ func testGitHubWorkMerge(t *testing.T) {
 	state(repo_model.GitHubMergeEnqueued)
 	f.edit(func(f *fakeGitHub) { f.merges["merge-4"].State = "removed" })
 	assert.Contains(t, state(repo_model.GitHubMergeFailed), "left GitHub's merge queue")
+
+	merge(3, f.revParse("refs/heads/third"), http.StatusAccepted)
+	f.edit(func(f *fakeGitHub) {
+		f.reader = false
+		delete(f.people, "token-of-two")
+	})
+	state(repo_model.GitHubMergePending)
+	account, err := repo_model.GetGitHubAccount(ctx, 2)
+	require.NoError(t, err)
+	assert.True(t, account.Rejected)
+	f.edit(func(f *fakeGitHub) {
+		f.issues[3].State, f.issues[3].Updated = "closed", f.tick()
+	})
+	assert.Contains(t, state(repo_model.GitHubMergeFailed), "closed")
+	assert.False(t, importedPull(t, repo, 3).HasMerged)
+	require.NoError(t, githubsync.Disconnect(ctx, repo))
 }
 
 // the local merge queue only runs while both sides are in charge

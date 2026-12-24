@@ -265,9 +265,13 @@ func (im *importer) settleMerge(ctx context.Context, merge *repo_model.GitHubMer
 		}
 		return repo_model.DeleteGitHubMerge(ctx, merge.PullID)
 	}
+	if pull.GetState() == "closed" {
+		return repo_model.UpdateGitHubMerge(ctx, merge.AskedPullID, repo_model.GitHubMergeFailed, merge.UUID, "The pull request was closed on GitHub without merging")
+	}
 	// the project's token may only read, and GitHub shows the result of a merge to those who can write
 	clients := []*github.Client{im.client}
-	if account, err := repo_model.GetUsableGitHubAccount(ctx, merge.DoerID); err == nil {
+	account, err := repo_model.GetUsableGitHubAccount(ctx, merge.DoerID)
+	if err == nil {
 		own, err := accountClient(account)
 		if err != nil {
 			return err
@@ -295,8 +299,13 @@ func (im *importer) settleMerge(ctx context.Context, merge *repo_model.GitHubMer
 			}
 			unanswered = classify(err)
 		}
+		if client != im.client && errors.Is(unanswered, ErrTokenRejected) {
+			if err := repo_model.RejectGitHubAccount(ctx, account); err != nil {
+				return err
+			}
+		}
 	}
-	if pull.GetState() != "open" || age > forgottenAfter || (merge.State == repo_model.GitHubMergeSending && age > unconfirmedAfter) {
+	if age > forgottenAfter || (merge.State == repo_model.GitHubMergeSending && age > unconfirmedAfter) {
 		return repo_model.UpdateGitHubMerge(ctx, merge.AskedPullID, repo_model.GitHubMergeFailed, merge.UUID, "GitHub did not merge it and gave no reason")
 	}
 	if errors.Is(unanswered, ErrNotFound) {
