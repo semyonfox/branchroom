@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 
+	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/modules/util"
 )
@@ -31,8 +32,21 @@ func (r *Readiness) addPrivateArea(ctx context.Context, pr *issues_model.PullReq
 	if err != nil {
 		return fmt.Errorf("addPrivateArea: %w", err)
 	}
-	if area != nil && area.Publishes(pr.BaseBranch) && !pr.HasMerged {
-		r.Blockers = append(r.Blockers, BlockerPrivatePublish)
+	if area == nil || !area.Publishes(pr.BaseBranch) || pr.HasMerged || pr.Issue.IsClosed {
+		return nil
+	}
+	r.Blockers = append(r.Blockers, BlockerPrivatePublish)
+	pb, err := git_model.GetFirstMatchProtectedBranchRule(ctx, area.Parent.ID, pr.BaseBranch)
+	if err != nil {
+		return fmt.Errorf("addPrivateArea: %w", err)
+	}
+	if pb == nil {
+		return nil
+	}
+	pb.Repo = area.Parent
+	if !issues_model.HasEnoughApprovals(ctx, pb, pr, r.HeadSHA) { // say it here already, not only on the publish page
+		r.Blockers = append(r.Blockers, BlockerApprovals)
+		r.MissingApprovals = pb.RequiredApprovals - issues_model.GetGrantedApprovalsCount(ctx, pb, pr, r.HeadSHA)
 	}
 	return nil
 }

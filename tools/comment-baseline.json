@@ -339,7 +339,7 @@
   "services/pull/list_status.go": 1,
   "services/pull/lost_push.go": 3,
   "services/pull/path_reviewers.go": 1,
-  "services/pull/private_area.go": 2,
+  "services/pull/private_area.go": 3,
   "services/pull/private_candidate.go": 3,
   "services/pull/private_needs.go": 7,
   "services/pull/pull_head.go": 5,

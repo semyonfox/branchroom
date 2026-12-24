@@ -350,7 +350,7 @@ func (r *Readiness) loadStatusFacts(ctx context.Context, pr *issues_model.PullRe
 	if r.RunsToApprove, err = actions_model.HasRunsToApprove(ctx, pr.BaseRepoID, r.HeadSHA); err != nil {
 		return fmt.Errorf("loadStatusFacts: %w", err)
 	}
-	if slices.Contains(r.Blockers, BlockerApprovals) {
+	if pb != nil && slices.Contains(r.Blockers, BlockerApprovals) {
 		r.MissingApprovals = pb.RequiredApprovals - issues_model.GetGrantedApprovalsCount(ctx, pb, pr, r.HeadSHA)
 	}
 	// a long-lived branch can be the head of another pull request too, that doesn't make this one wait

@@ -135,6 +135,9 @@ func GetReadiness(ctx context.Context, pr *issues_model.PullRequest) (*Readiness
 		block(issues_model.MergeBlockedByOutdatedBranch(pb, pr), BlockerOutdated)
 		block(pb.MergeBlockedByProtectedFiles(pr.ChangedProtectedFiles), BlockerProtectedFiles)
 	}
+	if err := r.addPrivateArea(ctx, pr); err != nil {
+		return nil, err
+	}
 	if r.ReviewDecision, err = reviewDecision(ctx, pr, r.Blockers); err != nil {
 		return nil, err
 	}
@@ -144,9 +147,6 @@ func GetReadiness(ctx context.Context, pr *issues_model.PullRequest) (*Readiness
 	}
 	block(!noDeps, BlockerDependencies)
 	if err := r.addGitHubState(ctx, pr); err != nil {
-		return nil, err
-	}
-	if err := r.addPrivateArea(ctx, pr); err != nil {
 		return nil, err
 	}
 	if err := r.loadStatusFacts(ctx, pr, pb); err != nil {

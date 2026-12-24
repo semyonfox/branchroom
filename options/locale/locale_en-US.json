@@ -339,7 +339,7 @@
   "repo.pulls.status.step_failing": "%[1]s failed at step %[2]d, %[3]s.",
   "repo.pulls.status.also_failing": "Also failed: %s.",
   "repo.pulls.status.optional_failing": "Failed but does not block merging: %s.",
-  "repo.pulls.status.merge_after": "Only #%d has to merge first.",
+  "repo.pulls.status.merge_after": "#%d has to merge first, then the rules of the next branch apply.",
   "repo.pulls.status.not_blocking": "This does not block merging.",
   "repo.pulls.status.changes_requested": "Changes requested by %s.",
   "repo.pulls.status.review": "Waiting for a review from %s.",

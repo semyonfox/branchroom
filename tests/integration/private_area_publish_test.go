@@ -143,6 +143,10 @@ func TestPrivateAreaPublish(t *testing.T) {
 		setTitle("WIP: Fix the parser")
 		assert.Equal(t, []string{"draft", "approvals"}, look("user4", http.StatusOK).Needs)
 		setTitle("Fix the parser")
+		statusLine := func() string {
+			return DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("%s/pulls/%d/readiness", api, pull.Index)).AddBasicAuth("user4"), http.StatusOK), &structs.PullRequestReadiness{}).StatusLine
+		}
+		assert.Contains(t, statusLine(), "Waiting for an approval.")
 
 		// a commit made for one default branch must not go out under the rules of the next
 		setDefault := func(branch string) {
@@ -180,6 +184,7 @@ func TestPrivateAreaPublish(t *testing.T) {
 		assert.Equal(t, []string{"approvals", "changes_requested"}, look("user4", http.StatusOK).Needs)
 		postAPI[any](t, "user5", fmt.Sprintf("%s/pulls/%d/reviews", api, pull.Index), structs.CreatePullReviewOptions{Event: "APPROVED"}, http.StatusOK)
 		assert.Empty(t, look("user4", http.StatusOK).Needs)
+		assert.Contains(t, statusLine(), "Ready to publish.")
 		assert.False(t, hasPublicLFS(), "a refused commit must not leave its files in the public repository")
 
 		archive := func(archived bool) {
