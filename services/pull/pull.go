@@ -1183,64 +1183,21 @@ func GetIssuesAllCommitStatus(ctx context.Context, doer *user_model.User, issues
 		return nil, nil, err
 	}
 
-	var (
-		gitRepos = make(map[int64]*git.Repository)
-		res      = make(map[int64][]*git_model.CommitStatus)
-		lastRes  = make(map[int64]*git_model.CommitStatus)
-		err      error
-		pullIDs  []int64
-		lists    [][]*git_model.CommitStatus
-	)
-	defer func() {
-		for _, gitRepo := range gitRepos {
-			gitRepo.Close()
-		}
-	}()
-
-	for _, issue := range issues {
-		if !issue.IsPull {
-			continue
-		}
-		gitRepo, ok := gitRepos[issue.RepoID]
-		if !ok {
-			gitRepo, err = git.OpenRepository(ctx, issue.Repo)
-			if err != nil {
-				log.Error("Cannot open git repository %-v for issue #%d[%d]. Error: %v", issue.Repo, issue.Index, issue.ID, err)
-				continue
-			}
-			gitRepos[issue.RepoID] = gitRepo
-		}
-
-		statuses, err := getAllCommitStatus(ctx, gitRepo, issue.PullRequest)
-		if err != nil {
-			log.Error("getAllCommitStatus: cant get commit statuses of pull [%d]: %v", issue.PullRequest.ID, err)
-			continue
-		}
-		pullIDs, lists = append(pullIDs, issue.PullRequest.ID), append(lists, statuses)
-	}
+	res := make(map[int64][]*git_model.CommitStatus)
+	lastRes := make(map[int64]*git_model.CommitStatus)
+	pullIDs, lists := listPullStatuses(ctx, issues)
 	if err := addDeferredChecks(ctx, lists); err != nil {
 		return nil, nil, err
 	}
 	for i, statuses := range lists {
 		// CalcCommitStatus copies a TargetURL out of the statuses, so hide before combining
 		git_model.CommitStatusesApplyDoerPermission(ctx, doer, statuses)
-		res[pullIDs[i]], lastRes[pullIDs[i]] = statuses, git_model.CalcCommitStatus(statuses)
+		combined := git_model.CalcCommitStatus(statuses)
+		for _, id := range pullIDs[i] {
+			res[id], lastRes[id] = statuses, combined
+		}
 	}
 	return res, lastRes, nil
-}
-
-// getAllCommitStatus get pr's commit statuses.
-func getAllCommitStatus(ctx context.Context, gitRepo *git.Repository, pr *issues_model.PullRequest) ([]*git_model.CommitStatus, error) {
-	sha, shaErr := gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())
-	if shaErr != nil {
-		return nil, shaErr
-	}
-
-	statuses, err := getPostedPullCommitStatuses(ctx, pr.BaseRepo.ID, sha)
-	for _, status := range statuses {
-		status.Repo = pr.BaseRepo // the repo is already loaded, spare the permission lookup a query
-	}
-	return statuses, err
 }
 
 // IsHeadEqualWithBranch returns if the commits of branchName are available in pull request head

@@ -5,14 +5,18 @@
 package pull
 
 import (
+	"fmt"
 	"testing"
 
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
+	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/commitstatus"
+	"gitea.dev/modules/git"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -171,4 +175,49 @@ func TestEffectiveRequiredContexts(t *testing.T) {
 		require.NoError(t, err)
 		assert.ElementsMatch(t, []string{"a/check", "b/check", "shared/check"}, got)
 	})
+}
+
+func TestListPullStatusesSharedHead(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	repo.IsPrivate = true
+	first := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
+	second := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 5})
+	head, err := git.GetFullCommitID(ctx, repo, first.GetGitHeadRefName())
+	require.NoError(t, err)
+	original, err := git.GetFullCommitID(ctx, repo, second.GetGitHeadRefName())
+	require.NoError(t, err)
+	require.NoError(t, git.UpdateRef(ctx, repo, second.GetGitHeadRefName(), head))
+	defer func() { require.NoError(t, git.UpdateRef(ctx, repo, second.GetGitHeadRefName(), original)) }()
+
+	run := &actions_model.ActionRun{RepoID: repo.ID, Index: 9000, WorkflowID: "ci.yml", TriggerEvent: "pull_request", CommitSHA: head}
+	require.NoError(t, db.Insert(ctx, run))
+	matrix := &actions_model.ActionRunJob{RepoID: repo.ID, RunID: run.ID, Name: "build", IsMatrixDeferred: true, Status: actions_model.StatusPending}
+	require.NoError(t, db.Insert(ctx, matrix))
+	for _, event := range []string{"pull_request", "workflow_dispatch"} {
+		require.NoError(t, git_model.NewCommitStatus(ctx, git_model.NewCommitStatusOptions{
+			Repo: repo, Creator: user_model.NewActionsUser(), SHA: git.MustIDFromString(head),
+			CommitStatus: &git_model.CommitStatus{
+				Context: "ci.yml / setup (" + event + ")", State: commitstatus.CommitStatusSuccess,
+				TargetURL: fmt.Sprintf("%s/actions/runs/%d/jobs/9001", repo.Link(), run.ID),
+			},
+		}))
+	}
+	issues := issues_model.IssueList{
+		{ID: first.IssueID, RepoID: repo.ID, Repo: repo, IsPull: true},
+		{ID: second.IssueID, RepoID: repo.ID, Repo: repo, IsPull: true},
+	}
+	statuses, combined, err := GetIssuesAllCommitStatus(ctx, nil, issues)
+	require.NoError(t, err)
+	for _, pr := range []*issues_model.PullRequest{first, second} {
+		require.Len(t, statuses[pr.ID], 2)
+		assert.Equal(t, "ci.yml / setup (pull_request)", statuses[pr.ID][0].Context)
+		assert.Equal(t, "ci.yml / build (pull_request)", statuses[pr.ID][1].Context)
+		assert.Empty(t, statuses[pr.ID][0].TargetURL)
+		assert.Empty(t, statuses[pr.ID][1].TargetURL)
+		require.NotNil(t, combined[pr.ID])
+		assert.Equal(t, commitstatus.CommitStatusPending, combined[pr.ID].State)
+		assert.Empty(t, combined[pr.ID].TargetURL)
+	}
 }
