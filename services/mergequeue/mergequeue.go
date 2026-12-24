@@ -234,7 +234,7 @@ func (s *queueState) readyGroup(ctx context.Context, base string) ([]*QueueEntry
 	if err != nil {
 		return nil, err
 	}
-	if s.recovering && checks != nil && s.rule.MergeQueue.MaxEntriesToBuild > 0 {
+	if s.recovering && len(checks) != 0 && s.rule.MergeQueue.MaxEntriesToBuild > 0 {
 		if err := s.resumeChecks(ctx, built, checks); err != nil {
 			return nil, err
 		}
@@ -310,7 +310,7 @@ func (s *queueState) invalidateFrom(ctx context.Context, index int) error {
 		notifyGroupDestroyed(ctx, s.repo, entry.Enqueuer, entry.MergeQueueEntry, "invalidated")
 		entry.State = pull_model.MergeQueueStateQueued
 		entry.BaseSHA, entry.GroupHeadSHA, entry.GroupRef = "", "", ""
-		entry.ChecksStartedUnix, entry.ChecksMinRunID = 0, 0
+		entry.ChecksStartedUnix, entry.ChecksMinRunID, entry.ChecksReplayed = 0, 0, false
 		if err := pull_model.UpdateMergeQueueEntry(ctx, entry.MergeQueueEntry); err != nil {
 			return err
 		}

@@ -30,7 +30,7 @@ func (s *queueState) requestChecks(ctx context.Context, entry *QueueEntry, base 
 	if err != nil {
 		return err
 	}
-	entry.State = pull_model.MergeQueueStateAwaitingChecks
+	entry.State, entry.ChecksReplayed = pull_model.MergeQueueStateAwaitingChecks, false
 	entry.ChecksStartedUnix, entry.ChecksMinRunID = timeutil.TimeStampNow(), previous.ID+1
 	if err := pull_model.UpdateMergeQueueEntry(ctx, entry.MergeQueueEntry); err != nil {
 		return err
@@ -44,6 +44,12 @@ func (s *queueState) requestChecks(ctx context.Context, entry *QueueEntry, base 
 type groupResult struct {
 	statuses []*git_model.CommitStatus
 	runIDs   container.Set[int64]
+}
+
+func (result groupResult) dispatched() bool {
+	return len(result.runIDs) != 0 || slices.ContainsFunc(result.statuses, func(status *git_model.CommitStatus) bool {
+		return status.ID != 0 // a synthetic pending check has no posted row
+	})
 }
 
 func requiredCheck(required []string, name string) bool {
@@ -182,7 +188,7 @@ func (s *queueState) filterOldRuns(ctx context.Context, entry *QueueEntry, statu
 		return err
 	}
 	for _, stale := range discarded {
-		stale.State, stale.TargetURL = commitstatus.CommitStatusPending, ""
+		stale.ID, stale.State, stale.TargetURL = 0, commitstatus.CommitStatusPending, ""
 		for _, status := range history {
 			if status.ContextHash != stale.ContextHash || status.CreatedUnix < entry.ChecksStartedUnix {
 				continue

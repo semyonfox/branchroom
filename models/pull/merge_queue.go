@@ -42,6 +42,7 @@ type MergeQueueEntry struct {
 	DeleteBranchAfterMerge bool                 `xorm:"NOT NULL DEFAULT false"`
 	ChecksStartedUnix      timeutil.TimeStamp
 	ChecksMinRunID         int64              `xorm:"NOT NULL DEFAULT 0"`
+	ChecksReplayed         bool               `xorm:"NOT NULL DEFAULT false"`
 	CreatedUnix            timeutil.TimeStamp `xorm:"created"`
 }
 
@@ -117,7 +118,7 @@ func GetMergeQueueBranches(ctx context.Context, cond builder.Cond) ([]MergeQueue
 }
 
 func UpdateMergeQueueEntry(ctx context.Context, entry *MergeQueueEntry) error {
-	_, err := db.GetEngine(ctx).ID(entry.ID).Cols("state", "base_sha", "group_head_sha", "group_ref", "checks_started_unix", "checks_min_run_id").Update(entry)
+	_, err := db.GetEngine(ctx).ID(entry.ID).Cols("state", "base_sha", "group_head_sha", "group_ref", "checks_started_unix", "checks_min_run_id", "checks_replayed").Update(entry)
 	return err
 }
 

@@ -162,8 +162,26 @@ func TestMergeQueueStaleChecks(t *testing.T) {
 		CommitStatus: &git_model.CommitStatus{Context: "ci", State: commitstatus.CommitStatusSuccess, TargetURL: fmt.Sprintf("%s/actions/runs/%d/jobs/%d", state.repo.Link(), run.ID, job.ID)},
 	}))
 	assert.Empty(t, readyGroup(t, state), "an earlier run finished late")
+	other := state.entries[1]
+	state.entries = state.entries[:1]
+	state.recovering = true
+	events := &mergeQueueEvents{branch: state.branch}
+	notify_service.RegisterNotifier(events)
+	defer func() { events.branch = "" }()
+	start := first.ChecksStartedUnix
+	for range 2 {
+		first.MergeQueueEntry = unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueEntry{ID: first.ID})
+		assert.Empty(t, readyGroup(t, state))
+		assert.Equal(t, start, first.ChecksStartedUnix)
+		assert.Equal(t, []string{first.GroupHeadSHA}, events.requested)
+	}
 	setQueueCheck(t, first, commitstatus.CommitStatusSuccess)
 	assert.Len(t, readyGroup(t, state), 1)
+	state.rule.EnableStatusCheck = false
+	state.entries = []*QueueEntry{other}
+	events.requested = nil
+	assert.Len(t, readyGroup(t, state), 1)
+	assert.Empty(t, events.requested, "no checks are required")
 }
 
 func TestMergeQueueRebuiltRun(t *testing.T) {

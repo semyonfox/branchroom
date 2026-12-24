@@ -42,11 +42,14 @@ func (s *queueState) resumeChecks(ctx context.Context, built []*QueueEntry, chec
 		}
 		event := *entry.MergeQueueEntry
 		event.BaseSHA, base = base, entry.GroupHeadSHA
-		result := checks[entry.GroupHeadSHA]
-		if entry.State != pull_model.MergeQueueStateAwaitingChecks || entry.ChecksStartedUnix <= cutoff || len(result.statuses) != 0 || len(result.runIDs) != 0 {
+		if entry.State != pull_model.MergeQueueStateAwaitingChecks || entry.ChecksStartedUnix <= cutoff || entry.ChecksReplayed || checks[entry.GroupHeadSHA].dispatched() {
 			continue
 		}
 		notify_service.MergeGroupChanged(ctx, entry.Enqueuer, s.repo, &event, api.HookMergeGroupChecksRequested, "")
+		entry.ChecksReplayed = true
+		if err := pull_model.UpdateMergeQueueEntry(ctx, entry.MergeQueueEntry); err != nil {
+			return err
+		}
 	}
 	return nil
 }

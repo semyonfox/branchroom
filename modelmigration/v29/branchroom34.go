@@ -14,6 +14,7 @@ import (
 func AddMergeQueueCheckRequests(_ context.Context, x base.EngineMigration) error {
 	type PullMergeQueueEntry struct {
 		ChecksMinRunID int64 `xorm:"NOT NULL DEFAULT 0"`
+		ChecksReplayed bool  `xorm:"NOT NULL DEFAULT false"`
 	}
 	_, err := x.SyncWithOptions(xorm.SyncOptions{
 		IgnoreConstrains:  true,
