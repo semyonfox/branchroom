@@ -39,6 +39,10 @@ func publishesPrivateWork(ctx *preReceiveContext, branchName, oldCommitID, newCo
 	if err != nil {
 		return false, err
 	}
+	_, _, problem, err := pull_service.PublicationChecks(ctx, ctx.Repo, pr.BaseRepoID, branchName, newCommitID)
+	if err != nil {
+		return false, err
+	}
 	area, err := branchroom_model.GetAreaByHiddenRepoID(ctx, pr.BaseRepoID)
 	if err != nil {
 		return false, fmt.Errorf("publishesPrivateWork: %w", err)
@@ -48,7 +52,7 @@ func publishesPrivateWork(ctx *preReceiveContext, branchName, oldCommitID, newCo
 		return false, fmt.Errorf("publishesPrivateWork: %w", err)
 	}
 	// the default branch may have changed since the commit was made, the needs of that one say nothing about this
-	if len(needs) > 0 || pr.Issue.IsClosed || role != branchroom_model.AreaRolePublish || branchName != ctx.Repo.DefaultBranch || pr.BaseBranch != branchName || publication.TargetSHA != oldCommitID {
+	if len(needs) > 0 || problem != "" || ctx.Repo.IsArchived || pr.Issue.IsClosed || role != branchroom_model.AreaRolePublish || branchName != ctx.Repo.DefaultBranch || pr.BaseBranch != branchName || publication.TargetSHA != oldCommitID {
 		return false, util.NewPermissionDeniedErrorf("Something changed while this was being published. Look at the private pull request again.")
 	}
 	return true, nil

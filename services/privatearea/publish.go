@@ -161,7 +161,7 @@ func (p *Publishing) inspect(ctx context.Context) error {
 		return nil
 	}
 	if p.Candidate.PublisherID != 0 { // the push went through and something after it failed, only Publish can finish that
-		if landed, err := isPublic(ctx, p.Parent, p.Candidate); err != nil || landed {
+		if landed, err := hasLanded(ctx, p.Parent, p.Candidate); err != nil || landed {
 			p.Unfinished = landed
 			return err
 		}
@@ -191,42 +191,12 @@ func (p *Publishing) inspect(ctx context.Context) error {
 		return nil
 	}
 
-	rule, err := git_model.GetFirstMatchProtectedBranchRule(ctx, p.Parent.ID, p.Pull.BaseBranch)
-	if err != nil {
-		return err
+	problem := ""
+	p.Checks, p.Missing, problem, err = pull_service.PublicationChecks(ctx, p.Parent, p.Hidden.ID, p.Pull.BaseBranch, p.Candidate.CandidateSHA)
+	if problem != "" {
+		p.Problem = ProblemPrefix + problem
 	}
-	required, err := pull_service.EffectiveRequiredContexts(ctx, p.Parent, rule)
-	if err != nil {
-		return err
-	}
-	required = pull_service.MergeQueueRequiredContexts(required)
-	if p.Checks, err = pull_service.GetLatestPullCommitStatuses(ctx, p.Hidden.ID, p.Candidate.CandidateSHA); err != nil {
-		return err
-	}
-	if len(p.Checks) == 0 {
-		p.Problem = ProblemPrefix + "no_tests"
-		p.Missing = required
-		return nil
-	}
-	for _, name := range required {
-		matches := pull_service.RequiredContextMatcher(name)
-		found := false
-		for _, status := range p.Checks {
-			found = found || matches(status.Context)
-		}
-		if !found {
-			p.Missing = append(p.Missing, name)
-		}
-	}
-	// every check has to pass, not only the required ones: this is the last look before the commit is public
-	state := pull_service.MergeRequiredContextsCommitStatus(p.Checks, nil)
-	switch {
-	case state.IsFailure() || state.IsError():
-		p.Problem = ProblemPrefix + "tests_failed"
-	case !state.IsSuccess() || len(p.Missing) > 0:
-		p.Problem = ProblemPrefix + "tests_running"
-	}
-	return nil
+	return err
 }
 
 // SuggestedMessage is the message of the current candidate, or one made from the pull request.
@@ -281,7 +251,7 @@ func (p *Publishing) Prepare(ctx context.Context, doer *user_model.User, message
 			return err
 		}
 		if latest != nil && latest.PublisherID != 0 {
-			if landed, err := isPublic(ctx, p.Parent, latest); err != nil {
+			if landed, err := hasLanded(ctx, p.Parent, latest); err != nil {
 				return err
 			} else if landed {
 				return util.NewInvalidArgumentErrorf("This pull request is being published already. Use Publish again to finish it.")
@@ -316,14 +286,14 @@ func (p *Publishing) Prepare(ctx context.Context, doer *user_model.User, message
 	})
 }
 
-// dropAbandonedClaims needs the publish lock, which says that nobody is pushing any more: each claim is either public or it failed.
+// dropAbandonedClaims needs the publish lock, which says that nobody is pushing any more: each claim either landed or it failed.
 func dropAbandonedClaims(ctx context.Context, parent *repo_model.Repository) error {
 	claimed, err := branchroom_model.FindClaimedAreaPublications(ctx, parent.ID)
 	if err != nil {
 		return err
 	}
 	for _, publication := range claimed {
-		if landed, err := isPublic(ctx, parent, publication); err != nil {
+		if landed, err := hasLanded(ctx, parent, publication); err != nil {
 			return err
 		} else if landed {
 			continue // its publisher still has to be recorded
@@ -335,14 +305,24 @@ func dropAbandonedClaims(ctx context.Context, parent *repo_model.Repository) err
 	return nil
 }
 
-// isPublic reports whether the commit is on any public branch, the one it was pushed to may have been renamed since.
-func isPublic(ctx context.Context, parent *repo_model.Repository, publication *branchroom_model.AreaPublication) (bool, error) {
-	if err := gitcmd.NewCommand("cat-file", "-e").AddDynamicArguments(publication.CandidateSHA + "^{commit}").WithRepo(parent).RunWithStderr(ctx); err != nil {
-		return false, nil //nolint:nilerr // the public repository doesn't have the commit
+// hasLanded reports whether the commit is on any public branch, the one it was pushed to may have been renamed since.
+// It also counts once its pull request was merged as this commit, somebody may have rewound the public branch before the rest was recorded.
+func hasLanded(ctx context.Context, parent *repo_model.Repository, publication *branchroom_model.AreaPublication) (bool, error) {
+	pr, err := issues_model.GetPullRequestByID(ctx, publication.PullID)
+	if err != nil && !issues_model.IsErrPullRequestNotExist(err) {
+		return false, err
+	} else if err == nil && pr.HasMerged && pr.MergedCommitID == publication.CandidateSHA {
+		return true, nil
+	}
+	found, _, err := gitcmd.NewCommand("cat-file", "--batch-check=%(objecttype)").WithRepo(parent).WithStdinBytes([]byte(publication.CandidateSHA + "\n")).RunStdString(ctx)
+	if err != nil {
+		return false, fmt.Errorf("hasLanded: %w", err)
+	} else if strings.TrimSpace(found) != "commit" {
+		return false, nil
 	}
 	refs, _, err := gitcmd.NewCommand("for-each-ref", "--count=1").AddOptionValues("--contains", publication.CandidateSHA).AddArguments(git.BranchPrefix).WithRepo(parent).RunStdString(ctx)
 	if err != nil {
-		return false, fmt.Errorf("isPublic: %w", err)
+		return false, fmt.Errorf("hasLanded: %w", err)
 	}
 	return refs != "", nil
 }
@@ -368,7 +348,7 @@ func (p *Publishing) Publish(ctx context.Context, doer *user_model.User, candida
 			return nil
 		}
 		// a crash after the push must not strand a commit that is public already
-		if landed, err := isPublic(ctx, p.Parent, p.Candidate); err != nil {
+		if landed, err := hasLanded(ctx, p.Parent, p.Candidate); err != nil {
 			return err
 		} else if landed {
 			return p.finish(ctx, doer)
@@ -383,11 +363,13 @@ func (p *Publishing) Publish(ctx context.Context, doer *user_model.User, candida
 			return err
 		}
 		ref := git.BranchPrefix + p.Candidate.TargetBranch
-		pushErr := git.PushFromLocal(graceful.GetManager().ShutdownContext(), gitrepo.RepoLocalPath(p.Hidden), p.Parent, git.PushOptions{
-			FromCommit: p.Candidate.CandidateSHA, ToRefName: ref, ForceWithLease: ref + ":" + p.Candidate.TargetSHA, Env: repo_module.PushingEnvironment(doer, p.Parent),
+		pushErr := globallock.LockAndDo(ctx, branchroom_service.PublicationPushLockKey(p.Candidate.ID), func(context.Context) error {
+			return git.PushFromLocal(graceful.GetManager().ShutdownContext(), gitrepo.RepoLocalPath(p.Hidden), p.Parent, git.PushOptions{
+				FromCommit: p.Candidate.CandidateSHA, ToRefName: ref, ForceWithLease: ref + ":" + p.Candidate.TargetSHA, Env: repo_module.PushingEnvironment(doer, p.Parent),
+			})
 		})
 		ctx = context.WithoutCancel(ctx)
-		if landed, err := isPublic(ctx, p.Parent, p.Candidate); err != nil {
+		if landed, err := hasLanded(ctx, p.Parent, p.Candidate); err != nil {
 			return err
 		} else if landed {
 			return p.finish(ctx, doer)
@@ -418,6 +400,7 @@ func (p *Publishing) finish(ctx context.Context, doer *user_model.User) (err err
 	if p.Candidate.PublisherID != 0 && p.Candidate.PublisherID != doer.ID { // somebody else pushed it and didn't get to record it
 		if doer, err = user_model.GetUserByID(ctx, p.Candidate.PublisherID); user_model.IsErrUserNotExist(err) {
 			doer = user_model.NewGhostUser()
+			doer.ID = p.Candidate.PublisherID // the trail keeps who it was
 		} else if err != nil {
 			return err
 		}

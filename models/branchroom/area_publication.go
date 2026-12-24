@@ -48,9 +48,6 @@ func GetLatestAreaPublication(ctx context.Context, areaID, pullID int64) (*AreaP
 
 // GetAreaPublicationInFlight returns the publication when publisherID claimed exactly this commit for this branch of repoID, nil otherwise.
 func GetAreaPublicationInFlight(ctx context.Context, repoID, publisherID int64, branch, candidateSHA string) (*AreaPublication, error) {
-	if publisherID <= 0 {
-		return nil, nil //nolint:nilnil // no publisher
-	}
 	publication := new(AreaPublication)
 	has, err := db.GetEngine(ctx).Table("branchroom_area_publication").Select("branchroom_area_publication.*").
 		Join("INNER", "branchroom_area", "branchroom_area.id = branchroom_area_publication.area_id").
@@ -83,16 +80,5 @@ func SetAreaPublisher(ctx context.Context, publication *AreaPublication, publish
 func FinishAreaPublication(ctx context.Context, publication *AreaPublication) error {
 	publication.PublishedUnix = timeutil.TimeStampNow()
 	_, err := db.GetEngine(ctx).ID(publication.ID).Where("published_unix = 0").Cols("published_unix").Update(publication)
-	return err
-}
-
-func ReleasePublicationClaims(ctx context.Context, userID, ghostID int64) error {
-	if _, err := db.GetEngine(ctx).Where("publisher_id = ? AND published_unix = 0", userID).
-		Cols("publisher_id").Update(new(Publication)); err != nil {
-		return err
-	}
-	// a nonzero publisher tells recovery to check whether the commit already landed
-	_, err := db.GetEngine(ctx).Where("publisher_id = ? AND published_unix = 0", userID).
-		Cols("publisher_id").Update(&AreaPublication{PublisherID: ghostID})
 	return err
 }

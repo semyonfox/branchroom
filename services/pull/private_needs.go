@@ -85,6 +85,38 @@ func PublicationNeeds(ctx context.Context, parent *repo_model.Repository, pr *is
 	return needs, nil
 }
 
+// PublicationChecks reads the results of a commit about to be published, problem says in one word why they aren't good enough.
+func PublicationChecks(ctx context.Context, parent *repo_model.Repository, hiddenID int64, branch, commitID string) (statuses []*git_model.CommitStatus, missing []string, problem string, _ error) {
+	rule, err := git_model.GetFirstMatchProtectedBranchRule(ctx, parent.ID, branch)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	required, err := EffectiveRequiredContexts(ctx, parent, rule)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	if statuses, err = GetLatestPullCommitStatuses(ctx, hiddenID, commitID); err != nil {
+		return nil, nil, "", err
+	}
+	for _, name := range MergeQueueRequiredContexts(required) {
+		matches := RequiredContextMatcher(name)
+		if !slices.ContainsFunc(statuses, func(status *git_model.CommitStatus) bool { return matches(status.Context) }) {
+			missing = append(missing, name)
+		}
+	}
+	// every check has to pass, not only the required ones: this is the last look before the commit is public
+	state := MergeRequiredContextsCommitStatus(statuses, nil)
+	switch {
+	case len(statuses) == 0:
+		problem = "no_tests"
+	case state.IsFailure() || state.IsError():
+		problem = "tests_failed"
+	case !state.IsSuccess() || len(missing) > 0:
+		problem = "tests_running"
+	}
+	return statuses, missing, problem, nil
+}
+
 func changesProtectedFile(ctx context.Context, pb *git_model.ProtectedBranch, pr *issues_model.PullRequest, headID, targetID, commitID string) (bool, error) {
 	globs := pb.GetProtectedFilePatterns()
 	if len(globs) == 0 {

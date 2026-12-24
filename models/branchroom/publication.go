@@ -131,3 +131,9 @@ func ListPublications(ctx context.Context, revisionID int64) ([]*Publication, er
 func init() {
 	db.RegisterModel(new(Publication))
 }
+
+// ReleasePublicationClaims lets somebody else publish what a deleted user had started.
+func ReleasePublicationClaims(ctx context.Context, userID int64) error {
+	_, err := db.GetEngine(ctx).Where("publisher_id = ? AND published_unix = 0", userID).Cols("publisher_id").Update(new(Publication))
+	return err
+}
