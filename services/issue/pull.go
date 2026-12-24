@@ -243,7 +243,12 @@ func HasAllRequiredCodeownerReviews(ctx context.Context, pb *git_model.Protected
 		return false
 	}
 
-	reviewerTeams, err := GetReviewerTeams(ctx, pr.BaseRepo)
+	rulesRepo, err := pr.BaseRepo.RulesRepo(ctx)
+	if err != nil {
+		log.Error("HasAllRequiredCodeownerReviews: failed to load the repository of the rules for PR %d: %v", pr.ID, err)
+		return false
+	}
+	reviewerTeams, err := GetReviewerTeams(ctx, rulesRepo)
 	if err != nil {
 		log.Error("HasAllRequiredCodeownerReviews: failed to load reviewer teams for PR %d: %v", pr.ID, err)
 		return false

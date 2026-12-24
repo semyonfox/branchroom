@@ -57,7 +57,7 @@ func GitHubAccountPost(ctx *context.Context) {
 		ctx.Flash.Error(ctx.Tr("settings.github_account.taken"))
 	case errors.Is(err, githubsync.ErrTokenRejected), errors.Is(err, githubsync.ErrForbidden):
 		ctx.Flash.Error(ctx.Tr("settings.github_account.refused"))
-	case errors.Is(err, util.ErrInvalidArgument):
+	case errors.Is(err, util.ErrInvalidArgument), errors.Is(err, githubsync.ErrUnavailable):
 		ctx.Flash.Error(err.Error())
 	default:
 		ctx.ServerErrorAuto(err)

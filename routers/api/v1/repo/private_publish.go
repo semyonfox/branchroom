@@ -39,6 +39,7 @@ func writePublishing(ctx *context.APIContext, status int) {
 		Repository: publishing.Parent.FullName(), Branch: publishing.Pull.BaseBranch, Message: message, CanPublish: publishing.CanPublish,
 		Checks:        convert.ToCommitStatuses(ctx, publishing.Checks),
 		MissingChecks: util.SliceNilAsEmpty(publishing.Missing),
+		Needs:         util.SliceNilAsEmpty(publishing.Needs),
 		Blocker:       strings.TrimPrefix(publishing.Problem, privatearea.ProblemPrefix),
 	}
 	if candidate := publishing.Candidate; candidate != nil {

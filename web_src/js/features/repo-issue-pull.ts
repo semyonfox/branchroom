@@ -4,19 +4,14 @@ import {shouldTriggerAreYouSure} from '../modules/are-you-sure.ts';
 import {createTippy, getAttachedTippyInstance} from '../modules/tippy.ts';
 import {addDelegatedEventListener, createElementFromHTML, activePageTimerRefresh} from '../utils/dom.ts';
 import {parseDom} from '../utils.ts';
+import {refreshIssueSummary} from './repo-issue-summary.ts';
 
 const reloadingIntervalAttr = 'data-pull-merge-box-reloading-interval';
 
-// the status card and the next step are rendered with the page, so once the merge box has changed they are a step behind
 async function refreshPullSummary(pullLink: string) {
   const resp = await GET(pullLink);
   if (!resp.ok) return;
-  const doc = parseDom(await resp.text(), 'text/html');
-  for (const selector of ['.forge-status-card', '.forge-next-step']) {
-    const stale = document.querySelector(selector);
-    const fresh = doc.querySelector(selector);
-    if (stale && fresh && !stale.contains(document.activeElement)) stale.replaceWith(fresh);
-  }
+  refreshIssueSummary(parseDom(await resp.text(), 'text/html'));
 }
 
 // owns the merge box element across refreshes, so the user's choices survive them

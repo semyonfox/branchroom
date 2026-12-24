@@ -135,6 +135,7 @@ func (prInfo *pullRequestViewInfo) prepareGitHubMergeBox(ctx *context.Context, p
 	}
 	if slices.Contains(readiness.Blockers, pull_service.BlockerGitHubNotReady) {
 		data.mergeBlockers = append(data.mergeBlockers, tr("repo.pulls.github_merge.state_"+known.MergeableState, remote))
+		data.ReloadingInterval = 15000 // an approval here only counts once GitHub has it
 	}
 	if !data.hasPermToMerge {
 		return true

@@ -22,13 +22,19 @@
 					{{end}}
 					{{if $p.Problem}}
 						<p role="status">{{ctx.Locale.Tr $p.Problem}}</p>
-					{{else if $p.CanPublish}}
+					{{else if and $p.CanPublish (not $p.Needs)}}
 						<form action="{{$.PublishLink}}/publish" method="post">
 							<input type="hidden" name="commit_id" value="{{.CandidateSHA}}">
 							<button type="submit" class="ui primary button">{{ctx.Locale.Tr "repo.private.publish_now"}}</button>
 						</form>
 					{{end}}
 				{{end}}
+			</section>
+		{{end}}
+		{{if $p.Needs}}
+			<section class="ui segment" aria-labelledby="publish-needs">
+				<p id="publish-needs"><strong>{{ctx.Locale.Tr "repo.private.publish_needs" $p.Pull.BaseBranch}}</strong></p>
+				<ul>{{range $p.Needs}}<li>{{ctx.Locale.Tr (print "repo.private.publish_needs." .)}}</li>{{end}}</ul>
 			</section>
 		{{end}}
 		{{if not $p.CanPublish}}

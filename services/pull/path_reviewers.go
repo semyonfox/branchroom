@@ -40,6 +40,10 @@ func checkPathReviews(ctx context.Context, pb *git_model.ProtectedBranch, pr *is
 	if err := pr.LoadBaseRepo(ctx); err != nil {
 		return false, missing, err
 	}
+	rulesRepo, err := pr.BaseRepo.RulesRepo(ctx)
+	if err != nil {
+		return false, missing, err
+	}
 	repo, err := git.OpenRepositoryFromContext(ctx, pr.BaseRepo)
 	if err != nil {
 		return false, missing, err
@@ -95,7 +99,7 @@ func checkPathReviews(ctx context.Context, pb *git_model.ProtectedBranch, pr *is
 			if err != nil {
 				return false, missing, err
 			}
-			if team.OrgID != pr.BaseRepo.OwnerID || !organization.HasTeamRepo(ctx, team.OrgID, team.ID, pr.BaseRepoID) || team.UnitAccessMode(ctx, unit.TypeCode) < perm.AccessModeWrite {
+			if team.OrgID != rulesRepo.OwnerID || !organization.HasTeamRepo(ctx, team.OrgID, team.ID, rulesRepo.ID) || team.UnitAccessMode(ctx, unit.TypeCode) < perm.AccessModeWrite {
 				return false, missing, nil
 			}
 			if err := team.LoadMembers(ctx); err != nil {

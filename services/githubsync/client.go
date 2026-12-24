@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"regexp"
 	"strconv"
@@ -41,6 +42,7 @@ var (
 	ErrTokenRejected = errors.New("GitHub rejected the token")
 	ErrNotFound      = errors.New("the GitHub repository was not found, or the token can not read it")
 	ErrForbidden     = errors.New("the token is not allowed to do this on GitHub")
+	ErrUnavailable   = errors.New("GitHub could not be reached")
 	errNoToken       = util.NewInvalidArgumentErrorf("the token was deleted together with the access of the person who connected this repository, connect it again")
 	errReplaced      = util.NewInvalidArgumentErrorf("another repository on GitHub has this name now, nothing is synced with it until you connect it again")
 	errGone          = errors.New("it was deleted on GitHub or moved to another repository there")
@@ -52,6 +54,8 @@ type rateLimitError struct{ until time.Time }
 func (e *rateLimitError) Error() string {
 	return "rate limited by GitHub until " + e.until.UTC().Format(time.RFC3339)
 }
+
+func (e *rateLimitError) Is(target error) bool { return target == ErrUnavailable }
 
 func cloneURL(s *repo_model.GitHubSync) string {
 	return GitBaseURL + s.Owner + "/" + s.Name + ".git"
@@ -220,7 +224,13 @@ func classify(err error) error {
 				messages = append(messages, detail.Message)
 			}
 		}
+		if resp.Response.StatusCode >= http.StatusInternalServerError {
+			return fmt.Errorf("%w: it answered %d", ErrUnavailable, resp.Response.StatusCode)
+		}
 		return fmt.Errorf("GitHub answered %d: %s", resp.Response.StatusCode, strings.Join(messages, ", "))
+	}
+	if request, ok := errors.AsType[*url.Error](err); ok {
+		return fmt.Errorf("%w: %w", ErrUnavailable, request.Err)
 	}
 	return err
 }

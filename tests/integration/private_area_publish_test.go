@@ -19,6 +19,7 @@ import (
 	branchroom_model "gitea.dev/models/branchroom"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
+	"gitea.dev/models/perm"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
@@ -26,7 +27,9 @@ import (
 	"gitea.dev/modules/lfs"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/structs"
+	"gitea.dev/modules/test"
 	"gitea.dev/services/privatearea"
+	repo_service "gitea.dev/services/repository"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -119,15 +122,29 @@ func TestPrivateAreaPublish(t *testing.T) {
 		report(commitID, "success")
 		assert.Contains(t, post(page+"/publish", map[string]string{"commit_id": stale}), "newer commit")
 
-		rule := &git_model.ProtectedBranch{RepoID: parent.ID, RuleName: "master"}
-		require.NoError(t, git_model.UpdateProtectBranch(t.Context(), parent, rule, git_model.WhitelistOptions{}))
-		assert.Contains(t, post(page+"/publish", map[string]string{"commit_id": commitID}), "refused the commit")
+		// publishing counts as a merge: the rule asks for the same, and approvals given in private count
+		rule := &git_model.ProtectedBranch{RepoID: parent.ID, RuleName: "master", RequiredApprovals: 1, BlockOnRejectedReviews: true, RequireMergeQueue: true, ProtectedFilePatterns: "fix.txt"}
+		updateRule := func() {
+			require.NoError(t, git_model.UpdateProtectBranch(t.Context(), parent, rule, git_model.WhitelistOptions{}))
+		}
+		updateRule()
+		assert.Equal(t, []string{"protected_files", "approvals"}, look("user4", http.StatusOK).Needs)
+		assert.Contains(t, post(page+"/publish", map[string]string{"commit_id": commitID}), "changes a protected file")
+		rule.ProtectedFilePatterns = ""
+		updateRule()
+		assert.Contains(t, post(page+"/publish", map[string]string{"commit_id": commitID}), "More approvals")
 		assert.Equal(t, moved, master())
 		_, err = gitIn(t, clone, "push", "origin", "private/hotfix:refs/heads/oops")
 		require.Error(t, err)
 
-		rule.CanPush = true
-		require.NoError(t, git_model.UpdateProtectBranch(t.Context(), parent, rule, git_model.WhitelistOptions{}))
+		reviewer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5})
+		require.NoError(t, repo_service.AddOrUpdateCollaborator(t.Context(), parent, reviewer, perm.AccessModeWrite))
+		require.NoError(t, privatearea.SetPerson(t.Context(), parent, area, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4}), reviewer, branchroom_model.AreaRoleRead, 0))
+		// what a review counts for depends on the person's access to the public repository, not on their role in the area
+		postAPI[any](t, "user5", fmt.Sprintf("%s/pulls/%d/reviews", api, pull.Index), structs.CreatePullReviewOptions{Event: "REQUEST_CHANGES", Body: "one more thing"}, http.StatusOK)
+		assert.Equal(t, []string{"approvals", "changes_requested"}, look("user4", http.StatusOK).Needs)
+		postAPI[any](t, "user5", fmt.Sprintf("%s/pulls/%d/reviews", api, pull.Index), structs.CreatePullReviewOptions{Event: "APPROVED"}, http.StatusOK)
+		assert.Empty(t, look("user4", http.StatusOK).Needs)
 		assert.False(t, hasPublicLFS(), "a refused commit must not leave its files in the public repository")
 
 		archive := func(archived bool) {
@@ -154,6 +171,34 @@ func TestPrivateAreaPublish(t *testing.T) {
 		requireGit(t, clone, "push", "origin", "origin/master:refs/heads/followup")
 		_, err = gitIn(t, clone, "push", "origin", "private/hotfix:refs/heads/oops")
 		require.Error(t, err)
+	})
+}
+
+func TestPrivateAreaTeamRules(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
+		defer test.MockVariableValue(&setting.Branchroom.PrivateAreas, true)()
+		parent := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 3})
+		owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+		member := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
+		require.NoError(t, createOrReplaceFileInBranch(owner, parent, "CODEOWNERS", "master", "*.md @org3/team1\n"))
+		area, err := privatearea.Create(t.Context(), parent, owner, privatearea.CreateOptions{Name: "embargo", People: []*user_model.User{member}, Role: branchroom_model.AreaRolePublish})
+		require.NoError(t, err)
+		hidden := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: area.HiddenRepoID})
+		api := "/api/v1/repos/" + hidden.FullName()
+		postAPI[any](t, "user4", api+"/contents/owned.md", structs.CreateFileOptions{FileOptions: structs.FileOptions{BranchName: "master", NewBranchName: "private/fix"}, ContentBase64: base64.StdEncoding.EncodeToString([]byte("fixed"))}, http.StatusCreated)
+		pull := postAPI[structs.PullRequest](t, "user4", api+"/pulls", structs.CreatePullRequestOption{Head: "private/fix", Base: "master", Title: "Fix it"}, http.StatusCreated)
+
+		rule := &git_model.ProtectedBranch{RepoID: parent.ID, RuleName: "master", BlockOnCodeownerReviews: true}
+		require.NoError(t, git_model.UpdateProtectBranch(t.Context(), parent, rule, git_model.WhitelistOptions{}))
+		require.NoError(t, git_model.ReplacePathReviewerRules(t.Context(), rule, []*git_model.BranchroomPathReviewer{{Pattern: "*.md", TeamID: 2, RequiredApprovals: 1}}))
+		needs := func() []string {
+			resp := MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("%s/pulls/%d/publication", api, pull.Index)).AddBasicAuth("user4"), http.StatusOK)
+			return DecodeJSON(t, resp, &structs.PrivatePublication{}).Needs
+		}
+		assert.Equal(t, []string{"code_owners", "path_reviews"}, needs())
+		require.NoError(t, privatearea.SetPerson(t.Context(), parent, area, member, owner, branchroom_model.AreaRoleRead, 0))
+		postAPI[any](t, "user2", fmt.Sprintf("%s/pulls/%d/reviews", api, pull.Index), structs.CreatePullReviewOptions{Event: "APPROVED"}, http.StatusOK)
+		assert.Empty(t, needs())
 	})
 }
 

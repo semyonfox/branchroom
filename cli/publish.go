@@ -30,6 +30,7 @@ type publication struct {
 	} `json:"checks"`
 	MissingChecks []string   `json:"missing_checks"`
 	Blocker       string     `json:"blocker"`
+	Needs         []string   `json:"needs"`
 	CanPublish    bool       `json:"can_publish"`
 	Published     *time.Time `json:"published_at"`
 }
@@ -42,6 +43,26 @@ var publishBlockerText = map[string]string{
 	"no_tests":      "no tests ran for it. Workflows need the merge_group event, or report a status for it",
 	"tests_failed":  "tests failed for it",
 	"tests_running": "its tests have not finished",
+}
+
+var publishNeedsText = map[string]string{
+	"approvals":         "more approvals. Someone in the private area can approve the private pull request, and that counts",
+	"changes_requested": "an answer to a reviewer who asked for changes",
+	"code_owners":       "an approval from the code owners",
+	"merge_permission":  "someone who may merge into it has to publish",
+	"path_reviews":      "an approval from the reviewers of the changed paths",
+	"protected_files":   "no changes to protected files",
+	"review_requests":   "answers from the people who were asked for a review",
+}
+
+func printPublicationNeeds(p publication) {
+	if len(p.Needs) == 0 {
+		return
+	}
+	fmt.Printf("\nThe rules of %s still ask for:\n", p.Branch)
+	for _, need := range p.Needs {
+		fmt.Printf("  %s\n", cmp.Or(publishNeedsText[need], strings.ReplaceAll(need, "_", " ")))
+	}
 }
 
 func publishCommand() *cli.Command {
@@ -155,6 +176,7 @@ func describePublish(err error, what string) error {
 func printPublication(c *client, p publication) {
 	if p.CommitID == "" {
 		fmt.Printf("Nothing prepared yet for %s of %s. Make the commit with `%s pr publish --prepare`. Its message would be:\n\n%s\n", p.Branch, p.Repository, name, p.Message)
+		printPublicationNeeds(p)
 		return
 	}
 	fmt.Printf("%s for %s of %s\n\n%s\n", p.CommitID, p.Branch, p.Repository, p.Message)
@@ -171,9 +193,11 @@ func printPublication(c *client, p publication) {
 	for _, check := range p.MissingChecks {
 		fmt.Printf("  waiting\t%s\n", check)
 	}
+	printPublicationNeeds(p)
 	switch {
 	case p.Blocker != "":
 		fmt.Printf("\nNot ready to publish: %s\n", cmp.Or(publishBlockerText[p.Blocker], strings.ReplaceAll(p.Blocker, "_", " ")))
+	case len(p.Needs) > 0:
 	case !p.CanPublish:
 		fmt.Println("\nReady. Someone with the publish role has to publish it")
 	default:

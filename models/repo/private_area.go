@@ -74,6 +74,16 @@ func (repo *Repository) PrivateArea(ctx context.Context) (*PrivateAreaInfo, erro
 	return &PrivateAreaInfo{Area: area, Parent: parent}, nil
 }
 
+// RulesRepo is the repository whose branch rules, people and teams decide what a review here counts for.
+// A private area has none of its own, its work ends up in the public repository.
+func (repo *Repository) RulesRepo(ctx context.Context) (*Repository, error) {
+	area, err := repo.PrivateArea(ctx)
+	if err != nil || area == nil {
+		return repo, err
+	}
+	return area.Parent, nil
+}
+
 // ShownName is the full name, or for a private area the public repository and the name people gave the area.
 func (repo *Repository) ShownName(ctx context.Context) (string, error) {
 	area, err := repo.PrivateArea(ctx)

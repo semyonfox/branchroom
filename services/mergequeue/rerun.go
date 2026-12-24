@@ -14,6 +14,7 @@ import (
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	pull_model "gitea.dev/models/pull"
+	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/timeutil"
@@ -120,4 +121,34 @@ func (s *queueState) timedOut(ctx context.Context, entry *QueueEntry) (bool, err
 		}
 	}
 	return true, nil
+}
+
+// failedCheck finds what to show first to someone whose pull request was removed, a required check if one failed
+func failedCheck(ctx context.Context, repo *repo_model.Repository, entry *pull_model.MergeQueueEntry) (name, url string, _ error) {
+	rule, err := git_model.GetFirstMatchProtectedBranchRule(ctx, repo.ID, entry.BaseBranch)
+	if err != nil {
+		return "", "", err
+	}
+	required, err := pull_service.EffectiveRequiredContexts(ctx, repo, rule)
+	if err != nil {
+		return "", "", err
+	}
+	required = pull_service.MergeQueueRequiredContexts(required)
+	statuses, err := pull_service.GetLatestPullCommitStatuses(ctx, repo.ID, entry.GroupHeadSHA)
+	if err != nil {
+		return "", "", err
+	}
+	for _, status := range statuses {
+		if !status.State.IsFailure() && !status.State.IsError() {
+			continue
+		}
+		isRequired := slices.ContainsFunc(required, func(name string) bool { return pull_service.RequiredContextMatcher(name)(status.Context) })
+		if name == "" || isRequired {
+			name, url = status.Context, status.TargetURL
+		}
+		if isRequired {
+			break
+		}
+	}
+	return name, url, nil
 }

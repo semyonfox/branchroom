@@ -236,8 +236,13 @@ func preReceiveBranch(ctx *preReceiveContext, oldCommitID, newCommitID string, r
 		return nil
 	}
 
+	publishing, err := publishesPrivateWork(ctx, branchName, oldCommitID, newCommitID)
+	if err != nil {
+		return fmt.Errorf("Unable to check private publication: %v", err)
+	}
+
 	requiresMergeQueue := isUpdate && !ctx.IsWiki && protectBranch.RequireMergeQueue
-	if requiresMergeQueue && ctx.PullRequestID == 0 && !git_model.CanBypassBranchProtection(ctx, protectBranch, ctx.Doer, ctx.Permission.IsAdmin()) {
+	if requiresMergeQueue && !publishing && ctx.PullRequestID == 0 && !git_model.CanBypassBranchProtection(ctx, protectBranch, ctx.Doer, ctx.Permission.IsAdmin()) {
 		return util.NewPermissionDeniedErrorf("Changes must be made through the merge queue for branch %s", branchName)
 	}
 
@@ -272,6 +277,9 @@ func preReceiveBranch(ctx *preReceiveContext, oldCommitID, newCommitID string, r
 	if !canPush || (requiresMergeQueue && ctx.PullRequestID != 0) {
 		// Is this is a merge from the UI/API?
 		if ctx.PullRequestID == 0 {
+			if publishing && !isForcePush && !changedProtectedFiles {
+				return nil
+			}
 			// 6a. If we're not merging from the UI/API then there are two ways we got here:
 			//
 			// We are changing a protected file, and we're not allowed to do that

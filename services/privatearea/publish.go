@@ -35,6 +35,9 @@ import (
 // ProblemPrefix starts every locale key in Publishing.Problem.
 const ProblemPrefix = "repo.private.publish_"
 
+// NeedPrefix starts the locale key of each of Publishing.Needs.
+const NeedPrefix = "repo.private.publish_needs."
+
 // Publishing is a private pull request on its way to the public default branch.
 type Publishing struct {
 	Pull       *issues_model.PullRequest
@@ -45,6 +48,7 @@ type Publishing struct {
 	Checks     []*git_model.CommitStatus
 	Missing    []string // required checks that haven't reported
 	Problem    string   // why the candidate can't be published, a locale key
+	Needs      []string // what the rule of the public branch still asks for, each a suffix of NeedPrefix
 	CanPublish bool
 }
 
@@ -77,12 +81,34 @@ func GetPublishing(ctx context.Context, hidden *repo_model.Repository, doer *use
 	pr.BaseRepo, pr.HeadRepo, pr.Issue.Repo = hidden, hidden, hidden
 	publishing := &Publishing{Pull: pr, Area: info.Area, Parent: info.Parent, Hidden: hidden, CanPublish: role == branchroom_model.AreaRolePublish}
 	publishing.Candidate, err = branchroom_model.GetLatestAreaPublication(ctx, info.ID, pr.ID)
-	if errors.Is(err, util.ErrNotExist) {
-		return publishing, nil
-	} else if err != nil {
+	if err != nil && !errors.Is(err, util.ErrNotExist) {
 		return nil, err
 	}
-	return publishing, publishing.inspect(ctx)
+	if publishing.Candidate != nil {
+		if err := publishing.inspect(ctx); err != nil {
+			return nil, err
+		}
+	}
+	return publishing, publishing.loadNeeds(ctx, doer)
+}
+
+// loadNeeds also answers before a commit was made, so nobody waits for its tests only to be refused.
+func (p *Publishing) loadNeeds(ctx context.Context, doer *user_model.User) error {
+	if !p.CanPublish || p.Pull.HasMerged || p.Pull.Issue.IsClosed || p.Candidate != nil && p.Candidate.PublishedUnix != 0 {
+		return nil
+	}
+	head, err := p.headID(ctx)
+	if errors.Is(err, util.ErrInvalidArgument) { // the branch is gone
+		return nil
+	} else if err != nil {
+		return err
+	}
+	var target, commit string
+	if p.Candidate != nil {
+		target, commit = p.Candidate.TargetSHA, p.Candidate.CandidateSHA
+	}
+	p.Needs, err = pull_service.PublicationNeeds(ctx, p.Parent, p.Pull, doer, head, target, commit)
+	return err
 }
 
 // Publishers names the people who may publish.
@@ -148,7 +174,7 @@ func (p *Publishing) inspect(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if target != p.Candidate.TargetSHA {
+	if target != p.Candidate.TargetSHA || p.Pull.BaseBranch != p.Candidate.TargetBranch {
 		p.Problem = ProblemPrefix + "target_moved"
 		return nil
 	}
@@ -331,6 +357,9 @@ func (p *Publishing) Publish(ctx context.Context, doer *user_model.User, candida
 		}
 		if p.Problem != "" {
 			return util.ErrorWrapTranslatable(util.ErrInvalidArgument, p.Problem)
+		}
+		if len(p.Needs) > 0 {
+			return util.ErrorWrapTranslatable(util.ErrInvalidArgument, NeedPrefix+p.Needs[0])
 		}
 		if err := branchroom_model.SetAreaPublisher(ctx, p.Candidate, doer.ID); err != nil {
 			return err

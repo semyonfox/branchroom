@@ -96,7 +96,7 @@ func flashGitHubSyncError(ctx *context.Context, err error, current bool) {
 	case translated:
 		ctx.Flash.Error(msg, current)
 	case errors.Is(err, util.ErrInvalidArgument), errors.Is(err, util.ErrPermissionDenied),
-		errors.Is(err, githubsync.ErrTokenRejected), errors.Is(err, githubsync.ErrNotFound), errors.Is(err, githubsync.ErrForbidden):
+		errors.Is(err, githubsync.ErrTokenRejected), errors.Is(err, githubsync.ErrNotFound), errors.Is(err, githubsync.ErrForbidden), errors.Is(err, githubsync.ErrUnavailable):
 		ctx.Flash.Error(ctx.Tr("repo.settings.github_sync.failed", err.Error()), current)
 	default:
 		ctx.ServerErrorAuto(err)

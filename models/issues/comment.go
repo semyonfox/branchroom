@@ -268,6 +268,9 @@ type CommentMetaData struct {
 	SpecialDoerName SpecialDoerNameType `json:"special_doer_name,omitempty"` // e.g. "CODEOWNERS" for CODEOWNERS-triggered review requests
 
 	MergeFailureMessage string `json:"merge_failure_message,omitempty"`
+
+	FailedCheck    string `json:"failed_check,omitempty"` // why the merge queue removed it
+	FailedCheckURL string `json:"failed_check_url,omitempty"`
 }
 
 type projectWorkflowContextKey struct{}
@@ -882,6 +885,7 @@ func buildCreateCommentMetaData(ctx context.Context, opts *CreateCommentOptions)
 		meta.SpecialDoerName = opts.SpecialDoerName
 	}
 	meta.MergeFailureMessage = opts.MergeFailureMessage
+	meta.FailedCheck, meta.FailedCheckURL = opts.FailedCheck, opts.FailedCheckURL
 	if meta == (CommentMetaData{}) {
 		return nil
 	}
@@ -1097,6 +1101,8 @@ type CreateCommentOptions struct {
 	SpecialDoerName    SpecialDoerNameType // e.g. "CODEOWNERS" for CODEOWNERS-triggered review requests
 
 	MergeFailureMessage string
+	FailedCheck         string
+	FailedCheckURL      string
 }
 
 // GetCommentByID returns the comment by given ID.

@@ -1,9 +1,10 @@
 {{range $area := .PrivateAreas}}
 	<section class="ui segment private-area-items" aria-label="{{ctx.Locale.Tr "repo.private.area" $area.Name}}">
 		<div class="flex-left-right tw-flex-wrap">
-			<h2 class="flex-text-block tw-text-base tw-m-0">{{svg "octicon-lock"}} <a class="muted" href="{{$area.Hidden.Link}}/branches">{{ctx.Locale.Tr "repo.private.area" $area.Name}}</a></h2>
+			<h2 class="flex-text-block tw-flex-wrap tw-text-base tw-m-0">{{svg "octicon-lock"}} <a class="muted" href="{{$area.Hidden.Link}}/branches">{{ctx.Locale.Tr "repo.private.area" $area.Name}}</a> <span class="tw-font-normal tw-text-text-light">{{ctx.Locale.Tr "repo.private.only_named"}}</span></h2>
 			<a class="muted" href="{{$.RepoLink}}/-/private">{{ctx.Locale.Tr "repo.private.people"}}</a>
 		</div>
 		{{template "repo/private/branch_rows" $area}}
+		<p class="tw-mt-2 tw-text-text-light">{{ctx.Locale.Tr "repo.private.https_hint" (HTMLFormat `<code>git config http.%s.proactiveAuth basic</code>` ctx.AppFullLink)}}</p>
 	</section>
 {{end}}

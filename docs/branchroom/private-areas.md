@@ -79,9 +79,13 @@ on:
 ```
 
 Once all its checks pass, someone who may publish can publish exactly that commit.
-They must also be allowed to push to the public branch, because its protection rules
-apply as usual. If either branch moves, make a new commit and test it again. The
-branch name, discussion and separate commits stay private.
+The protection rules of the public branch apply as for a merge: who may merge,
+required approvals, code owners and protected files. Approvals on the private pull
+request count when that person's approval counts in public. The Publish page lists
+what is missing before you make the commit, and nobody can skip it there. When a
+team has to approve, one of its members needs access to the private area to do so.
+If either branch moves, make a new commit and test it again. The branch name,
+discussion and separate commits stay private.
 
 `cearta pr publish` does the same from a terminal. The API has it under
 `/repos/{owner}/{repo}/pulls/{index}/publication`, with the hidden repository that

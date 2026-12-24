@@ -93,6 +93,12 @@ func (c *client) stack(ctx context.Context, index int64) (*api.PullRequestStack,
 	return &stack, c.do(ctx, http.MethodGet, fmt.Sprintf("/pulls/%d/stack?limit=50", index), nil, &stack)
 }
 
+func (c *client) blockers(ctx context.Context, index int64) ([]string, error) {
+	var readiness api.PullRequestReadiness
+	err := c.do(ctx, http.MethodGet, fmt.Sprintf("/pulls/%d/readiness", index), nil, &readiness)
+	return readiness.Blockers, err
+}
+
 // merge reports whether the pull request merged now, any other success means the server only accepted the request
 func (c *client) merge(ctx context.Context, index int64, style, headSHA, expectedBase string) (bool, error) {
 	status, err := c.api.Request(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/pulls/%d/merge", c.repo, index), struct {

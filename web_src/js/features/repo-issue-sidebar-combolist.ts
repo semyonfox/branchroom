@@ -1,4 +1,5 @@
 import {initDropdown, type Dropdown} from '../modules/dropdown.ts';
+import {refreshIssueSummary} from './repo-issue-summary.ts';
 import {GET, POST} from '../modules/fetch.ts';
 import {showErrorToast} from '../modules/toast.ts';
 import {addDelegatedEventListener, queryElemChildren, queryElems, toggleElem} from '../utils/dom.ts';
@@ -96,6 +97,7 @@ export class IssueSidebarComboList {
     // for the main content (left side), at the moment we only support handling known timeline items
     const newMainContent = doc.querySelector('.issue-content-left')!;
     syncIssueMainContentTimelineItems(this.elIssueMainContent, newMainContent);
+    refreshIssueSummary(doc);
   }
 
   async sendRequestToBackend(changedValues: Array<string>): Promise<Response | null> {

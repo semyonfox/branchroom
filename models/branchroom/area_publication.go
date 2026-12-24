@@ -46,13 +46,18 @@ func GetLatestAreaPublication(ctx context.Context, areaID, pullID int64) (*AreaP
 	return publication, nil
 }
 
-// IsAreaPublicationInFlight reports whether publisherID claimed exactly this commit for this branch of repoID.
-func IsAreaPublicationInFlight(ctx context.Context, repoID, publisherID int64, branch, candidateSHA string) (bool, error) {
-	return db.GetEngine(ctx).Table("branchroom_area_publication").
+// GetAreaPublicationInFlight returns the publication when publisherID claimed exactly this commit for this branch of repoID, nil otherwise.
+func GetAreaPublicationInFlight(ctx context.Context, repoID, publisherID int64, branch, candidateSHA string) (*AreaPublication, error) {
+	publication := new(AreaPublication)
+	has, err := db.GetEngine(ctx).Table("branchroom_area_publication").Select("branchroom_area_publication.*").
 		Join("INNER", "branchroom_area", "branchroom_area.id = branchroom_area_publication.area_id").
 		Where("branchroom_area.repo_id = ? AND branchroom_area_publication.publisher_id = ? AND branchroom_area_publication.published_unix = 0", repoID, publisherID).
 		And("branchroom_area_publication.target_branch = ? AND branchroom_area_publication.candidate_sha = ?", branch, candidateSHA).
-		Exist()
+		Get(publication)
+	if err != nil || !has {
+		return nil, err
+	}
+	return publication, nil
 }
 
 // SetAreaPublisher claims a candidate for publisherID, or lets go of it with 0.

@@ -441,8 +441,16 @@ func removeEntry(ctx context.Context, repo *repo_model.Repository, entry *pull_m
 		if err := pr.LoadIssue(ctx); err != nil {
 			return true, err
 		}
+		var check, checkURL string
+		if reason == issues_model.MergeQueueRemovedChecksFailed {
+			if check, checkURL, err = failedCheck(ctx, repo, entry); err != nil {
+				return true, err
+			}
+		}
 		_, err = issues_model.CreateComment(ctx, &issues_model.CreateCommentOptions{
 			Type:                issues_model.CommentTypePRRemovedFromMergeQueue,
+			FailedCheck:         check,
+			FailedCheckURL:      checkURL,
 			Doer:                doer,
 			Repo:                repo,
 			Issue:               pr.Issue,

@@ -38,7 +38,10 @@ type pull struct {
 		} `json:"repo"`
 	} `json:"head"`
 	Base struct {
-		Ref string `json:"ref"`
+		Ref  string `json:"ref"`
+		Repo *struct {
+			DefaultBranch string `json:"default_branch"`
+		} `json:"repo"`
 	} `json:"base"`
 }
 
@@ -98,7 +101,7 @@ var draftPrefixes = []string{"WIP:", "[WIP]"}
 func prCommand() *cli.Command {
 	return &cli.Command{
 		Name:  "pr",
-		Usage: "Create, review and merge pull requests",
+		Usage: "Create, follow and merge pull requests",
 		Commands: []*cli.Command{
 			{
 				Name:        "create",
@@ -314,6 +317,9 @@ func prView(ctx context.Context, cmd *cli.Command) error {
 		fmt.Printf("\nReview: %s\n", review)
 	}
 	if p.State == "open" {
+		if repo := p.Base.Repo; repo != nil && repo.DefaultBranch != p.Base.Ref {
+			fmt.Printf("\nIt merges into %s, not %s. The rules of %s apply once it targets that branch.\n", p.Base.Ref, repo.DefaultBranch, repo.DefaultBranch)
+		}
 		if entry, err := queueEntry(ctx, c, repo, n); err == nil {
 			fmt.Printf("\nMerge queue: %s for %s, %s\n", ordinal(entry.Position), entry.BaseBranch, strings.ReplaceAll(entry.State, "_", " "))
 			return nil

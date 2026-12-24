@@ -500,7 +500,7 @@ func testMergeQueueSecondTry(t *testing.T, result actions_model.Status) {
 	report(commitstatus.CommitStatusFailure)
 	readyGroup(t, state)
 	assert.Equal(t, 2, attempts())
-	assertRemoved(t, first.PullRequest, issues_model.MergeQueueRemovedChecksFailed)
+	assert.NotEmpty(t, assertRemoved(t, first.PullRequest, issues_model.MergeQueueRemovedChecksFailed).CommentMetaData.FailedCheck)
 }
 
 func setQueueCheckNow(t *testing.T, entry *QueueEntry, creator *user_model.User, status commitstatus.CommitStatusState) {

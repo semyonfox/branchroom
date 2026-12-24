@@ -460,13 +460,11 @@ export function initRepoIssueTitleEdit() {
   });
 
   const pullDescEditor = document.querySelector('#pull-desc-editor'); // it may not exist for a merged PR
-  const pullTargetBranch = document.querySelector('#pull-target-branch');
   const prTargetUpdateUrl = pullDescEditor?.getAttribute('data-target-update-url');
 
-  pullDescEditor?.querySelector('#branch-select')?.addEventListener('click', (e: Event) => {
-    const el = (e.target as HTMLElement).closest('.item[data-branch]');
-    if (!el) return;
-    if (!pullTargetBranch) throw new Error('pullTargetBranch not found');
+  // the editor is replaced when the page refreshes itself, so look it up at the time of use
+  addDelegatedEventListener(document, 'click', '#pull-desc-editor #branch-select .item[data-branch]', (el) => {
+    const pullTargetBranch = document.querySelector('#pull-target-branch')!;
     const textCompareBase = pullTargetBranch.getAttribute('data-text-compare-base')!;
     const baseUserName = pullTargetBranch.getAttribute('data-base-user-name')!;
     const branchNameNew = el.getAttribute('data-branch')!;
@@ -486,7 +484,7 @@ export function initRepoIssueTitleEdit() {
         }
       }
       if (prTargetUpdateUrl) {
-        if (!pullTargetBranch) throw new Error('pullTargetBranch not found');
+        const pullTargetBranch = document.querySelector('#pull-target-branch')!;
         const newTargetBranch = pullTargetBranch.getAttribute('data-branch');
         const oldTargetBranch = pullTargetBranch.getAttribute('data-old-target-branch');
         if (newTargetBranch !== oldTargetBranch) {

@@ -44,6 +44,9 @@ type PrivatePublication struct {
 	// why the commit can't be published now, empty when it can or when there is none yet
 	// enum: ["","closed","archived","target_moved","head_moved","no_tests","tests_failed","tests_running"]
 	Blocker string `json:"blocker"`
+	// what the rule of the public branch still asks of the caller, as for a merge. Known before a commit was prepared.
+	// Any of protected_files, merge_permission, approvals, changes_requested, review_requests, code_owners and path_reviews
+	Needs []string `json:"needs"`
 	// whether the caller has the publish role
 	CanPublish bool `json:"can_publish"`
 	// swagger:strfmt date-time

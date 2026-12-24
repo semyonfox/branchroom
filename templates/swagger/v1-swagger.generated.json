@@ -36642,6 +36642,14 @@
           },
           "x-go-name": "MissingChecks"
         },
+        "needs": {
+          "description": "what the rule of the public branch still asks of the caller, as for a merge. Known before a commit was prepared.\nAny of protected_files, merge_permission, approvals, changes_requested, review_requests, code_owners and path_reviews",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-go-name": "Needs"
+        },
         "published_at": {
           "type": "string",
           "format": "date-time",

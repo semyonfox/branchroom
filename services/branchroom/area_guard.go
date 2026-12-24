@@ -100,11 +100,11 @@ func checkPrivateCommits(ctx context.Context, doer *user_model.User, target *rep
 				continue
 			}
 			if doer != nil {
-				publishing, err := branchroom_model.IsAreaPublicationInFlight(ctx, target.ID, doer.ID, branch, commitID)
+				publishing, err := branchroom_model.GetAreaPublicationInFlight(ctx, target.ID, doer.ID, branch, commitID)
 				if err != nil {
 					return err
 				}
-				if publishing {
+				if publishing != nil {
 					continue
 				}
 				role, err := branchroom_model.GetAreaRole(ctx, area.ScopeID, doer.ID, timeutil.TimeStampNow())

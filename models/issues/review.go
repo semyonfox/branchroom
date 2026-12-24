@@ -289,16 +289,20 @@ func IsOfficialReviewer(ctx context.Context, issue *Issue, reviewer *user_model.
 	}
 
 	pr := issue.PullRequest
-	rule, err := git_model.GetFirstMatchProtectedBranchRule(ctx, pr.BaseRepoID, pr.BaseBranch)
+	if err := pr.LoadBaseRepo(ctx); err != nil {
+		return false, err
+	}
+	repo, err := pr.BaseRepo.RulesRepo(ctx)
+	if err != nil {
+		return false, err
+	}
+	rule, err := git_model.GetFirstMatchProtectedBranchRule(ctx, repo.ID, pr.BaseBranch)
 	if err != nil {
 		return false, err
 	}
 	if rule == nil {
 		// if no rule is found, then user with write access can make official reviews
-		if err := pr.LoadBaseRepo(ctx); err != nil {
-			return false, err
-		}
-		return access_model.HasAccessUnit(ctx, reviewer, pr.BaseRepo, unit.TypeCode, perm.AccessModeWrite)
+		return access_model.HasAccessUnit(ctx, reviewer, repo, unit.TypeCode, perm.AccessModeWrite)
 	}
 	return git_model.IsUserOfficialReviewer(ctx, rule, reviewer)
 }
