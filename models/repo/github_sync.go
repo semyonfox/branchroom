@@ -144,6 +144,12 @@ func ForgetGitHubTokensOf(ctx context.Context, userID int64) error {
 	return err
 }
 
+// keep the sync position and pending merges for the new owner to reconnect
+func ForgetGitHubCredentialsForTransfer(ctx context.Context, repoID int64) error {
+	_, err := db.GetEngine(ctx).Where("repo_id = ?", repoID).Cols("token", "webhook_secret").Update(new(GitHubSync))
+	return err
+}
+
 func GetGitHubSyncItemByRemote(ctx context.Context, repoID int64, kind string, remoteID int64) (*GitHubSyncItem, error) {
 	item := new(GitHubSyncItem)
 	has, err := db.GetEngine(ctx).Where("repo_id = ? AND kind = ? AND remote_id = ?", repoID, kind, remoteID).Get(item)

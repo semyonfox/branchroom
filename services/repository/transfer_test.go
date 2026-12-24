@@ -94,6 +94,7 @@ func TestTransferOwnership(t *testing.T) {
 	globalGroup, groupErr := actions_model.CreateRunnerGroup(t.Context(), 0, "global")
 	require.NoError(t, groupErr)
 	require.NoError(t, db.Insert(t.Context(),
+		&repo_model.GitHubSync{RepoID: sourceRepo.ID, ConnectedByID: formerScopeUser.ID, Mode: repo_model.GitHubSyncAll, Token: "fixture", WebhookSecret: "fixture", Cursor: 42},
 		&actions_model.ActionRunnerAccess{GroupID: oldOwnerGroup.ID, RepoID: sourceRepo.ID},
 		&actions_model.ActionRunnerAccess{GroupID: globalGroup.ID, RepoID: sourceRepo.ID},
 	))
@@ -101,6 +102,12 @@ func TestTransferOwnership(t *testing.T) {
 		require.NoError(t, actions_model.AddScopedWorkflowSource(t.Context(), ownerID, sourceRepo.ID))
 	}
 	assert.NoError(t, AcceptTransferOwnership(t.Context(), sourceRepo, doer))
+	connection, err := repo_model.GetGitHubSync(t.Context(), sourceRepo.ID)
+	require.NoError(t, err)
+	require.NotNil(t, connection)
+	assert.Empty(t, connection.Token)
+	assert.Empty(t, connection.WebhookSecret)
+	assert.EqualValues(t, 42, connection.Cursor)
 	unittest.AssertNotExistsBean(t, &actions_model.ActionRunnerAccess{GroupID: oldOwnerGroup.ID, RepoID: sourceRepo.ID})
 	unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunnerAccess{GroupID: globalGroup.ID, RepoID: sourceRepo.ID})
 
