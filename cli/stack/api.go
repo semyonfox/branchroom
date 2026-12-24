@@ -18,8 +18,7 @@ type API interface {
 	Request(ctx context.Context, method, path string, in, out any) (int, error)
 }
 
-// ErrBlocked marks a merge refused because the stack is not in the state the caller reviewed
-var ErrBlocked = errors.New("not merged")
+var ErrBlocked = errors.New("blocked")
 
 var ErrUsage = errors.New("invalid stack command")
 

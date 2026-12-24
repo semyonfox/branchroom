@@ -182,10 +182,10 @@ func (s *session) sync(ctx context.Context) error {
 			return err
 		}
 		if i != merged {
-			return fmt.Errorf("#%d merged out of order, check the target of %s before syncing", pr.Index, l.Branch)
+			return fmt.Errorf("%w: #%d merged out of order, check the target of %s before syncing", ErrBlocked, pr.Index, l.Branch)
 		}
 		if pr.Head.Sha != l.Commit {
-			return fmt.Errorf("%s differs from merged #%d, check your local changes before syncing", l.Branch, pr.Index)
+			return fmt.Errorf("%w: %s differs from merged #%d, check your local changes before syncing", ErrBlocked, l.Branch, pr.Index)
 		}
 		printf("#%d %s merged\n", pr.Index, l.Branch)
 		merged, parent = i+1, pr
@@ -225,7 +225,7 @@ func (s *session) sync(ctx context.Context) error {
 	}
 	upstream := reviewed.HeadSHA
 	if merged > 0 && upstream != layers[merged-1].Commit {
-		return fmt.Errorf("%s changed since #%d merged, check its new commits before syncing", parent.Head.Name, parent.Index)
+		return fmt.Errorf("%w: %s changed since #%d merged, check its new commits before syncing", ErrBlocked, parent.Head.Name, parent.Index)
 	}
 	if g.isAncestor(ctx, upstream, first.Commit) {
 		if s.dry {
@@ -236,7 +236,7 @@ func (s *session) sync(ctx context.Context) error {
 			return err
 		}
 	} else if !g.isAncestor(ctx, *parent.MergedCommitID, first.Commit) {
-		return fmt.Errorf("%s doesn't contain the commits of merged #%d, rebase it onto %s yourself", first.ID, parent.Index, s.trunk)
+		return fmt.Errorf("%w: %s doesn't contain the commits of merged #%d, rebase it onto %s yourself", ErrBlocked, first.ID, parent.Index, s.trunk)
 	}
 	// a previous sync may have finished the local rebase but failed to push
 	layers, pulls, err = s.read(ctx)
@@ -272,7 +272,7 @@ func (s *session) mergedPull(ctx context.Context, branch string, i int, layers [
 			return pr, nil
 		}
 		if pr.State == api.StateClosed {
-			return nil, fmt.Errorf("#%d for %s was closed without merging, reopen it or run %s stack submit to open a new pull request", pr.Index, branch, cliName)
+			return nil, fmt.Errorf("%w: #%d for %s was closed without merging, reopen it or run %s stack submit to open a new pull request", ErrBlocked, pr.Index, branch, cliName)
 		}
 	}
 	return nil, errNoPull
@@ -313,7 +313,7 @@ func (s *session) publish(ctx context.Context, layers []layer, pulls map[string]
 		case g.isAncestor(ctx, have, l.Commit):
 		case len(history) == 0 && g.reflogHas(ctx, l.Branch, have):
 		default:
-			return fmt.Errorf("someone else pushed %s to %s, nothing was pushed. Fetch it and build on it, or rename your layer", short(have), l.Branch)
+			return fmt.Errorf("%w: someone else pushed %s to %s, nothing was pushed. Fetch it and build on it, or rename your layer", ErrBlocked, short(have), l.Branch)
 		}
 		updates[l.Branch] = l.Commit
 	}

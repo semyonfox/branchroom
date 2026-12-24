@@ -132,7 +132,9 @@ func TestGitRestack(t *testing.T) {
 		git("switch", "b")
 		err = vcs.restack(t.Context(), layers, 1, layers[0].Commit, "main")
 		if conflict {
-			require.Error(t, err)
+			require.ErrorIs(t, err, ErrBlocked)
+			assert.NotContains(t, err.Error(), "rebase --continue")
+			assert.Contains(t, err.Error(), "no branches moved")
 			assert.Empty(t, git("status", "--porcelain"))
 			assert.Equal(t, layers[1].Commit, git("rev-parse", "b"))
 			assert.Equal(t, layers[2].Commit, git("rev-parse", "c"))
@@ -169,7 +171,9 @@ func TestGitStackRemoteRewrite(t *testing.T) {
 	require.NoError(t, publish())
 	for _, other := range []string{git("commit-tree", "c^{tree}", "-p", "b", "-m", "someone else's amendment"), first} {
 		git("push", "--force", "origin", other+":refs/heads/c")
-		assert.ErrorContains(t, publish(), "someone else pushed")
+		err := publish()
+		assert.ErrorContains(t, err, "someone else pushed")
+		assert.ErrorIs(t, err, ErrBlocked)
 		assert.Equal(t, other, git("--git-dir="+remote, "rev-parse", "c"))
 	}
 }

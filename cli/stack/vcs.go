@@ -43,6 +43,7 @@ type backend interface {
 type errRecover struct{ hint string }
 
 func (e *errRecover) Error() string { return e.hint }
+func (e *errRecover) Unwrap() error { return ErrBlocked }
 
 func run(ctx context.Context, dir string, env []string, name string, args ...string) (string, error) {
 	cmd := process.CommandContext(ctx, name, args...) // SIGTERM on Ctrl-C, so git, jj and sl clean up their locks
@@ -202,7 +203,7 @@ func (b *gitBackend) below(ctx context.Context, tips map[string]string, branch, 
 	}
 	for _, c := range candidates {
 		if c != nearest && !b.g.isAncestor(ctx, tips[c], tips[nearest]) {
-			return "", fmt.Errorf("%s sits on both %s and %s, open its pull request with the target you want first", branch, nearest, c)
+			return "", fmt.Errorf("%w: %s sits on both %s and %s, open its pull request with the target you want first", ErrBlocked, branch, nearest, c)
 		}
 	}
 	return nearest, nil
@@ -243,7 +244,7 @@ func (b *gitBackend) layers(ctx context.Context, trunk string, parents map[strin
 			break
 		}
 		if slices.Contains(chain, p) {
-			return nil, fmt.Errorf("cycle in pull request targets at %s, change a target first", p)
+			return nil, fmt.Errorf("%w: cycle in pull request targets at %s, change a target first", ErrBlocked, p)
 		}
 		chain = append(chain, p)
 		branch = p
@@ -264,7 +265,7 @@ func (b *gitBackend) layers(ctx context.Context, trunk string, parents map[strin
 		}
 		if len(children) > 1 {
 			slices.Sort(children)
-			return nil, fmt.Errorf("the stack splits after %s into %s, check out the top of one chain", top, strings.Join(children, " and "))
+			return nil, fmt.Errorf("%w: the stack splits after %s into %s, check out the top of one chain", ErrBlocked, top, strings.Join(children, " and "))
 		}
 		chain = append(chain, children[0])
 		top = children[0]
@@ -289,7 +290,7 @@ func (b *gitBackend) clean(ctx context.Context) error {
 		return err
 	}
 	if strings.TrimSpace(out) != "" {
-		return errors.New("commit or stash your changes first")
+		return fmt.Errorf("%w: commit or stash your changes first", ErrBlocked)
 	}
 	return nil
 }
@@ -322,7 +323,7 @@ func (b *gitBackend) rebase(ctx context.Context, layers []layer, upstream, onto 
 	var checkout string
 	for _, l := range layers {
 		if !b.g.isAncestor(ctx, upstream, l.Commit) {
-			return fmt.Errorf("%s no longer contains %s, rebase it manually", l.Branch, short(upstream))
+			return fmt.Errorf("%w: %s no longer contains %s, rebase it manually", ErrBlocked, l.Branch, short(upstream))
 		}
 		if l.Branch != current {
 			path, err := b.gitWork(ctx, "for-each-ref", "--format=%(worktreepath)", "refs/heads/"+l.Branch)
@@ -330,10 +331,13 @@ func (b *gitBackend) rebase(ctx context.Context, layers []layer, upstream, onto 
 				return err
 			}
 			if strings.TrimSpace(path) != "" {
-				return fmt.Errorf("%s is checked out in another worktree", l.Branch)
+				return fmt.Errorf("%w: %s is checked out in another worktree", ErrBlocked, l.Branch)
 			}
 		}
 		if _, err := b.gitWork(ctx, "-C", dir, "rebase", "--quiet", "--no-update-refs", "--onto", onto, upstream, l.Commit); err != nil {
+			if paths, _ := b.gitWork(ctx, "-C", dir, "diff", "--name-only", "--diff-filter=U"); paths != "" {
+				return fmt.Errorf("%w: conflicts rebasing %s, no branches moved. Resolve these paths in the layer and retry:\n%s", ErrBlocked, l.Branch, strings.TrimSpace(paths))
+			}
 			return fmt.Errorf("couldn't rebase %s, no branches moved: %w", l.Branch, err)
 		}
 		head, err := b.gitWork(ctx, "-C", dir, "rev-parse", "HEAD")
@@ -380,7 +384,7 @@ func (b *gitBackend) fixup(ctx context.Context, layers []layer, trunk string, dr
 			}
 		}
 		if forkPoint == "" || b.g.isAncestor(ctx, forkPoint, b.trunkRef(trunk)) {
-			return false, fmt.Errorf("%s no longer contains %s and its old base is unknown, rebase it onto %s yourself", child.Branch, parent.Branch, parent.Branch)
+			return false, fmt.Errorf("%w: %s no longer contains %s and its old base is unknown, rebase it onto %s yourself", ErrBlocked, child.Branch, parent.Branch, parent.Branch)
 		}
 		if dryRun {
 			printf("would rebase %s onto the amended %s\n", child.Branch, parent.Branch)
