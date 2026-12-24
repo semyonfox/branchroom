@@ -742,3 +742,44 @@ func TestMergeQueueInterruptedRef(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, base, actual, "an existing branch does not belong to the queue")
 }
+
+func TestProcessQueueChangedPulls(t *testing.T) {
+	state := queueBatch(t, 5, 1)
+	ctx, repo := t.Context(), state.repo
+	rule := unittest.AssertExistsAndLoadBean(t, &git_model.ProtectedBranch{RepoID: repo.ID, RuleName: state.branch})
+	rule.RequiredApprovals = 1
+	_, err := db.GetEngine(ctx).ID(rule.ID).Cols("config").Update(rule)
+	require.NoError(t, err)
+	entries, err := GetQueue(ctx, repo, state.branch)
+	require.NoError(t, err)
+	for _, entry := range entries {
+		require.NoError(t, db.Insert(ctx, &issues_model.Review{
+			IssueID: entry.PullRequest.IssueID, ReviewerID: repo.OwnerID, Type: issues_model.ReviewTypeApprove, Official: true, CommitID: entry.HeadSHA,
+		}))
+	}
+	require.NoError(t, processQueue(ctx, repo.ID, state.branch))
+	entries, err = GetQueue(ctx, repo, state.branch)
+	require.NoError(t, err)
+	require.Len(t, entries, 5)
+	require.True(t, hasChecks(entries[4]))
+
+	_, err = db.GetEngine(ctx).ID(entries[0].PullRequest.IssueID).Cols("name").Update(&issues_model.Issue{Title: "WIP: draft"})
+	require.NoError(t, err)
+	_, err = db.GetEngine(ctx).ID(entries[4].PullRequest.IssueID).Cols("is_closed").Update(&issues_model.Issue{IsClosed: true})
+	require.NoError(t, err)
+	entries[2].PullRequest.BaseBranch = repo.DefaultBranch
+	require.NoError(t, entries[2].PullRequest.UpdateCols(ctx, "base_branch"))
+	require.NoError(t, git.UpdateRef(ctx, repo, entries[3].PullRequest.GetGitHeadRefName(), entries[0].HeadSHA))
+	_, err = db.GetEngine(ctx).Where("issue_id = ?", entries[1].PullRequest.IssueID).Cols("dismissed").Update(&issues_model.Review{Dismissed: true})
+	require.NoError(t, err)
+	require.NoError(t, processQueue(ctx, repo.ID, state.branch))
+	for _, entry := range entries {
+		assert.False(t, git.IsReferenceExist(ctx, repo, entry.GroupRef), entry.GroupRef)
+	}
+	for i, reason := range []issues_model.MergeQueueRemovalReason{
+		issues_model.MergeQueueRemovedNotMergeable, issues_model.MergeQueueRemovedNotMergeable, issues_model.MergeQueueRemovedBaseChanged,
+		issues_model.MergeQueueRemovedHeadChanged, issues_model.MergeQueueRemovedClosed,
+	} {
+		assertRemoved(t, entries[i].PullRequest, reason)
+	}
+}

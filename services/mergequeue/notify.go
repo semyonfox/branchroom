@@ -42,9 +42,30 @@ func (*notifier) PullRequestChangeTargetBranch(ctx context.Context, _doer *user_
 }
 
 func (*notifier) IssueChangeStatus(ctx context.Context, _doer *user_model.User, _commitID string, issue *issues_model.Issue, _actionComment *issues_model.Comment, isClosed bool) {
-	if !isClosed || !issue.IsPull {
+	if isClosed && issue.IsPull {
+		checkQueueOfIssue(ctx, issue)
+	}
+}
+
+func (*notifier) IssueChangeTitle(ctx context.Context, _doer *user_model.User, issue *issues_model.Issue, oldTitle string) {
+	if issue.IsPull && !issues_model.HasWorkInProgressPrefix(oldTitle) && issues_model.HasWorkInProgressPrefix(issue.Title) {
+		checkQueueOfIssue(ctx, issue)
+	}
+}
+
+func (*notifier) PullRequestReview(ctx context.Context, pr *issues_model.PullRequest, _ *issues_model.Review, _ *issues_model.Comment, _ []*user_model.User) {
+	checkQueueOfPull(ctx, pr.ID)
+}
+
+func (*notifier) PullReviewDismiss(ctx context.Context, _doer *user_model.User, review *issues_model.Review, _ *issues_model.Comment) {
+	if err := review.LoadIssue(ctx); err != nil {
+		log.Error("LoadIssue: %v", err)
 		return
 	}
+	checkQueueOfIssue(ctx, review.Issue)
+}
+
+func checkQueueOfIssue(ctx context.Context, issue *issues_model.Issue) {
 	if err := issue.LoadPullRequest(ctx); err != nil {
 		log.Error("LoadPullRequest: %v", err)
 		return

@@ -173,6 +173,8 @@ func (s *queueState) dropStaleEntries(ctx context.Context) error {
 			reason = issues_model.MergeQueueRemovedBaseChanged
 		case pr.Issue.IsClosed:
 			reason = issues_model.MergeQueueRemovedClosed
+		case pr.IsWorkInProgress(ctx):
+			reason = issues_model.MergeQueueRemovedNotMergeable
 		default:
 			if err := pr.LoadHeadRepo(ctx); err != nil {
 				return err
@@ -185,6 +187,10 @@ func (s *queueState) dropStaleEntries(ctx context.Context) error {
 			if err != nil && !git.IsErrNotExist(err) {
 				return err
 			} else if err == nil && head == entry.HeadSHA {
+				if entry.IsBuilt() && !issues_model.HasEnoughApprovals(ctx, s.rule, pr, entry.HeadSHA) {
+					reason = issues_model.MergeQueueRemovedNotMergeable
+					break
+				}
 				live = append(live, entry)
 				continue
 			}
