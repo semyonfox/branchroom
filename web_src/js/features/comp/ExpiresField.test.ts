@@ -53,7 +53,7 @@ test('keeps an existing expiry exact', () => {
 test('stays within the longest allowed lifetime', () => {
   vi.useFakeTimers({now: new Date(2027, 0, 31, 12)});
   const max = String(dayjs().add(7, 'day').unix());
-  const {select, expiresInput} = setupExpires('0', max);
-  expect([select.value, expiresInput.value]).toEqual(['1-month', max]);
+  const {select, expiresInput, dateInput} = setupExpires('0', max);
+  expect([select.value, dateInput.value, expiresInput.value]).toEqual(['1-month', '2027-02-07', max]);
   vi.useRealTimers();
 });
