@@ -54,6 +54,7 @@ func testGitHubSyncRestore(t *testing.T) {
 		require.NoError(t, repo_model.DeleteGitHubSyncItem(ctx, item))
 	}
 	f.edit(func(f *fakeGitHub) {
+		f.issues[1].State, f.issues[1].Updated = "closed", f.tick()
 		for _, note := range f.notes {
 			copied := *note
 			copied.ID, copied.User = 1000, mona // another author copied the marker and text
@@ -69,6 +70,7 @@ func testGitHubSyncRestore(t *testing.T) {
 	assert.Equal(t, tip, localHead(t, repo, "main"))
 	assert.Equal(t, writes, f.writes)
 	assert.Len(t, f.issues, 1)
+	assert.True(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{RepoID: repo.ID, Index: 1}).IsClosed)
 	assert.Len(t, f.notes, 2)
 	unittest.AssertCount(t, &issues_model.Comment{IssueID: importedPull(t, repo, 1).IssueID, OriginalAuthor: mona.Login, Content: "Same comment"}, 1)
 	assert.Len(t, f.reviews[1], 1)

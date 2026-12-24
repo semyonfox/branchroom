@@ -34,7 +34,8 @@ func (im *importer) adopt(ctx context.Context, kind string, localID, remoteID in
 	}
 
 	// a backup may predate the pending row. Markers are public, so verify the work and who sent it
-	poster, err := im.matchLocal(ctx, kind, localID, hash, source)
+	item = &repo_model.GitHubSyncItem{RepoID: im.repo.ID, Kind: kind, LocalID: localID, RemoteID: remoteID, Hash: hash}
+	poster, err := im.matchLocal(ctx, item, source)
 	if err != nil || poster <= 0 {
 		return nil, err
 	}
@@ -56,11 +57,11 @@ func (im *importer) adopt(ctx context.Context, kind string, localID, remoteID in
 	if !sent {
 		return nil, nil //nolint:nilnil // a copied marker
 	}
-	item = &repo_model.GitHubSyncItem{RepoID: im.repo.ID, Kind: kind, LocalID: localID, RemoteID: remoteID, Hash: hash}
 	return item, repo_model.InsertGitHubSyncItem(ctx, item)
 }
 
-func (im *importer) matchLocal(ctx context.Context, kind string, id int64, hash string, source markerSource) (int64, error) {
+func (im *importer) matchLocal(ctx context.Context, item *repo_model.GitHubSyncItem, source markerSource) (int64, error) {
+	kind, id, hash := item.Kind, item.LocalID, item.Hash
 	if id <= 0 || source.author <= 0 {
 		return 0, nil
 	}
@@ -69,8 +70,15 @@ func (im *importer) matchLocal(ctx context.Context, kind string, id int64, hash 
 	case repo_model.GitHubItemIssue:
 		issue := new(issues_model.Issue)
 		ok, err := query.And("repo_id = ? AND is_pull = ?", im.repo.ID, source.pull).Get(issue)
-		if err != nil || !ok || !textOf(issue).matches(hash) {
+		if err != nil || !ok {
 			return 0, err
+		}
+		// the issue may have closed or reopened since the backup
+		here := textOf(issue)
+		item.Hash = here.hash()
+		here.closed = !here.closed
+		if item.Hash != hash && here.hash() != hash {
+			return 0, nil
 		}
 		return issue.PosterID, nil
 	case repo_model.GitHubItemReview:
