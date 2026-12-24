@@ -156,6 +156,12 @@ func TestIssueFieldsEverywhere(t *testing.T) {
 	assert.Len(t, created.Fields, 2)
 	out, failed = callMCPTool(t, token, "task", map[string]any{"action": "update", "fields": map[string]any{"owner": "user2", "repo": "repo1", "index": created.Index, "custom_fields": map[string]any{"Stage": "nope"}}})
 	assert.True(t, failed, out)
+	out, failed = callMCPTool(t, token, "task", map[string]any{"action": "update", "fields": map[string]any{
+		"owner": "user2", "repo": "repo1", "index": created.Index, "start_date": "2026-02-31", "custom_fields": map[string]string{"Estimate": "9"},
+	}})
+	assert.True(t, failed, out)
+	reloaded := DecodeJSON(t, MakeRequest(t, NewRequestf(t, "GET", api1+"/issues/%d", created.Index).AddTokenAuth(token), http.StatusOK), &api.Issue{})
+	assert.Equal(t, created.Fields, reloaded.Fields)
 	out, failed = callMCPTool(t, token, "task", map[string]any{"action": "fields", "fields": map[string]any{"owner": "user2", "repo": "repo1"}})
 	require.False(t, failed, out)
 	assert.Contains(t, out, `"Blocked"`)

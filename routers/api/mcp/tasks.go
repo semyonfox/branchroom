@@ -206,14 +206,10 @@ func addTaskTools(s *mcp.Server, c *client) {
 			text, err = c.json(ctx, "GET", fmt.Sprintf("%s/issues/%d", repoPath, created.Index), nil)
 			return result(text, err)
 		case "update":
-			if len(f.CustomFields) > 0 {
-				// all field values apply or none, so they go first and stop the update when invalid
-				if _, err := c.json(ctx, "PATCH", fmt.Sprintf("%s/issues/%d/fields", repoPath, f.Index), fieldValues(f.CustomFields)); err != nil {
-					return result("", err)
+			if len(f.CustomFields) > 0 || f.Labels != nil {
+				if f.State != nil && *f.State != "open" && *f.State != "closed" {
+					return result("", errors.New("state must be open or closed"))
 				}
-			}
-			if f.Labels != nil {
-				// labels use a separate request, so reject invalid task fields before replacing them
 				var meta issues_model.IssueTaskMeta
 				if err := meta.SetFields(f.IssueType, f.RecurRule, f.StartDate); err != nil {
 					return result("", err)
@@ -223,6 +219,14 @@ func addTaskTools(s *mcp.Server, c *client) {
 						return result("", err)
 					}
 				}
+			}
+			if len(f.CustomFields) > 0 {
+				// all field values apply or none, so they go first and stop the update when invalid
+				if _, err := c.json(ctx, "PATCH", fmt.Sprintf("%s/issues/%d/fields", repoPath, f.Index), fieldValues(f.CustomFields)); err != nil {
+					return result("", err)
+				}
+			}
+			if f.Labels != nil {
 				labels := make([]any, len(f.Labels))
 				for i, id := range f.Labels {
 					labels[i] = id
