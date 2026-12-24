@@ -193,7 +193,14 @@ func (s *queueState) dropStaleEntries(ctx context.Context) error {
 }
 
 func (s *queueState) validateChain(ctx context.Context, base string) ([]*QueueEntry, error) {
+	batchStart := 0
 	for i, entry := range s.entries {
+		if s.batches() && i-batchStart >= s.rule.MergeQueue.MaxEntriesToMerge {
+			return s.entries[:i], s.invalidateFrom(ctx, i)
+		}
+		if hasChecks(entry) {
+			batchStart = i + 1
+		}
 		if entry.BaseSHA != base || (!hasChecks(entry) && !s.batches()) || entry.GroupRef != pull_model.MergeQueueGroupRef(s.branch, entry.PullRequest.Index, base) {
 			return s.entries[:i], s.invalidateFrom(ctx, i)
 		}

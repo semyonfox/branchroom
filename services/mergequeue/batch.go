@@ -47,9 +47,11 @@ func (s *queueState) readyBatches(ctx context.Context, built []*QueueEntry, requ
 		nextState := pull_model.MergeQueueStateAwaitingChecks
 		var batchReason issues_model.MergeQueueRemovalReason
 		switch {
+		case entry.State == pull_model.MergeQueueStateQueued:
+			batchReason = issues_model.MergeQueueRemovedChecksFailed // the split still owns this boundary
 		case state.IsSuccess():
 			nextState = pull_model.MergeQueueStateMergeable
-			if inOrder && (ready == 0 || i < cfg.MaxEntriesToMerge) {
+			if inOrder && i < cfg.MaxEntriesToMerge {
 				ready = i + 1
 			}
 		case state.IsFailure() || state.IsError():
@@ -75,7 +77,7 @@ func (s *queueState) readyBatches(ctx context.Context, built []*QueueEntry, requ
 		}
 	}
 	group := built[:ready]
-	if len(failed) == 0 {
+	if len(failed) == 0 || cfg.MaxEntriesToBuild == 0 {
 		return group, nil
 	}
 	last := failed[len(failed)-1]
@@ -91,17 +93,21 @@ func (s *queueState) readyBatches(ctx context.Context, built []*QueueEntry, requ
 	}
 	switch {
 	case len(failed) == 1 && wasSplit: // everything before it passed, so the failure is its own
-		if reason == issues_model.MergeQueueRemovedChecksFailed {
+		if s.checkState(failedStatuses, required).IsFailure() {
 			if twice, err := s.failedTwice(ctx, last); err != nil {
 				return nil, err
 			} else if twice {
 				return group, s.dropEntry(ctx, ready, reason, "")
 			}
 		}
+		now := timeutil.TimeStampNow()
+		if slices.ContainsFunc(failedStatuses, func(status *git_model.CommitStatus) bool { return status.CreatedUnix >= now }) {
+			return group, nil // timestamps only distinguish requests a second apart
+		}
 		return group, s.requestBatchChecks(ctx, failed, failed[0].BaseSHA) // a fresh run on its own, so a flaky batch can't remove it
 	case len(failed) == 1:
 		return group, s.dropEntry(ctx, ready, reason, "")
-	case silent: // no check started at all, so testing smaller batches would only wait for the same silence
+	case silent && !wasSplit: // no check started at all, so testing smaller batches would only wait for the same silence
 		for i := range failed {
 			if err := s.dropEntry(ctx, ready+len(failed)-1-i, reason, ""); err != nil {
 				return group, err
@@ -138,12 +144,15 @@ func (s *queueState) noCheckStarted(ctx context.Context, entry *QueueEntry, stat
 // splitBatch looks for the broken entry with as many runs at once as the queue may use, one of them halves the batch.
 // Whatever follows the last run is split again or blamed once everything before it has landed.
 func (s *queueState) splitBatch(ctx context.Context, batch []*QueueEntry) error {
+	runs := min(s.rule.MergeQueue.MaxEntriesToBuild, len(batch)-1)
+	if runs == 0 {
+		return nil
+	}
 	last := batch[len(batch)-1]
 	last.State = pull_model.MergeQueueStateQueued // its result was for the whole batch
 	if err := pull_model.UpdateMergeQueueEntry(ctx, last.MergeQueueEntry); err != nil {
 		return err
 	}
-	runs := min(max(s.rule.MergeQueue.MaxEntriesToBuild, 1), len(batch)-1)
 	start := 0
 	for i := range runs {
 		end := (len(batch)*(i+1) + runs) / (runs + 1)

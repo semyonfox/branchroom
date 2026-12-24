@@ -625,3 +625,41 @@ func TestProcessQueueBatch(t *testing.T) {
 		})
 	}
 }
+
+func TestMergeQueueBatchChanges(t *testing.T) {
+	clock := time.Now().Add(time.Minute)
+	defer timeutil.MockSet(clock)()
+	state := queueWithPendingChecks(t)
+	first, last := state.entries[0], state.entries[1]
+	first.ChecksStartedUnix = 0
+	first.State, last.State = pull_model.MergeQueueStateAwaitingChecks, pull_model.MergeQueueStateAwaitingChecks
+	state.rule.EnableStatusCheck = true
+	cfg := &state.rule.MergeQueue
+	*cfg = git_model.DefaultMergeQueueConfig(repo_model.DefaultPullRequestsConfig())
+	cfg.GroupingStrategy, cfg.MaxEntriesToBuild = git_model.MergeQueueGroupingBatch, 0
+	setQueueCheckNow(t, last, last.Enqueuer, commitstatus.CommitStatusFailure)
+	assert.Empty(t, readyGroup(t, state))
+	assert.False(t, hasChecks(first), "a paused queue must not request a split")
+
+	cfg.MaxEntriesToBuild = 1
+	assert.Empty(t, readyGroup(t, state))
+	assert.True(t, hasChecks(first))
+	setQueueCheckNow(t, last, last.Enqueuer, commitstatus.CommitStatusSuccess)
+	setQueueCheckNow(t, first, first.Enqueuer, commitstatus.CommitStatusSuccess)
+	assert.Len(t, readyGroup(t, state), 1, "the old batch reported after it was split")
+	state.entries = state.entries[1:]
+	timeutil.MockSet(clock.Add(time.Second))
+	assert.Empty(t, readyGroup(t, state), "the new request cannot inherit the old result")
+	assert.Empty(t, readyGroup(t, state))
+	setQueueCheckNow(t, last, last.Enqueuer, commitstatus.CommitStatusSuccess)
+	assert.Len(t, readyGroup(t, state), 1)
+
+	state = queueWithPendingChecks(t)
+	first, last = state.entries[0], state.entries[1]
+	first.ChecksStartedUnix = 0
+	state.rule.EnableStatusCheck = true
+	state.rule.MergeQueue = *cfg
+	state.rule.MergeQueue.MaxEntriesToMerge = 1
+	setQueueCheckNow(t, last, last.Enqueuer, commitstatus.CommitStatusSuccess)
+	assert.Empty(t, readyGroup(t, state), "a smaller limit needs a check on the new batch head")
+}
