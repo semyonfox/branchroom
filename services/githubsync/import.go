@@ -397,7 +397,7 @@ func (im *importer) importComment(ctx context.Context, issue *issues_model.Issue
 		hash = contentHash(body)
 	}
 	if item == nil {
-		if migrated, err := im.migratedComment(ctx, issue.ID, author, created); err != nil || migrated != 0 {
+		if migrated, err := im.migratedComment(ctx, issue.ID, kind, author, created); err != nil || migrated != 0 {
 			if err != nil {
 				return err
 			}
@@ -450,9 +450,17 @@ func (im *importer) importComment(ctx context.Context, issue *issues_model.Issue
 }
 
 // migratedComment finds the copy an earlier migration made of a GitHub comment, by its author and time
-func (im *importer) migratedComment(ctx context.Context, issueID int64, author *github.User, created time.Time) (int64, error) {
+func (im *importer) migratedComment(ctx context.Context, issueID int64, kind string, author *github.User, created time.Time) (int64, error) {
+	if author.GetID() <= 0 {
+		return 0, nil
+	}
+	types := []issues_model.CommentType{issues_model.CommentTypeComment}
+	if kind == repo_model.GitHubItemCode {
+		types = append(types, issues_model.CommentTypeCode) // migrations without a head keep lines as plain comments
+	}
 	var ids []int64
 	err := db.GetEngine(ctx).Table("comment").Where("issue_id = ? AND original_author_id = ? AND created_unix BETWEEN ? AND ?", issueID, author.GetID(), created.Unix()-1, created.Unix()+1).
+		In("type", types).
 		And("id NOT IN (SELECT local_id FROM branchroom_github_sync_item WHERE repo_id = ? AND kind IN (?, ?))", im.repo.ID, repo_model.GitHubItemComment, repo_model.GitHubItemCode).
 		OrderBy("ABS(created_unix - ?)", created.Unix()).Cols("id").Limit(1).Find(&ids)
 	if err != nil || len(ids) == 0 {

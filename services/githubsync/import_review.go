@@ -137,6 +137,9 @@ func setReviewText(ctx context.Context, id int64, body string) error {
 
 // migratedReview finds the copy an earlier migration made of a GitHub review, by its author and time
 func (im *importer) migratedReview(ctx context.Context, issueID int64, gr *github.PullRequestReview) (int64, error) {
+	if gr.GetUser().GetID() <= 0 {
+		return 0, nil
+	}
 	var ids []int64
 	err := db.GetEngine(ctx).Table("review").Where("issue_id = ? AND original_author_id = ? AND created_unix BETWEEN ? AND ?", issueID, gr.GetUser().GetID(), gr.GetSubmittedAt().Unix()-1, gr.GetSubmittedAt().Unix()+1).
 		And("id NOT IN (SELECT local_id FROM branchroom_github_sync_item WHERE repo_id = ? AND kind = ?)", im.repo.ID, repo_model.GitHubItemReview).

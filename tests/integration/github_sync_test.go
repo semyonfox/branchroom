@@ -29,6 +29,7 @@ import (
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
+	"gitea.dev/modules/timeutil"
 	"gitea.dev/services/githubsync"
 	issue_service "gitea.dev/services/issue"
 	repo_service "gitea.dev/services/repository"
@@ -100,6 +101,7 @@ func testGitHubSyncFollow(t *testing.T) {
 		f.issues[2] = &fakeIssue{Number: 2, Title: "Add feature", Body: "Please merge", State: "open", User: fakeUser{"mona", 7}, Created: f.tick(), Head: "feature", Base: "main", HeadSHA: feature}
 		f.issues[2].Updated = f.clock
 		f.reviews[2] = []*fakeReview{{ID: 900, State: "APPROVED", Body: "Looks good", User: fakeUser{"hubot", 8}, Submit: stamp(f.tick()), CommitID: feature}}
+		f.addLine(&fakeLine{Issue: 2, Path: "feature.txt", Line: 1, Body: "Nice line", User: f.reviews[2][0].User})
 	})
 
 	s := runGitHubSync(t, repo)
@@ -119,6 +121,8 @@ func testGitHubSyncFollow(t *testing.T) {
 	// an approval from GitHub never counts towards branch protection here
 	review := unittest.AssertExistsAndLoadBean(t, &issues_model.Review{IssueID: pull.ID, Type: issues_model.ReviewTypeApprove})
 	assert.False(t, review.Official)
+	line := &issues_model.Comment{IssueID: pull.ID, Type: issues_model.CommentTypeComment, Content: "Comment on `feature.txt` line 1:\n\nNice line"}
+	unittest.AssertCount(t, line, 1)
 	rule := &git_model.ProtectedBranch{RepoID: repo.ID, RuleName: "main", RequiredApprovals: 1}
 	assert.Zero(t, issues_model.GetGrantedApprovalsCount(t.Context(), rule, pr, f.revParse("refs/heads/feature")))
 
@@ -155,7 +159,19 @@ func testGitHubSyncFollow(t *testing.T) {
 	unittest.AssertCount(t, &issues_model.Issue{RepoID: repo.ID}, 2)
 	unittest.AssertCount(t, &issues_model.Comment{IssueID: issue.ID, Type: issues_model.CommentTypeComment}, 1)
 	unittest.AssertCount(t, &issues_model.Review{IssueID: pull.ID}, 1)
+	unittest.AssertCount(t, line, 1)
 
+	// zero is also the original author id of everything written here
+	f.edit(func(f *fakeGitHub) {
+		f.addNote(2, "Unidentified comment", fakeUser{})
+		f.reviews[2] = append(f.reviews[2], &fakeReview{ID: 901, State: "COMMENTED", Body: "Unidentified review", Submit: stamp(f.clock), CommitID: review.CommitID})
+	})
+	now := timeutil.TimeStamp(f.clock.Unix())
+	require.NoError(t, issues_model.InsertIssueComments(t.Context(), []*issues_model.Comment{{IssueID: pull.ID, Type: issues_model.CommentTypeComment, PosterID: 2, Content: "Local comment", CreatedUnix: now}}))
+	require.NoError(t, issues_model.InsertReviews(t.Context(), []*issues_model.Review{{IssueID: pull.ID, ReviewerID: 2, Content: "Local review", CreatedUnix: now, Type: issues_model.ReviewTypeComment, CommitID: review.CommitID}}))
+	require.Empty(t, runGitHubSync(t, repo).LastError)
+	unittest.AssertCount(t, &issues_model.Comment{IssueID: pull.ID, Content: "Unidentified comment"}, 1)
+	unittest.AssertCount(t, &issues_model.Review{IssueID: pull.ID, Content: "Unidentified review"}, 1)
 	assert.Zero(t, f.writes, "nothing is written to GitHub while following it")
 }
 
