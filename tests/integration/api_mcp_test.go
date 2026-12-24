@@ -171,10 +171,11 @@ func TestMCPGetChecks(t *testing.T) {
 	seedTaskLogs(t, job.TaskID, lines...)
 
 	type failedJob struct {
-		JobID    int64  `json:"job_id"`
-		Name     string `json:"name"`
-		LogTail  string `json:"log_tail"`
-		LogError string `json:"log_error"`
+		JobID     int64  `json:"job_id"`
+		Name      string `json:"name"`
+		Truncated bool   `json:"log_truncated"`
+		LogTail   string `json:"log_tail"`
+		LogError  string `json:"log_error"`
 	}
 	type diagnostics struct {
 		api.CombinedStatus
@@ -200,6 +201,7 @@ func TestMCPGetChecks(t *testing.T) {
 	failure := checks.FailedJobs[0]
 	assert.Equal(t, job.ID, failure.JobID)
 	assert.Empty(t, failure.LogError)
+	assert.True(t, failure.Truncated)
 	assert.Len(t, strings.Split(strings.TrimSuffix(failure.LogTail, "\n"), "\n"), 50)
 	assert.LessOrEqual(t, len(failure.LogTail), 8*1024)
 	assert.NotContains(t, failure.LogTail, "line 10")

@@ -25,10 +25,11 @@ const (
 )
 
 type failedJob struct {
-	JobID    int64  `json:"job_id"`
-	Name     string `json:"name"`
-	LogTail  string `json:"log_tail,omitempty"`
-	LogError string `json:"log_error,omitempty"`
+	JobID     int64  `json:"job_id"`
+	Name      string `json:"name"`
+	Truncated bool   `json:"log_truncated,omitempty"`
+	LogTail   string `json:"log_tail,omitempty"`
+	LogError  string `json:"log_error,omitempty"`
 }
 
 type combinedChecks struct {
@@ -131,6 +132,7 @@ func (c *client) failedCheckJobs(ctx context.Context, repoPath string, statuses 
 					failure.LogError = "log is empty"
 				default:
 					failure.LogTail = lastLogLines(tail, truncated)
+					failure.Truncated = truncated || len(failure.LogTail) < len(tail)
 					remaining -= len(failure.LogTail)
 				}
 			}
