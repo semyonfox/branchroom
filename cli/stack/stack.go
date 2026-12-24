@@ -71,6 +71,10 @@ type session struct {
 	mergedBranches []string
 }
 
+type gitRemoteResolver interface {
+	GitRemote(context.Context, string) (string, error)
+}
+
 func open(ctx context.Context, cmd *cli.Command, connect func(context.Context) (API, error)) (*session, error) {
 	wd, err := os.Getwd()
 	if err != nil {
@@ -82,6 +86,26 @@ func open(ctx context.Context, cmd *cli.Command, connect func(context.Context) (
 	}
 	repo := cmd.String("repo")
 	if repo == "" {
+		repo = cmd.Root().String("repo")
+	}
+	owner, name, ok := strings.Cut(repo, "/")
+	if repo != "" {
+		if !ok || owner == "" || name == "" || strings.Contains(name, "/") {
+			return nil, fmt.Errorf("%w: --repo must be owner/name, got %q", ErrUsage, repo)
+		}
+	}
+	server, err := connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if b, ok := vcs.(*gitBackend); ok {
+		if resolver, ok := server.(gitRemoteResolver); ok {
+			if b.g.remote, err = resolver.GitRemote(ctx, repo); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if repo == "" {
 		remote, err := vcs.remoteURL(ctx)
 		if err != nil {
 			return nil, err
@@ -89,14 +113,8 @@ func open(ctx context.Context, cmd *cli.Command, connect func(context.Context) (
 		if repo, err = repoFromURL(remote); err != nil {
 			return nil, err
 		}
-	} else if owner, name, ok := strings.Cut(repo, "/"); ok && owner != "" && name != "" && !strings.Contains(name, "/") {
-		repo = url.PathEscape(owner) + "/" + url.PathEscape(name)
 	} else {
-		return nil, fmt.Errorf("%w: --repo must be owner/name, got %q", ErrUsage, repo)
-	}
-	server, err := connect(ctx)
-	if err != nil {
-		return nil, err
+		repo = url.PathEscape(owner) + "/" + url.PathEscape(name)
 	}
 	s := &session{vcs: vcs, c: &client{api: server, repo: repo}, dry: cmd.Bool("dry-run"), style: cmd.String("style")}
 	info, err := s.c.repository(ctx)

@@ -194,11 +194,12 @@ func TestCloneAndWorktree(t *testing.T) {
 			assert.Empty(t, r.URL.Query().Get("branch"))
 			reply(200, `{"workflow_runs":[]}`)(w, r)
 		},
+		"/api/v1/repos/alice/demo/pulls":   reply(200, "[]"),
 		"/api/v1/repos/alice/demo/pulls/7": reply(http.StatusOK, `{"number":7,"head":{"ref":"feature","repo":{"full_name":"alice/demo"}}}`),
 		"/api/v1/repos/alice/demo/pulls/9": reply(http.StatusOK, `{"number":9,"head":{"ref":"main","repo":{"full_name":"another/demo"}}}`),
 		"/api/v1/repos/alice/demo/pulls/8": reply(http.StatusOK, `{"number":8,"head":{"ref":"main","repo":{"full_name":"mallory/demo"}}}`),
 		"/api/v1/repos/alice/demo": func(w http.ResponseWriter, r *http.Request) {
-			reply(http.StatusOK, `{"name":"demo","clone_url":"http://`+r.Host+`/alice/demo.git"}`)(w, r)
+			reply(http.StatusOK, `{"name":"demo","default_branch":"main","clone_url":"http://`+r.Host+`/alice/demo.git"}`)(w, r)
 		},
 		"/alice/demo.git/": func(w http.ResponseWriter, r *http.Request) {
 			if _, password, _ := r.BasicAuth(); password != token {
@@ -265,6 +266,11 @@ func TestCloneAndWorktree(t *testing.T) {
 	code, _, diag = cliOutput(t, "--repo", "alice/demo", "pr", "create")
 	assert.Equal(t, exitBlocked, code)
 	assert.Contains(t, diag, "git fetch upstream")
+	for _, args := range []string{"--repo alice/demo stack status", "stack status --repo alice/demo"} {
+		code, out, diag := cliOutput(t, strings.Fields(args)...)
+		assert.Equal(t, exitOK, code, diag)
+		assert.Contains(t, out, "feature-2")
+	}
 }
 
 func cliOutput(t *testing.T, args ...string) (int, string, string) {

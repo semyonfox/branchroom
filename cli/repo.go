@@ -172,23 +172,32 @@ func hostFromRemotes(ctx context.Context, cfg *config) *host {
 
 // repo finds the repository for this command: --repo, then the first git remote that points at the server
 func (c *client) repo(ctx context.Context) (repoRef, error) {
-	if flag := rootCmd(ctx).String("repo"); flag != "" {
-		owner, name, _ := strings.Cut(flag, "/")
-		repo := repoRef{Owner: owner, Name: name}
-		for _, r := range gitRemotes(ctx) {
-			if o, n, ok := matchRemote(c.host.URL, r.url); ok && strings.EqualFold(o, owner) && strings.EqualFold(n, name) {
-				repo.Remote = r.name
-				break
-			}
-		}
-		return repo, nil
-	}
+	return c.resolveRepo(ctx, rootCmd(ctx).String("repo"))
+}
+
+func (c *client) resolveRepo(ctx context.Context, flag string) (repoRef, error) {
 	for _, r := range gitRemotes(ctx) {
-		if owner, repo, ok := matchRemote(c.host.URL, r.url); ok {
+		owner, repo, ok := matchRemote(c.host.URL, r.url)
+		if ok && (flag == "" || strings.EqualFold(owner+"/"+repo, flag)) {
 			return repoRef{Owner: owner, Name: repo, Remote: r.name}, nil
 		}
 	}
+	if flag != "" {
+		owner, repo, _ := strings.Cut(flag, "/")
+		return repoRef{Owner: owner, Name: repo}, nil
+	}
 	return repoRef{}, usageErrorf("no git remote here points at %s. Run this inside a clone of the repository, or pass --repo OWNER/NAME", c.host.URL)
+}
+
+func (c *client) GitRemote(ctx context.Context, flag string) (string, error) {
+	repo, err := c.resolveRepo(ctx, flag)
+	if err != nil {
+		return "", err
+	}
+	if repo.Remote == "" {
+		return "", usageErrorf("no git remote here points at %s on %s. Run this inside a clone of %s", repo, c.host.URL, repo)
+	}
+	return repo.Remote, nil
 }
 
 func defaultBranch(ctx context.Context, c *client, repo repoRef) (string, error) {
