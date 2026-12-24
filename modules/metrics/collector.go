@@ -233,7 +233,7 @@ func (c Collector) Describe(ch chan<- *prometheus.Desc) {
 
 // Collect returns the metrics with values
 func (c Collector) Collect(ch chan<- prometheus.Metric) {
-	stats := activities_model.GetStatistic(graceful.GetManager().ShutdownContext())
+	stats := activities_model.GetMetricsStatistic(graceful.GetManager().ShutdownContext())
 
 	ch <- prometheus.MustNewConstMetric(
 		c.Accesses,

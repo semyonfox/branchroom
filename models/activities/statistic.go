@@ -54,7 +54,11 @@ type IssueByRepositoryCount struct {
 }
 
 // GetStatistic returns the database statistics
-func GetStatistic(ctx context.Context) (stats Statistic) {
+func GetStatistic(ctx context.Context) Statistic {
+	return getStatistic(ctx, statisticScope{})
+}
+
+func getStatistic(ctx context.Context, scope statisticScope) (stats Statistic) {
 	e := db.GetEngine(ctx)
 
 	// Number of active users
@@ -71,13 +75,14 @@ func GetStatistic(ctx context.Context) (stats Statistic) {
 
 	stats.Counter.Org, _ = db.Count[organization.Organization](ctx, organization.FindOrgOptions{IncludeVisibility: structs.VisibleTypePrivate})
 	stats.Counter.PublicKey, _ = e.Count(new(asymkey_model.PublicKey))
-	stats.Counter.Repo, _ = repo_model.CountRepositories(ctx, repo_model.CountRepositoryOptions{})
-	stats.Counter.Watch, _ = e.Count(new(repo_model.Watch))
-	stats.Counter.Star, _ = e.Count(new(repo_model.Star))
-	stats.Counter.Access, _ = e.Count(new(access_model.Access))
-	stats.Counter.Branches, _ = e.Count(new(git_model.Branch))
-	stats.Counter.Tags, _ = e.Where("is_draft=?", false).Count(new(repo_model.Release))
-	stats.Counter.CommitStatus, _ = e.Count(new(git_model.CommitStatus))
+	stats.Counter.Repo, _ = e.Where("id > 0").And(scope.repositories("id")).Count(new(repo_model.Repository))
+	repos := scope.repositories("repo_id")
+	stats.Counter.Watch, _ = e.Where(repos).Count(new(repo_model.Watch))
+	stats.Counter.Star, _ = e.Where(repos).Count(new(repo_model.Star))
+	stats.Counter.Access, _ = e.Where(repos).Count(new(access_model.Access))
+	stats.Counter.Branches, _ = e.Where(repos).Count(new(git_model.Branch))
+	stats.Counter.Tags, _ = e.Where("is_draft=?", false).And(repos).Count(new(repo_model.Release))
+	stats.Counter.CommitStatus, _ = e.Where(repos).Count(new(git_model.CommitStatus))
 
 	type IssueCount struct {
 		Count    int64
@@ -90,6 +95,7 @@ func GetStatistic(ctx context.Context) (stats Statistic) {
 		_ = e.Select("COUNT(*) AS count, l.name AS label").
 			Join("LEFT", "label l", "l.id=il.label_id").
 			Table("issue_label il").
+			Where(scope.related("il.issue_id", "issue")).And(scope.repositories("l.repo_id")).
 			GroupBy("l.name").
 			Find(&stats.Counter.IssueByLabel)
 	}
@@ -100,13 +106,14 @@ func GetStatistic(ctx context.Context) (stats Statistic) {
 		_ = e.Select("COUNT(*) AS count, r.owner_name, r.name AS repository").
 			Join("LEFT", "repository r", "r.id=i.repo_id").
 			Table("issue i").
+			Where(scope.repositories("i.repo_id")).
 			GroupBy("r.owner_name, r.name").
 			Find(&stats.Counter.IssueByRepository)
 	}
 
 	var issueCounts []IssueCount
 
-	_ = e.Select("COUNT(*) AS count, is_closed").Table("issue").GroupBy("is_closed").Find(&issueCounts)
+	_ = e.Select("COUNT(*) AS count, is_closed").Table("issue").Where(repos).GroupBy("is_closed").Find(&issueCounts)
 	for _, c := range issueCounts {
 		if c.IsClosed {
 			stats.Counter.IssueClosed = c.Count
@@ -117,19 +124,19 @@ func GetStatistic(ctx context.Context) (stats Statistic) {
 
 	stats.Counter.Issue = stats.Counter.IssueClosed + stats.Counter.IssueOpen
 
-	stats.Counter.Comment, _ = e.Count(new(issues_model.Comment))
+	stats.Counter.Comment, _ = e.Where(scope.related("issue_id", "issue")).Count(new(issues_model.Comment))
 	stats.Counter.Oauth = 0
 	stats.Counter.Follow, _ = e.Count(new(user_model.Follow))
-	stats.Counter.Mirror, _ = e.Count(new(repo_model.Mirror))
-	stats.Counter.Release, _ = e.Count(new(repo_model.Release))
+	stats.Counter.Mirror, _ = e.Where(repos).Count(new(repo_model.Mirror))
+	stats.Counter.Release, _ = e.Where(repos).Count(new(repo_model.Release))
 	stats.Counter.AuthSource, _ = db.Count[auth.Source](ctx, auth.FindSourcesOptions{})
-	stats.Counter.Webhook, _ = e.Count(new(webhook.Webhook))
-	stats.Counter.Milestone, _ = e.Count(new(issues_model.Milestone))
-	stats.Counter.Label, _ = e.Count(new(issues_model.Label))
-	stats.Counter.HookTask, _ = e.Count(new(webhook.HookTask))
+	stats.Counter.Webhook, _ = e.Where(repos).Count(new(webhook.Webhook))
+	stats.Counter.Milestone, _ = e.Where(repos).Count(new(issues_model.Milestone))
+	stats.Counter.Label, _ = e.Where(repos).Count(new(issues_model.Label))
+	stats.Counter.HookTask, _ = e.Where(scope.related("hook_id", "webhook")).Count(new(webhook.HookTask))
 	stats.Counter.Team, _ = e.Count(new(organization.Team))
-	stats.Counter.Attachment, _ = e.Count(new(repo_model.Attachment))
-	stats.Counter.Project, _ = e.Count(new(project_model.Project))
-	stats.Counter.ProjectColumn, _ = e.Count(new(project_model.Column))
+	stats.Counter.Attachment, _ = e.Where(repos).Count(new(repo_model.Attachment))
+	stats.Counter.Project, _ = e.Where(repos).Count(new(project_model.Project))
+	stats.Counter.ProjectColumn, _ = e.Where(scope.related("project_id", "project")).Count(new(project_model.Column))
 	return stats
 }

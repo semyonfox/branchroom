@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	actions_model "gitea.dev/models/actions"
+	activities_model "gitea.dev/models/activities"
 	branchroom_model "gitea.dev/models/branchroom"
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
@@ -20,11 +21,13 @@ import (
 	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/metrics"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 	"gitea.dev/services/privatearea"
 	"gitea.dev/tests"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -119,6 +122,32 @@ func TestPrivateAreaPages(t *testing.T) {
 func TestPrivateAreaVisibility(t *testing.T) {
 	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
 		ctx := t.Context()
+		defer test.MockVariableValue(&setting.Metrics.EnabledIssueByRepository, true)()
+		defer test.MockVariableValue(&setting.Metrics.EnabledIssueByLabel, true)()
+		registry := prometheus.NewRegistry()
+		registry.MustRegister(metrics.NewCollector())
+		counts := func() map[string]float64 {
+			families, err := registry.Gather()
+			require.NoError(t, err)
+			values := map[string]float64{}
+			for _, family := range families {
+				switch family.GetName() {
+				case "gitea_repositories", "gitea_issues", "gitea_labels", "gitea_issues_by_label", "gitea_issues_by_repository":
+					for _, sample := range family.Metric {
+						key := family.GetName()
+						for _, pair := range sample.Label {
+							key += "/" + pair.GetValue()
+						}
+						values[key] = sample.Gauge.GetValue()
+					}
+				}
+			}
+			return values
+		}
+		before := counts()
+		require.Positive(t, before["gitea_issues_by_label/label1"])
+		require.Positive(t, before["gitea_issues_by_repository/user2/repo1"])
+		require.Positive(t, before["gitea_labels"])
 		parent := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
 		actions := parent.MustGetUnit(ctx, unit.TypeActions)
 		actions.ActionsConfig().AddCollaborativeOwner(parent.OwnerID)
@@ -161,6 +190,18 @@ func TestPrivateAreaVisibility(t *testing.T) {
 			}
 			preview := loginUser(t, "user4").MakeRequest(t, NewRequest(t, "GET", path+"/preview"), NoExpectedStatus)
 			assert.Equal(t, http.StatusNotFound, preview.Code)
+		})
+
+		t.Run("Metrics", func(t *testing.T) {
+			label := &issues_model.Label{RepoID: hidden.ID, Name: "private-label"}
+			require.NoError(t, db.Insert(ctx, label))
+			issue := &issues_model.Issue{RepoID: hidden.ID, Index: 100, PosterID: 4, Title: "private issue"}
+			require.NoError(t, db.Insert(ctx, issue))
+			require.NoError(t, db.Insert(ctx, &issues_model.IssueLabel{IssueID: issue.ID, LabelID: label.ID}))
+			assert.Equal(t, before, counts())
+			admin := activities_model.GetStatistic(ctx)
+			assert.Equal(t, int64(before["gitea_repositories"])+1, admin.Counter.Repo)
+			assert.Equal(t, int64(before["gitea_issues"])+1, admin.Counter.Issue)
 		})
 	})
 }
