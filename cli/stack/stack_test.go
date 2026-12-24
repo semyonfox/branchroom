@@ -112,3 +112,35 @@ func TestGitFixupAfterAmend(t *testing.T) {
 	assert.Equal(t, git("rev-parse", "b"), git("rev-parse", "c~1"))
 	assert.Equal(t, "add c\nadd b\nadd a\nadd base", git("log", "--format=%s", "c"))
 }
+
+func TestGitRestack(t *testing.T) {
+	for _, conflict := range []bool{true, false} {
+		vcs, work, git := gitStack(t)
+		layers, err := vcs.layers(t.Context(), "main", map[string]string{"a": "main", "b": "a", "c": "b"})
+		require.NoError(t, err)
+		git("branch", "keep-a", "a")
+		git("branch", "keep-b", "b")
+		git("switch", "main")
+		git("merge", "--squash", "a")
+		if conflict {
+			require.NoError(t, os.WriteFile(filepath.Join(work, "c"), []byte("upstream\n"), 0o644))
+			git("add", "c")
+		}
+		git("commit", "-m", "squashed a")
+		git("switch", "b")
+		err = vcs.restack(t.Context(), layers, 1, layers[0].Commit, "main")
+		if conflict {
+			require.Error(t, err)
+			assert.Empty(t, git("status", "--porcelain"))
+			assert.Equal(t, layers[1].Commit, git("rev-parse", "b"))
+			assert.Equal(t, layers[2].Commit, git("rev-parse", "c"))
+		} else {
+			require.NoError(t, err)
+			assert.Equal(t, "add c\nadd b", git("log", "--format=%s", "main..c"))
+			assert.Equal(t, git("rev-parse", "b"), git("rev-parse", "c^"))
+		}
+		assert.Equal(t, "b", git("branch", "--show-current"))
+		assert.Equal(t, layers[0].Commit, git("for-each-ref", "--format=%(objectname)", "refs/heads/keep-a"))
+		assert.Equal(t, layers[1].Commit, git("rev-parse", "keep-b"))
+	}
+}

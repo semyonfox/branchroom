@@ -168,7 +168,8 @@ func (s *session) sync(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	merged, upstream := 0, ""
+	merged := 0
+	var parent *api.PullRequest
 	for i, l := range layers {
 		if l.Branch == "" || pulls[l.Branch] != nil {
 			break
@@ -179,8 +180,11 @@ func (s *session) sync(ctx context.Context) error {
 		} else if err != nil {
 			return err
 		}
+		if pr.Head.Sha != l.Commit {
+			return fmt.Errorf("%s differs from merged #%d, check your local changes before syncing", l.Branch, pr.Index)
+		}
 		printf("#%d %s merged\n", pr.Index, l.Branch)
-		merged, upstream = i+1, l.Commit
+		merged, parent = i+1, pr
 		s.mergedBranches = append(s.mergedBranches, l.Branch)
 	}
 	if merged == len(layers) {
@@ -195,31 +199,45 @@ func (s *session) sync(ctx context.Context) error {
 				return err
 			}
 			if next := st.Next; next != nil && next.Action == api.StackRebase && next.Index == pr.Index && next.MergedIndex != 0 {
-				parent, err := s.c.pull(ctx, next.MergedIndex)
+				parent, err = s.c.pull(ctx, next.MergedIndex)
 				if err != nil {
 					return err
 				}
-				if !s.vcs.git().isAncestor(ctx, parent.Head.Sha, layers[0].Commit) {
-					return fmt.Errorf("%s doesn't contain the commits of merged #%d, rebase it onto %s yourself", layers[0].ID, parent.Index, s.trunk)
-				}
-				printf("#%d merged into %s\n", parent.Index, s.trunk)
-				upstream = parent.Head.Sha
 			}
 		}
 	}
-	if upstream != "" {
+	if parent == nil {
+		return s.publish(ctx, layers, pulls)
+	}
+	first := layers[merged]
+	g := s.vcs.git()
+	if parent.Head == nil || parent.Head.Sha == "" || parent.MergedCommitID == nil {
+		return fmt.Errorf("missing merge details for #%d", parent.Index)
+	}
+	upstream := parent.Head.Sha
+	if g.isAncestor(ctx, upstream, first.Commit) {
 		if s.dry {
-			printf("would rebase %s and the layers above it onto %s without the merged commits\n", layers[merged].ID, s.trunk)
+			printf("would rebase %s and the layers above it onto %s without the merged commits\n", first.ID, s.trunk)
 			return nil
 		}
 		if err := s.vcs.restack(ctx, layers, merged, upstream, s.vcs.trunkRef(s.trunk)); err != nil {
 			return err
 		}
-		if layers, pulls, err = s.read(ctx); err != nil {
-			return err
-		}
+	} else if !g.isAncestor(ctx, *parent.MergedCommitID, first.Commit) {
+		return fmt.Errorf("%s doesn't contain the commits of merged #%d, rebase it onto %s yourself", first.ID, parent.Index, s.trunk)
 	}
-	return s.publish(ctx, layers, pulls)
+	// a previous sync may have finished the local rebase but failed to push
+	layers, pulls, err = s.read(ctx)
+	if err != nil {
+		return err
+	}
+	if err := s.publish(ctx, layers, pulls); err != nil || s.dry {
+		return err
+	}
+	if b, ok := s.vcs.(*gitBackend); ok {
+		return b.deleteMerged(ctx, parent.Head.Name, upstream)
+	}
+	return nil
 }
 
 func printf(format string, a ...any) { _, _ = fmt.Fprintf(os.Stdout, format, a...) }
@@ -432,6 +450,9 @@ func (s *session) merge(ctx context.Context) error {
 	st, err := s.c.stack(ctx, pr.Index)
 	if err != nil {
 		return err
+	}
+	if next := st.Next; next != nil && next.Action != api.StackReview {
+		return fmt.Errorf("%w: #%d needs %s first, run %s stack sync", ErrBlocked, pr.Index, next.Action, cliName)
 	}
 	bottom := api.PullRequestStackLayer{HeadSHA: pr.Head.Sha, Base: pr.Base.Ref} // the last layer is no stack to the server any more
 	if len(st.Layers) > 0 || st.Partial {

@@ -25,6 +25,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/urfave/cli/v3"
 )
 
 type stackAPI struct{ base, token string }
@@ -98,15 +99,29 @@ func TestStackMergeBottomUp(t *testing.T) {
 			}
 
 			t.Chdir(dir)
-			run := func(args ...string) {
+			command := func(args ...string) error {
 				t.Helper()
 				cmd := stack.Command(func(context.Context) (stack.API, error) { return stackAPI{u.String(), token}, nil })
-				require.NoError(t, cmd.Run(t.Context(), append([]string{"stack"}, args...)), args)
+				cmd.ExitErrHandler = func(context.Context, *cli.Command, error) {}
+				return cmd.Run(t.Context(), append([]string{"stack"}, args...))
+			}
+			run := func(args ...string) {
+				t.Helper()
+				require.NoError(t, command(args...), args)
 			}
 			run("submit")
 			for i, name := range layers {
 				require.NoError(t, queue.GetManager().FlushAll(t.Context(), 10*time.Second)) // the conflict check decides whether it can merge
 				run("merge", "--style", string(style))
+				if style == repo_model.MergeStyleSquash && i == 0 {
+					require.NoError(t, queue.GetManager().FlushAll(t.Context(), 10*time.Second))
+					assert.ErrorIs(t, command("merge", "--dry-run"), stack.ErrBlocked)
+					hook := dir + "/.git/hooks/pre-push"
+					require.NoError(t, os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o700))
+					require.ErrorContains(t, command("sync"), "nothing was pushed")
+					require.NoError(t, os.Remove(hook))
+					assert.Equal(t, "add two", git("log", "--format=%s", "origin/main..two"))
+				}
 				run("sync")
 				git("fetch", "origin")
 				assert.Equal(t, name, git("show", "origin/main:"+name+".txt"))

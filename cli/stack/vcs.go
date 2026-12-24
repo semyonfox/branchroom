@@ -294,22 +294,71 @@ func (b *gitBackend) clean(ctx context.Context) error {
 	return nil
 }
 
-func (b *gitBackend) rebase(ctx context.Context, upstream, onto, top string) error {
+// replay detached tips so a conflict leaves the checkout alone and --update-refs can't move unrelated branches
+func (b *gitBackend) rebase(ctx context.Context, layers []layer, upstream, onto string) (err error) {
 	if err := b.clean(ctx); err != nil {
 		return err
 	}
-	current, _ := b.gitWork(ctx, "symbolic-ref", "--quiet", "--short", "HEAD")
-	// --update-refs skips checked out branches
-	if _, err := b.gitWork(ctx, "checkout", "--quiet", "--detach"); err != nil {
+	current, err := b.gitWork(ctx, "branch", "--show-current")
+	if err != nil {
 		return err
 	}
-	if _, err := b.gitWork(ctx, "rebase", "--quiet", "--update-refs", "--onto", onto, upstream, top); err != nil {
-		return &errRecover{hint: fmt.Sprintf("the rebase of %s stopped on a conflict:\n%v\nresolve it and run git rebase --continue, then run %s stack again, or run git rebase --abort to put every branch back", top, err, cliName)}
+	current = strings.TrimSpace(current)
+	dir, err := os.MkdirTemp("", "cearta-restack-")
+	if err != nil {
+		return err
 	}
-	if current = strings.TrimSpace(current); current != "" && current != top {
-		if _, err := b.gitWork(ctx, "checkout", "--quiet", current); err != nil {
+	defer os.Remove(dir)
+	if _, err := b.gitWork(ctx, "worktree", "add", "--quiet", "--detach", dir, onto); err != nil {
+		return err
+	}
+	cleanup := context.WithoutCancel(ctx)
+	defer func() {
+		_, removeErr := b.gitWork(cleanup, "worktree", "remove", "--force", dir)
+		err = errors.Join(err, removeErr)
+	}()
+
+	var updates strings.Builder
+	var checkout string
+	for _, l := range layers {
+		if !b.g.isAncestor(ctx, upstream, l.Commit) {
+			return fmt.Errorf("%s no longer contains %s, rebase it manually", l.Branch, short(upstream))
+		}
+		if l.Branch != current {
+			path, err := b.gitWork(ctx, "for-each-ref", "--format=%(worktreepath)", "refs/heads/"+l.Branch)
+			if err != nil {
+				return err
+			}
+			if strings.TrimSpace(path) != "" {
+				return fmt.Errorf("%s is checked out in another worktree", l.Branch)
+			}
+		}
+		if _, err := b.gitWork(ctx, "-C", dir, "rebase", "--quiet", "--no-update-refs", "--onto", onto, upstream, l.Commit); err != nil {
+			return fmt.Errorf("couldn't rebase %s, no branches moved: %w", l.Branch, err)
+		}
+		head, err := b.gitWork(ctx, "-C", dir, "rev-parse", "HEAD")
+		if err != nil {
 			return err
 		}
+		onto, upstream = strings.TrimSpace(head), l.Commit
+		fmt.Fprintf(&updates, "update refs/heads/%s %s %s\n", l.Branch, onto, l.Commit)
+		if l.Branch == current {
+			checkout = onto
+		}
+	}
+	if checkout != "" {
+		if _, err := b.gitWork(ctx, "checkout", "--quiet", "--detach", checkout); err != nil {
+			return err
+		}
+		defer func() {
+			_, restoreErr := b.gitWork(cleanup, "checkout", "--quiet", current)
+			err = errors.Join(err, restoreErr)
+		}()
+	}
+	cmd := process.CommandContext(ctx, "git", "update-ref", "-m", "cearta stack rebase", "--stdin")
+	cmd.Dir, cmd.Stdin = b.work, strings.NewReader(updates.String())
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("couldn't update stack branches: %w\n%s", err, out)
 	}
 	return nil
 }
@@ -337,35 +386,34 @@ func (b *gitBackend) fixup(ctx context.Context, layers []layer, trunk string, dr
 			printf("would rebase %s onto the amended %s\n", child.Branch, parent.Branch)
 			return true, nil
 		}
-		return true, b.rebase(ctx, forkPoint, parent.Branch, layers[len(layers)-1].Branch)
+		return true, b.rebase(ctx, layers[i:], forkPoint, parent.Commit)
 	}
 	return false, nil
 }
 
 func (b *gitBackend) restack(ctx context.Context, layers []layer, merged int, upstream, onto string) error {
-	if err := b.rebase(ctx, upstream, onto, layers[len(layers)-1].Branch); err != nil {
+	if err := b.rebase(ctx, layers[merged:], upstream, onto); err != nil {
 		return err
 	}
-	current, _ := b.gitWork(ctx, "symbolic-ref", "--quiet", "--short", "HEAD")
-	tips, err := b.branchTips(ctx)
+	current, err := b.gitWork(ctx, "branch", "--show-current")
 	if err != nil {
 		return err
 	}
-	for name, tip := range tips {
-		// the merged layer, which drops out of the chain when the server moved its child to trunk
-		if tip != upstream || slices.ContainsFunc(layers[merged:], func(l layer) bool { return l.Branch == name }) {
-			continue
-		}
-		if name == strings.TrimSpace(current) {
-			if _, err := b.gitWork(ctx, "checkout", "--quiet", layers[merged].Branch); err != nil {
-				return err
-			}
-		}
-		if _, err := b.gitWork(ctx, "branch", "--quiet", "-D", name); err != nil {
-			return err
-		}
-		printf("deleted merged branch %s (was %s)\n", name, short(tip))
+	if slices.ContainsFunc(layers[:merged], func(l layer) bool { return l.Branch == strings.TrimSpace(current) }) {
+		_, err = b.gitWork(ctx, "checkout", "--quiet", layers[merged].Branch)
 	}
+	return err
+}
+
+func (b *gitBackend) deleteMerged(ctx context.Context, branch, expected string) error {
+	tips, err := b.branchTips(ctx)
+	if err != nil || tips[branch] != expected {
+		return err
+	}
+	if _, err := b.gitWork(ctx, "branch", "--quiet", "-D", "--", branch); err != nil {
+		return err
+	}
+	printf("deleted merged branch %s (was %s)\n", branch, short(expected))
 	return nil
 }
 
