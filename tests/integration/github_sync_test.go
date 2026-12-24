@@ -350,6 +350,27 @@ func testGitHubSyncCode(t *testing.T) {
 	status.SHA = remoteHead
 	unittest.AssertCount(t, status, 1)
 
+	// GitHub renamed and pushed the open branch just after the fetch
+	f.edit(func(f *fakeGitHub) {
+		f.stall = func(r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "/issues") {
+				f.edit(func(f *fakeGitHub) {
+					f.stall = nil
+					sha := f.commit("renamed", remoteHead, "later.txt", "later")
+					f.git("update-ref", "refs/pull/3/head", sha)
+					f.issues[3].Head, f.issues[3].HeadSHA, f.issues[3].Updated = "renamed", sha, f.tick()
+					f.addIssue(5, "After the rename", mona)
+				})
+			}
+		}
+	})
+	s = runGitHubSync(t, repo)
+	assert.Contains(t, s.LastError, "has not arrived")
+	assert.Equal(t, f.issues[5].Updated.Unix(), int64(s.Cursor))
+	unittest.AssertCount(t, &issues_model.Issue{RepoID: repo.ID, Title: "After the rename"}, 1)
+	runGitHubSync(t, repo)
+	assert.Equal(t, "renamed", importedPull(t, repo, 3).HeadBranch)
+
 	// a commit from GitHub that carries a secret is stopped by push protection, like a push here would be
 	defer test.MockVariableValue(&setting.SecretScanning.PushProtection, true)()
 	f.commit("leaky", fromGitHub, "config.ini", "aws_access_key_id = AKIA"+"Q3EGRKMT2OQ5VY7Z\n")

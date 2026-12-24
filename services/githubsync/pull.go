@@ -182,8 +182,12 @@ func (im *importer) importPull(ctx context.Context, issue *issues_model.Issue, n
 	if err != nil {
 		return err
 	}
-	if err := im.applyPull(ctx, pr, pull); err != nil && !errors.Is(err, errHeadMismatch) { // importChecks retries open heads independently
-		return err
+	if err := im.applyPull(ctx, pr, pull); err != nil {
+		// importChecks retries mapped open heads independently of the issue cursor
+		retry := !issue.IsClosed && !pr.HasMerged && pull.GetState() == "open"
+		if !retry || !(errors.Is(err, errHeadMismatch) || errors.Is(err, errNotArrived) || errors.Is(err, errRefMoved)) {
+			return err
+		}
 	}
 	if err := im.importReviews(ctx, issue, number); err != nil {
 		return err

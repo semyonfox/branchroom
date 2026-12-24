@@ -54,9 +54,6 @@ func (im *importer) importChecks(ctx context.Context) error {
 		if err == nil {
 			readable, err = im.importResults(ctx, pull.GetHead().GetSHA(), readable)
 		}
-		if errors.Is(err, errNotArrived) || errors.Is(err, errRefMoved) {
-			continue // pushed while this ran, the next sync has it
-		}
 		if err != nil {
 			if isFatal(err) {
 				return err
