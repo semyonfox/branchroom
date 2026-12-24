@@ -15,6 +15,7 @@ import (
 	access_model "gitea.dev/models/perm/access"
 	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
+	unit_model "gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/log"
@@ -497,6 +498,11 @@ func (n *actionsNotifier) PullRequestReviewRequest(ctx context.Context, doer *us
 		Notify(ctx)
 }
 
+// skip expensive payloads for disabled repositories, leaving site-wide schedule cleanup to notify
+func skipActionPayload(ctx context.Context, repo *repo_model.Repository) bool {
+	return repo.IsEmpty || repo.IsArchived || !unit_model.TypeActions.UnitGlobalDisabled() && !repo.UnitEnabled(ctx, unit_model.TypeActions)
+}
+
 func (*actionsNotifier) MergePullRequest(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest) {
 	ctx = withMethod(ctx, "MergePullRequest")
 
@@ -516,6 +522,9 @@ func (*actionsNotifier) MergePullRequest(ctx context.Context, doer *user_model.U
 		return
 	}
 
+	if skipActionPayload(ctx, pr.Issue.Repo) {
+		return
+	}
 	permission, err := access_model.GetDoerRepoPermission(ctx, pr.Issue.Repo, doer)
 	if err != nil {
 		log.Error("models.GetDoerRepoPermission: %v", err)
@@ -586,6 +595,9 @@ func (n *actionsNotifier) DeleteRef(ctx context.Context, pusher *user_model.User
 
 func (n *actionsNotifier) SyncPushCommits(ctx context.Context, pusher *user_model.User, repo *repo_model.Repository, opts *repository.PushUpdateOptions, commits *repository.PushCommits) {
 	ctx = withMethod(ctx, "SyncPushCommits")
+	if pusher.ID != user_model.ActionsUserID && skipActionPayload(ctx, repo) {
+		return
+	}
 	payload, err := convert.ToPushPayload(ctx, repo, pusher, opts, commits)
 	if err != nil {
 		log.Error("ToPushPayload: %v", err)
@@ -657,6 +669,9 @@ func notifyPullRequestChange(ctx context.Context, doer *user_model.User, pr *iss
 		return
 	}
 
+	if skipActionPayload(ctx, pr.Issue.Repo) {
+		return
+	}
 	if payload.PullRequest = convert.ToPayloadPullRequest(ctx, pr, nil); payload.PullRequest == nil {
 		return
 	}

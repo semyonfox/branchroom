@@ -75,6 +75,7 @@ type notifyInput struct {
 
 	encodedPayload string // cached by EncodedPayload
 	mergeCommitID  string
+	scopedSources  []*actions_model.ActionScopedWorkflowSource
 }
 
 func newNotifyInput(repo *repo_model.Repository, doer *user_model.User, event webhook_module.HookEventType) *notifyInput {
@@ -314,7 +315,8 @@ func preparePullRequestMerge(ctx context.Context, input *notifyInput, gitRepo *g
 		return nil, err
 	}
 	if len(entries) == 0 {
-		if sources, err := actions_model.GetEffectiveScopedWorkflowSources(ctx, input.Repo.OwnerID); err != nil || len(sources) == 0 {
+		input.scopedSources, err = actions_model.GetEffectiveScopedWorkflowSources(ctx, input.Repo.OwnerID)
+		if err != nil || len(input.scopedSources) == 0 {
 			return headCommit, err
 		}
 	}
@@ -758,9 +760,13 @@ func detectAndHandleScopedWorkflows(
 		return nil
 	}
 
-	sources, err := actions_model.GetEffectiveScopedWorkflowSources(ctx, input.Repo.OwnerID)
-	if err != nil {
-		return fmt.Errorf("GetEffectiveScopedWorkflowSources: %w", err)
+	sources := input.scopedSources
+	if sources == nil {
+		var err error
+		sources, err = actions_model.GetEffectiveScopedWorkflowSources(ctx, input.Repo.OwnerID)
+		if err != nil {
+			return fmt.Errorf("GetEffectiveScopedWorkflowSources: %w", err)
+		}
 	}
 	if len(sources) == 0 {
 		return nil
