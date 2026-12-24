@@ -171,19 +171,8 @@ func newServer(c *client) *mcp.Server {
 		if err != nil {
 			return result("", err)
 		}
-		for name, values := range q {
-			if len(values) != 1 {
-				return result("", fmt.Errorf("provide %s once", name))
-			}
-			switch name {
-			case "type", "state", "owner", "q", "labels", "exclude_labels", "milestones", "priority", "since", "before", "page", "limit", "checks", "review", "team", "created_by":
-			case "created", "assigned", "mentioned", "review_requested", "reviewed":
-				if _, err := strconv.ParseBool(values[0]); err != nil {
-					return result("", fmt.Errorf("%s must be a boolean", name))
-				}
-			default:
-				return result("", fmt.Errorf("unknown search filter %q", name))
-			}
+		if err := checkWorkFilters(q); err != nil {
+			return result("", err)
 		}
 		text, err := c.json(ctx, "GET", "/api/v1/repos/issues/search?"+q.Encode(), nil)
 		return result(text, err)

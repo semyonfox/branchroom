@@ -149,7 +149,7 @@ func SearchIssues(ctx *context.APIContext) {
 		return
 	}
 
-	priorities, valid := issueFilters(ctx)
+	priorities, valid := priorityFilter(ctx)
 	if !valid {
 		return
 	}
@@ -377,7 +377,7 @@ func ListIssues(ctx *context.APIContext) {
 		return
 	}
 
-	priorities, valid := issueFilters(ctx)
+	priorities, valid := priorityFilter(ctx)
 	if !valid {
 		return
 	}

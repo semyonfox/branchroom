@@ -1642,7 +1642,7 @@ func Routes(limiter *common.RateLimiter) (rest, mcp *web.Router) {
 							Delete(reqToken(), mustNotBeArchived, repo.CancelScheduledAutoMerge)
 						m.Get("/merge-queue", repo.GetPullRequestMergeQueueEntry)
 						m.Combo("/merge-queue", reqToken(), mustNotBeArchived).
-							Post(bindStrict(api.AddToMergeQueueOption{}), repo.AddPullRequestToMergeQueue).
+							Post(bind(api.AddToMergeQueueOption{}), repo.AddPullRequestToMergeQueue).
 							Delete(repo.RemovePullRequestFromMergeQueue)
 						m.Group("/reviews", func() {
 							m.Combo("").
