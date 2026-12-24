@@ -278,6 +278,10 @@ func SetIssueFieldValues(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 	form := web.GetForm[*api.SetIssueFieldsOption](ctx)
+	if len(form.Fields) == 0 {
+		ctx.APIError(http.StatusUnprocessableEntity, "provide at least one field to update")
+		return
+	}
 	issue := getRepoIssueByIndexForDoer(ctx, ctx.PathParamInt64("index"))
 	if issue == nil {
 		return
