@@ -529,6 +529,7 @@ func repoAssignmentLegacy(ctx *Context, data *repoAssignmentPrepareDataStruct) {
 	ctx.Repo.Repository = repo
 	ctx.Data["RepoName"] = ctx.Repo.Repository.Name
 	ctx.Data["IsEmptyRepo"] = ctx.Repo.Repository.IsEmpty
+	ctx.Data["CanStartPrivateWork"] = setting.Branchroom.PrivateAreas && ctx.Repo.Permission.IsAdmin() && !(repo.IsPrivateArea() || repo.IsEmpty || repo.IsMirror || repo.IsArchived)
 }
 
 func InitRepoPullRequestCtx(ctx *Context, base, head *repo_model.Repository) {

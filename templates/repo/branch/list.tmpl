@@ -5,6 +5,7 @@
 		{{template "base/alert" .}}
 		{{template "repo/sub_menu" .}}
 		{{template "repo/private/branches" .}}
+		{{if not .PrivateAreas}}{{template "repo/private/way_in" .}}{{end}}
 		{{if .Repository.IsPrivate}}
 			<p class="flex-text-block tw-my-3">{{svg "octicon-lock"}} {{if .Repository.IsPrivateArea}}{{ctx.Locale.Tr "repo.branch.private_area_access"}}{{else}}{{ctx.Locale.Tr "repo.branch.private_access"}}{{end}}</p>
 		{{end}}

@@ -26,6 +26,7 @@ import (
 	repo_module "gitea.dev/modules/repository"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/svg"
+	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 	"gitea.dev/routers/web/feed"
 	branchroom_service "gitea.dev/services/branchroom"
@@ -291,6 +292,13 @@ func handleRepoEmptyOrBroken(ctx *context.Context) {
 		return
 	}
 	if showEmpty {
+		if s, err := repo_model.GetGitHubSync(ctx, ctx.Repo.Repository.ID); err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		} else if s.Connected() {
+			ctx.Data["GitHubFirstCopy"] = s
+			ctx.Data["GitHubFirstCopyFailed"] = s.LastError != "" && s.PausedUntil <= timeutil.TimeStampNow()
+		}
 		ctx.Data["DefaultBranchArg"] = util.ShellEscape(ctx.Repo.Repository.DefaultBranch)
 		ctx.Data["GitGuideRemoteArg"] = util.ShellEscape(setting.Config().Repository.GitGuideRemoteName.Value(ctx))
 		ctx.HTML(http.StatusOK, tplRepoEMPTY)

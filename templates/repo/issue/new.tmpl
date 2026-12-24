@@ -4,6 +4,7 @@
 	<div class="ui container">
 		{{template "base/alert" .}}
 		{{if .IsNewQuestion}}<h2>{{ctx.Locale.Tr "repo.questions.ask"}}</h2>{{end}}
+		{{if not .IsNewQuestion}}{{template "repo/private/way_in" .}}{{end}}
 		{{template "repo/issue/new_form" .}}
 	</div>
 </div>

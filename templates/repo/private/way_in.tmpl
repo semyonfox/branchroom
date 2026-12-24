@@ -1,0 +1,3 @@
+{{if .CanStartPrivateWork}}
+	<p class="flex-text-block tw-flex-wrap tw-my-3">{{svg "octicon-lock"}} {{ctx.Locale.Tr "repo.private.way_in"}} <a href="{{.RepoLink}}/-/private">{{ctx.Locale.Tr "repo.private.way_in_link"}}</a></p>
+{{end}}

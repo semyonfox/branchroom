@@ -40,6 +40,7 @@
 								{{if and (not .IsEmpty) (not .IsPrivateArea) ($.Permission.CanRead ctx.Consts.RepoUnitTypeCode)}}
 									<div class="item" role="none">{{template "repo/header/fork" $}}</div>
 								{{end}}
+								{{if $.CanStartPrivateWork}}<a class="item" href="{{$.RepoLink}}/-/private">{{svg "octicon-lock"}} {{ctx.Locale.Tr "repo.private.work"}}</a>{{end}}
 								{{if $.EnableFeed}}<a class="item" href="{{$.RepoLink}}.rss">{{svg "octicon-rss"}} {{ctx.Locale.Tr "rss_feed"}}</a>{{end}}
 							</div>
 						</div>
