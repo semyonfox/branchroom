@@ -234,7 +234,7 @@ gitea-theme-meta-info {
   --color-editor-line-highlight: var(--color-secondary-alpha-40);
   --color-editor-selection: var(--color-primary-alpha-50);
   --color-project-column-bg: var(--color-secondary-light-2);
-  --color-caret: var(--color-text);
+  --color-caret: var(--color-text-dark);
   --color-reaction-bg: #f3f3f412;
   --color-reaction-hover-bg: var(--color-primary-light-4);
   --color-reaction-active-bg: var(--color-primary-light-5);
