@@ -70,15 +70,8 @@ func prCreate(ctx context.Context, cmd *cli.Command) error {
 
 // sayBuildsOn mentions the pull request this one builds on. Not knowing it doesn't matter to a pull request that is open already
 func (c *client) sayBuildsOn(ctx context.Context, repo repoRef, number int64, base string) {
-	var pulls []pull
-	if err := c.get(ctx, repo.path("/pulls?state=open&limit=50"), &pulls); err != nil {
-		return
-	}
-	for _, below := range pulls {
-		if below.Number != number && below.Head.Ref == base && below.Head.Repo != nil && strings.EqualFold(below.Head.Repo.FullName, repo.String()) {
-			terminal.Statusf("#%d builds on #%d. Merge #%d first, see `%s stack status`\n", number, below.Number, below.Number, name)
-			return
-		}
+	if below, err := c.openPull(ctx, repo, base); err == nil && below != 0 && below != number {
+		terminal.Statusf("#%d builds on #%d. Merge #%d first, see `%s stack status`\n", number, below, below, name)
 	}
 }
 

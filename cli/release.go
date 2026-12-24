@@ -54,8 +54,8 @@ func releaseCommand() *cli.Command {
 					if err != nil {
 						return err
 					}
-					var raw json.Value
-					if err := c.get(ctx, repo.path("/releases?limit=%d", cmd.Int("limit")), &raw); err != nil {
+					raw, err := c.list(ctx, repo.path("/releases?limit=%d", cmd.Int("limit")), "", cmd.Int("limit"))
+					if err != nil {
 						return describe(err, "releases of "+repo.String())
 					}
 					if cmd.Bool("json") {

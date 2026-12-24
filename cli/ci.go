@@ -66,8 +66,8 @@ func ciCommand() *cli.Command {
 					if sha := cmd.String("commit"); sha != "" {
 						q.Set("head_sha", sha)
 					}
-					var raw json.Value
-					if err := c.get(ctx, repo.path("/actions/runs?%s", q.Encode()), &raw); err != nil {
+					raw, err := c.list(ctx, repo.path("/actions/runs?%s", q.Encode()), "workflow_runs", cmd.Int("limit"))
+					if err != nil {
 						return describe(err, "workflow runs of "+repo.String())
 					}
 					if cmd.Bool("json") {
@@ -135,8 +135,12 @@ func ciLogs(ctx context.Context, cmd *cli.Command) error {
 		Jobs []job `json:"jobs"`
 	}
 	what := fmt.Sprintf("workflow run %d in %s", runID, repo)
-	if err := c.get(ctx, repo.path("/actions/runs/%d/jobs", runID), &jobs); err != nil {
+	raw, err := c.list(ctx, repo.path("/actions/runs/%d/jobs?limit=50", runID), "jobs", 0)
+	if err != nil {
 		return describe(err, what)
+	}
+	if err := json.Unmarshal(raw, &jobs); err != nil {
+		return err
 	}
 	printed := 0
 	for _, j := range jobs.Jobs {

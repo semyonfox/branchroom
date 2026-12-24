@@ -352,3 +352,46 @@ func TestCLIOutput(t *testing.T) {
 	assert.Equal(t, 1, code)
 	assert.Empty(t, out)
 }
+
+func TestCLIListPages(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv(envToken, "test")
+	t.Setenv(envHost, testServer(t, map[string]http.HandlerFunc{
+		"/api/v1/repos/a/b/": func(w http.ResponseWriter, r *http.Request) {
+			page := r.URL.Query().Get("page")
+			if page == "" {
+				page = "1"
+			}
+			if page > "3" {
+				http.Error(w, "past the end", 500)
+				return
+			}
+			w.Header().Set("X-Total-Count", "3")
+			body := `[{"id":` + page + `,"extra":"kept"}]`
+			switch r.URL.Path {
+			case "/api/v1/repos/a/b/actions/runs":
+				body = `{"total_count":3,"workflow_runs":` + body + `}`
+			case "/api/v1/repos/a/b/actions/runs/10/jobs":
+				body = `{"total_count":3,"jobs":` + body + `}`
+			case "/api/v1/repos/a/b/actions/jobs/3/logs":
+				body = "last job"
+			}
+			reply(200, body)(w, r)
+		},
+	}))
+	for _, args := range []string{"issue list --limit 2", "pr list --limit 2", "release list --limit 2", "ci list --limit 2", "queue main"} {
+		code, out, diag := cliOutput(t, append([]string{"--repo", "a/b"}, strings.Fields(args+" --json")...)...)
+		require.Equal(t, 0, code, diag)
+		want := `[{"id":1,"extra":"kept"},{"id":2,"extra":"kept"}]`
+		if strings.HasPrefix(args, "ci ") {
+			want = `{"total_count":3,"workflow_runs":` + want + `}`
+		}
+		if args == "queue main" {
+			want = strings.TrimSuffix(want, "]") + `,{"id":3,"extra":"kept"}]`
+		}
+		assert.JSONEq(t, want, out, args)
+	}
+	code, out, diag := cliOutput(t, "--repo", "a/b", "ci", "logs", "10", "--job", "3")
+	assert.Equal(t, 0, code, diag)
+	assert.Contains(t, out, "last job")
+}

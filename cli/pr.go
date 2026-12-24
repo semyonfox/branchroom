@@ -148,8 +148,8 @@ func prCommand() *cli.Command {
 						return err
 					}
 					q := url.Values{"state": {cmd.String("state")}, "limit": {strconv.Itoa(cmd.Int("limit"))}}
-					var raw json.Value
-					if err := c.get(ctx, repo.path("/pulls?%s", q.Encode()), &raw); err != nil {
+					raw, err := c.list(ctx, repo.path("/pulls?%s", q.Encode()), "", cmd.Int("limit"))
+					if err != nil {
 						return describe(err, "pull requests of "+repo.String())
 					}
 					if cmd.Bool("json") {
@@ -256,21 +256,36 @@ func pullArg(ctx context.Context, cmd *cli.Command) (*client, repoRef, int64, er
 	if repo, err = c.branchRepo(ctx, repo, branch); err != nil {
 		return nil, repoRef{}, 0, err
 	}
+	n, err := c.openPull(ctx, repo, branch)
+	if err != nil {
+		return nil, repoRef{}, 0, describe(err, "pull requests of "+repo.String())
+	}
+	if n == 0 {
+		return nil, repoRef{}, 0, &exitError{code: exitNotFound, err: fmt.Errorf("no open pull request for branch %s. Create one with `%s pr create`", branch, name)}
+	}
+	return c, repo, n, nil
+}
+
+func (c *client) openPull(ctx context.Context, repo repoRef, branch string) (int64, error) {
+	var first int64
 	for page := 1; ; page++ {
 		var pulls []pull
 		if err := c.get(ctx, repo.path("/pulls?state=open&limit=50&page=%d", page), &pulls); err != nil {
-			return nil, repoRef{}, 0, describe(err, "pull requests of "+repo.String())
+			return 0, err
 		}
 		if len(pulls) == 0 {
-			break
+			return 0, nil
 		}
+		if page > 1 && pulls[0].Number == first {
+			return 0, fmt.Errorf("server repeated page %d of open pull requests", page-1)
+		}
+		first = pulls[0].Number
 		for _, p := range pulls {
 			if p.Head.Ref == branch && p.Head.Repo != nil && strings.EqualFold(p.Head.Repo.FullName, repo.String()) {
-				return c, repo, p.Number, nil
+				return p.Number, nil
 			}
 		}
 	}
-	return nil, repoRef{}, 0, &exitError{code: exitNotFound, err: fmt.Errorf("no open pull request for branch %s. Create one with `%s pr create`", branch, name)}
 }
 
 func missingEndpoint(err error) bool {

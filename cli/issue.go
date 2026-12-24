@@ -81,8 +81,8 @@ func issueCommand() *cli.Command {
 						return err
 					}
 					q := url.Values{"type": {"issues"}, "state": {cmd.String("state")}, "limit": {strconv.Itoa(cmd.Int("limit"))}}
-					var raw json.Value
-					if err := c.get(ctx, repo.path("/issues?%s", q.Encode()), &raw); err != nil {
+					raw, err := c.list(ctx, repo.path("/issues?%s", q.Encode()), "", cmd.Int("limit"))
+					if err != nil {
 						return describe(err, "issues of "+repo.String())
 					}
 					if cmd.Bool("json") {

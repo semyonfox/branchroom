@@ -44,8 +44,8 @@ func queueCommand() *cli.Command {
 			for i, s := range segments {
 				segments[i] = url.PathEscape(s)
 			}
-			var raw json.Value
-			if err := c.get(ctx, repo.path("/merge-queue/%s?limit=50", strings.Join(segments, "/")), &raw); err != nil {
+			raw, err := c.list(ctx, repo.path("/merge-queue/%s?limit=50", strings.Join(segments, "/")), "", 0)
+			if err != nil {
 				return describe(err, fmt.Sprintf("a merge queue for %s in %s", branch, repo))
 			}
 			if cmd.Bool("json") {
