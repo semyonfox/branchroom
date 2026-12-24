@@ -57,3 +57,12 @@ func TestMCPReviewPages(t *testing.T) {
 	_, failed = callMCPTool(t, token, "read_pr", args)
 	assert.True(t, failed)
 }
+
+func TestMCPWorkFilters(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	token := getUserToken(t, "user2", "all")
+	for _, q := range []string{"priority=high,unknown", "state=invalid", "type=unknown", "page=-1", "limit=no", "assignd=true", "assigned=nope"} {
+		_, failed := callMCPTool(t, token, "find_work", map[string]any{"query": q})
+		assert.True(t, failed, q)
+	}
+}

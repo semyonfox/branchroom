@@ -145,6 +145,10 @@ func SearchIssues(ctx *context.APIContext) {
 		return
 	}
 
+	priorities, valid := issueFilters(ctx)
+	if !valid {
+		return
+	}
 	isClosed := common.ParseIssueFilterStateIsClosed(ctx.FormString("state"))
 
 	repoIDs, allPublic, err := common.SearchIssuesRepoIDs(ctx, common.SearchIssuesRepoIDsOptions{
@@ -260,7 +264,7 @@ func SearchIssues(ctx *context.APIContext) {
 		return
 	}
 	searchOpt.PullChecks, searchOpt.PullReview = string(checks), string(review)
-	searchOpt.Priorities = parseAPIPriorities(ctx.FormString("priority"))
+	searchOpt.Priorities = priorities
 
 	ids, total, err := issue_indexer.SearchIssues(ctx, searchOpt)
 	if err != nil {
@@ -365,6 +369,10 @@ func ListIssues(ctx *context.APIContext) {
 		return
 	}
 
+	priorities, valid := issueFilters(ctx)
+	if !valid {
+		return
+	}
 	isClosed := common.ParseIssueFilterStateIsClosed(ctx.FormString("state"))
 	keyword := ctx.FormTrim("q")
 
@@ -491,7 +499,7 @@ func ListIssues(ctx *context.APIContext) {
 	if mentionedByID > 0 {
 		searchOpt.MentionID = optional.Some(mentionedByID)
 	}
-	searchOpt.Priorities = parseAPIPriorities(ctx.FormString("priority"))
+	searchOpt.Priorities = priorities
 
 	ids, total, err := issue_indexer.SearchIssues(ctx, searchOpt)
 	if err != nil {

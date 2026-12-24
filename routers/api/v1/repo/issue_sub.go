@@ -20,19 +20,46 @@ import (
 	issue_service "gitea.dev/services/issue"
 )
 
-func parseAPIPriorities(raw string) []int {
+func issueFilters(ctx *context.APIContext) ([]int, bool) {
+	switch ctx.FormString("type") {
+	case "", "issues", "pulls", "questions":
+	default:
+		ctx.APIError(http.StatusBadRequest, "type must be issues, pulls or questions")
+		return nil, false
+	}
+	switch ctx.FormString("state") {
+	case "", "open", "closed", "all":
+	default:
+		ctx.APIError(http.StatusBadRequest, "state must be open, closed or all")
+		return nil, false
+	}
+	for _, name := range []string{"page", "limit"} {
+		if raw := ctx.FormString(name); raw != "" {
+			n, err := strconv.ParseUint(raw, 10, 31)
+			if err != nil || name == "page" && n == 0 {
+				ctx.APIError(http.StatusBadRequest, "invalid "+name)
+				return nil, false
+			}
+		}
+	}
+	raw := ctx.FormString("priority")
 	if strings.TrimSpace(raw) == "" {
-		return nil
+		return nil, true
 	}
 	var out []int
 	seen := make(map[int]bool)
 	for part := range strings.SplitSeq(raw, ",") {
-		if p, ok := issues_model.ParsePriority(part); ok && !seen[p] {
+		p, ok := issues_model.ParsePriority(part)
+		if !ok || strings.TrimSpace(part) == "" {
+			ctx.APIError(http.StatusBadRequest, "invalid priority, expected none, low, medium, high or urgent")
+			return nil, false
+		}
+		if !seen[p] {
 			seen[p] = true
 			out = append(out, p)
 		}
 	}
-	return out
+	return out, true
 }
 
 func ListSubIssues(ctx *context.APIContext) {
