@@ -42,11 +42,16 @@ func PublicationNeeds(ctx context.Context, parent *repo_model.Repository, pr *is
 	}
 	block(!noDependencies, "dependencies")
 	// changed files are read from the pull ref, so the approvals below only fit when it is at this head
-	pullHeadID, err := git.GetFullCommitID(ctx, pr.BaseRepo, pr.GetGitHeadRefName())
-	if err != nil {
-		return nil, fmt.Errorf("PublicationNeeds: %w", err)
+	for _, ref := range []string{git.BranchPrefix + pr.HeadBranch, pr.GetGitHeadRefName()} {
+		current, err := git.GetFullCommitID(ctx, pr.BaseRepo, ref)
+		if err != nil && !git.IsErrNotExist(err) {
+			return nil, fmt.Errorf("PublicationNeeds: %w", err)
+		}
+		if current != headID {
+			needs = append(needs, "latest_push")
+			break
+		}
 	}
-	block(pullHeadID != headID, "latest_push")
 
 	perm, err := access_model.GetDoerRepoPermission(ctx, parent, doer)
 	if err != nil {

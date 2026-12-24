@@ -60,6 +60,16 @@ func GetAreaPublicationInFlight(ctx context.Context, repoID, publisherID int64, 
 	return publication, nil
 }
 
+// FindClaimedAreaPublications returns what somebody started to publish for repoID and nobody recorded as finished.
+func FindClaimedAreaPublications(ctx context.Context, repoID int64) ([]*AreaPublication, error) {
+	var publications []*AreaPublication
+	err := db.GetEngine(ctx).Table("branchroom_area_publication").Select("branchroom_area_publication.*").
+		Join("INNER", "branchroom_area", "branchroom_area.id = branchroom_area_publication.area_id").
+		Where("branchroom_area.repo_id = ? AND branchroom_area_publication.publisher_id <> 0 AND branchroom_area_publication.published_unix = 0", repoID).
+		Find(&publications)
+	return publications, err
+}
+
 // SetAreaPublisher claims a candidate for publisherID, or lets go of it with 0.
 func SetAreaPublisher(ctx context.Context, publication *AreaPublication, publisherID int64) error {
 	publication.PublisherID = publisherID

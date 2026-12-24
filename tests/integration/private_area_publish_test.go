@@ -159,7 +159,6 @@ func TestPrivateAreaPublish(t *testing.T) {
 		inFlight, err := branchroom_service.PublicationInFlight(t.Context(), parent.ID, 4, "master", commitID)
 		require.NoError(t, err)
 		assert.Nil(t, inFlight)
-		require.NoError(t, branchroom_model.SetAreaPublisher(t.Context(), claimed, 0))
 
 		_, err = gitIn(t, clone, "push", "origin", "private/hotfix:refs/heads/oops")
 		require.Error(t, err)
@@ -182,6 +181,7 @@ func TestPrivateAreaPublish(t *testing.T) {
 		assert.Contains(t, member.MakeRequest(t, NewRequest(t, "GET", page), http.StatusOK).Body.String(), "The public repository is archived")
 		post(page+"/publish", map[string]string{"commit_id": commitID})
 		assert.Equal(t, moved, master())
+		assert.Zero(t, unittest.AssertExistsAndLoadBean(t, &branchroom_model.AreaPublication{ID: claimed.ID}).PublisherID, "the next publication clears the claim, or it would count while that one runs")
 		archive(false)
 		assert.NotNil(t, postAPI[structs.PrivatePublication](t, "user4", publication+"/publish", structs.PublishPrivatePublicationOption{CommitID: commitID}, http.StatusOK).Published)
 		assert.Equal(t, commitID, master(), "the exact tested commit lands")

@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"path/filepath"
 
+	branchroom_model "gitea.dev/models/branchroom"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitrepo"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 	branchroom_service "gitea.dev/services/branchroom"
 	pull_service "gitea.dev/services/pull"
@@ -37,8 +39,16 @@ func publishesPrivateWork(ctx *preReceiveContext, branchName, oldCommitID, newCo
 	if err != nil {
 		return false, err
 	}
+	area, err := branchroom_model.GetAreaByHiddenRepoID(ctx, pr.BaseRepoID)
+	if err != nil {
+		return false, fmt.Errorf("publishesPrivateWork: %w", err)
+	}
+	role, err := branchroom_model.GetAreaRole(ctx, area.ScopeID, ctx.Doer.ID, timeutil.TimeStampNow())
+	if err != nil {
+		return false, fmt.Errorf("publishesPrivateWork: %w", err)
+	}
 	// the default branch may have changed since the commit was made, the needs of that one say nothing about this
-	if len(needs) > 0 || pr.BaseBranch != branchName || publication.TargetSHA != oldCommitID {
+	if len(needs) > 0 || pr.Issue.IsClosed || role != branchroom_model.AreaRolePublish || branchName != ctx.Repo.DefaultBranch || pr.BaseBranch != branchName || publication.TargetSHA != oldCommitID {
 		return false, util.NewPermissionDeniedErrorf("Something changed while this was being published. Look at the private pull request again.")
 	}
 	return true, nil

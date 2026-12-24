@@ -71,7 +71,8 @@ func GetPublishing(ctx context.Context, hidden *repo_model.Repository, doer *use
 	if err != nil {
 		return nil, err
 	}
-	if role == "" || pr.BaseBranch != info.Parent.DefaultBranch || pr.HeadRepoID != hidden.ID {
+	// a merged one keeps the branch it went to when the default branch changes, and may still have to be recorded as published
+	if role == "" || !pr.HasMerged && pr.BaseBranch != info.Parent.DefaultBranch || pr.HeadRepoID != hidden.ID {
 		return nil, util.NewNotExistErrorf("private pull request does not exist")
 	}
 	if err := pr.LoadIssue(ctx); err != nil {
@@ -106,7 +107,7 @@ func (p *Publishing) loadNeeds(ctx context.Context, doer *user_model.User) error
 		return err
 	}
 	var target, commit string
-	if p.Candidate != nil {
+	if p.Candidate != nil && p.Candidate.HeadSHA == head {
 		target, commit = p.Candidate.TargetSHA, p.Candidate.CandidateSHA
 	}
 	p.Needs, err = pull_service.PublicationNeeds(ctx, p.Parent, p.Pull, doer, head, target, commit)
@@ -160,7 +161,7 @@ func (p *Publishing) inspect(ctx context.Context) error {
 		return nil
 	}
 	if p.Candidate.PublisherID != 0 { // the push went through and something after it failed, only Publish can finish that
-		if landed, err := p.landed(ctx); err != nil || landed {
+		if landed, err := isPublic(ctx, p.Parent, p.Candidate); err != nil || landed {
 			p.Unfinished = landed
 			return err
 		}
@@ -272,13 +273,15 @@ func (p *Publishing) Prepare(ctx context.Context, doer *user_model.User, message
 		return util.ErrorWrapTranslatable(util.ErrInvalidArgument, ProblemPrefix+"archived")
 	}
 	return globallock.LockAndDo(ctx, branchroom_service.PublishLockKey(p.Parent.ID), func(ctx context.Context) error {
+		if err := dropAbandonedClaims(ctx, p.Parent); err != nil {
+			return err
+		}
 		latest, err := branchroom_model.GetLatestAreaPublication(ctx, p.Area.ID, p.Pull.ID)
 		if err != nil && !errors.Is(err, util.ErrNotExist) {
 			return err
 		}
-		if latest != nil && latest.PublisherID != 0 { // the lock says nobody is pushing it any more, so it's either public or it failed
-			p.Candidate = latest
-			if landed, err := p.landed(ctx); err != nil {
+		if latest != nil && latest.PublisherID != 0 {
+			if landed, err := isPublic(ctx, p.Parent, latest); err != nil {
 				return err
 			} else if landed {
 				return util.NewInvalidArgumentErrorf("This pull request is being published already. Use Publish again to finish it.")
@@ -313,14 +316,33 @@ func (p *Publishing) Prepare(ctx context.Context, doer *user_model.User, message
 	})
 }
 
-// landed reports whether the commit is on any public branch, the one it was pushed to may have been renamed since.
-func (p *Publishing) landed(ctx context.Context) (bool, error) {
-	if err := gitcmd.NewCommand("cat-file", "-e").AddDynamicArguments(p.Candidate.CandidateSHA + "^{commit}").WithRepo(p.Parent).RunWithStderr(ctx); err != nil {
+// dropAbandonedClaims needs the publish lock, which says that nobody is pushing any more: each claim is either public or it failed.
+func dropAbandonedClaims(ctx context.Context, parent *repo_model.Repository) error {
+	claimed, err := branchroom_model.FindClaimedAreaPublications(ctx, parent.ID)
+	if err != nil {
+		return err
+	}
+	for _, publication := range claimed {
+		if landed, err := isPublic(ctx, parent, publication); err != nil {
+			return err
+		} else if landed {
+			continue // its publisher still has to be recorded
+		}
+		if err := branchroom_model.SetAreaPublisher(ctx, publication, 0); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// isPublic reports whether the commit is on any public branch, the one it was pushed to may have been renamed since.
+func isPublic(ctx context.Context, parent *repo_model.Repository, publication *branchroom_model.AreaPublication) (bool, error) {
+	if err := gitcmd.NewCommand("cat-file", "-e").AddDynamicArguments(publication.CandidateSHA + "^{commit}").WithRepo(parent).RunWithStderr(ctx); err != nil {
 		return false, nil //nolint:nilerr // the public repository doesn't have the commit
 	}
-	refs, _, err := gitcmd.NewCommand("for-each-ref", "--count=1").AddOptionValues("--contains", p.Candidate.CandidateSHA).AddArguments(git.BranchPrefix).WithRepo(p.Parent).RunStdString(ctx)
+	refs, _, err := gitcmd.NewCommand("for-each-ref", "--count=1").AddOptionValues("--contains", publication.CandidateSHA).AddArguments(git.BranchPrefix).WithRepo(parent).RunStdString(ctx)
 	if err != nil {
-		return false, fmt.Errorf("landed: %w", err)
+		return false, fmt.Errorf("isPublic: %w", err)
 	}
 	return refs != "", nil
 }
@@ -328,6 +350,9 @@ func (p *Publishing) landed(ctx context.Context) (bool, error) {
 // Publish pushes exactly the tested commit as doer, so the public branch's own rules decide whether they may.
 func (p *Publishing) Publish(ctx context.Context, doer *user_model.User, candidateID string) error {
 	return globallock.LockAndDo(ctx, branchroom_service.PublishLockKey(p.Parent.ID), func(ctx context.Context) error {
+		if err := dropAbandonedClaims(ctx, p.Parent); err != nil {
+			return err
+		}
 		fresh, err := GetPublishing(ctx, p.Hidden, doer, p.Pull.Index)
 		if err != nil {
 			return err
@@ -343,7 +368,7 @@ func (p *Publishing) Publish(ctx context.Context, doer *user_model.User, candida
 			return nil
 		}
 		// a crash after the push must not strand a commit that is public already
-		if landed, err := p.landed(ctx); err != nil {
+		if landed, err := isPublic(ctx, p.Parent, p.Candidate); err != nil {
 			return err
 		} else if landed {
 			return p.finish(ctx, doer)
@@ -362,7 +387,7 @@ func (p *Publishing) Publish(ctx context.Context, doer *user_model.User, candida
 			FromCommit: p.Candidate.CandidateSHA, ToRefName: ref, ForceWithLease: ref + ":" + p.Candidate.TargetSHA, Env: repo_module.PushingEnvironment(doer, p.Parent),
 		})
 		ctx = context.WithoutCancel(ctx)
-		if landed, err := p.landed(ctx); err != nil {
+		if landed, err := isPublic(ctx, p.Parent, p.Candidate); err != nil {
 			return err
 		} else if landed {
 			return p.finish(ctx, doer)
@@ -402,8 +427,10 @@ func (p *Publishing) finish(ctx context.Context, doer *user_model.User) (err err
 			return err
 		}
 	}
-	if err := audit(ctx, p.Area, doer, branchroom_model.ActionPublish, "private_area_published", audit_model.PrivateAreaPublish, "pull_request", p.Pull.Index, "commit", p.Candidate.CandidateSHA); err != nil {
-		return err
-	}
-	return branchroom_model.FinishAreaPublication(ctx, p.Candidate) // last, everything before it can be repeated
+	return db.WithTx(ctx, func(ctx context.Context) error { // last, everything before it can be repeated
+		if err := branchroom_model.FinishAreaPublication(ctx, p.Candidate); err != nil {
+			return err
+		}
+		return audit(ctx, p.Area, doer, branchroom_model.ActionPublish, "private_area_published", audit_model.PrivateAreaPublish, "pull_request", p.Pull.Index, "commit", p.Candidate.CandidateSHA)
+	})
 }

@@ -78,6 +78,8 @@ func TestQueuedPullHeadAndBaseChanges(t *testing.T) {
 
 	require.NoError(t, db.Insert(ctx, &pull_model.MergeQueueEntry{RepoID: pr.BaseRepoID, BaseBranch: pr.BaseBranch, PullID: pr.ID}))
 	defer test.MockVariableValue(&setting.Repository.PullRequest.RetargetChildrenOnMerge, true)()
-	require.NoError(t, AdjustPullsCausedByBranchDeleted(ctx, entry.Enqueuer, pr.BaseRepo, pr.BaseBranch))
+	landedID, err := git.GetBranchCommitID(ctx, pr.BaseRepo, pr.BaseRepo.DefaultBranch)
+	require.NoError(t, err)
+	require.NoError(t, AdjustPullsCausedByBranchDeleted(ctx, entry.Enqueuer, pr.BaseRepo, pr.BaseBranch, landedID))
 	unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID, BaseBranch: pr.BaseRepo.DefaultBranch})
 }

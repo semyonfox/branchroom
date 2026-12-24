@@ -46,7 +46,7 @@ If a rebase hits a conflict:
 - jj: resolve with `jj resolve` and run the command again, or `jj undo`.
 - Sapling: resolve, run `sl rebase --continue` and run the command again, or `sl rebase --abort`.
 
-Deleting the branch of a merged layer moves the next pull request to the branch it merged into. Deleting the branch of an unmerged layer closes the pull request on top of it, because its commits never landed. Restore the branch and reopen the pull request to carry on.
+Deleting the branch of a merged layer moves the next pull request to the branch it merged into. Deleting the branch of an unmerged layer closes the pull request on top of it, because its commits never landed. It stays open if it still depends on open work, and then needs a new target. Restore the branch and reopen the pull request to carry on.
 
 Protected branches, write access and fork rules apply as for any push. Pull requests from forks are never part of a stack.
 

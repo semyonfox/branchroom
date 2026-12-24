@@ -58,7 +58,7 @@ func PublishLockKey(parentID int64) string {
 }
 
 // PublicationInFlight returns the publication that doerID is pushing to branch right now, nil otherwise.
-// A crash can leave a claim behind, which must not work as a pass for a later push.
+// A crash can leave a claim behind, which must not work as a pass for a later push: whoever holds the lock first clears those.
 func PublicationInFlight(ctx context.Context, repoID, doerID int64, branch, commitID string) (*branchroom_model.AreaPublication, error) {
 	publication, err := branchroom_model.GetAreaPublicationInFlight(ctx, repoID, doerID, branch, commitID)
 	if err != nil || publication == nil {
