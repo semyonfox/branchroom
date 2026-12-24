@@ -110,6 +110,17 @@ func TestStackMergeBottomUp(t *testing.T) {
 				require.NoError(t, command(args...), args)
 			}
 			run("submit")
+			if style == repo_model.MergeStyleMerge {
+				setState := func(state string) {
+					t.Helper()
+					_, err := (stackAPI{u.String(), token}).Request(t.Context(), http.MethodPatch, "/repos/"+repo.FullName()+"/pulls/2", map[string]string{"state": state}, nil)
+					require.NoError(t, err)
+				}
+				setState("closed")
+				require.ErrorContains(t, command("sync", "--dry-run"), "closed")
+				setState("open")
+				run("sync", "--dry-run")
+			}
 			for i, name := range layers {
 				require.NoError(t, queue.GetManager().FlushAll(t.Context(), 10*time.Second)) // the conflict check decides whether it can merge
 				run("merge", "--style", string(style))

@@ -172,13 +172,16 @@ func (s *session) sync(ctx context.Context) error {
 	var parent *api.PullRequest
 	for i, l := range layers {
 		if l.Branch == "" || pulls[l.Branch] != nil {
-			break
+			continue
 		}
 		pr, err := s.mergedPull(ctx, l.Branch, i, layers)
 		if errors.Is(err, errNoPull) {
-			break
+			continue
 		} else if err != nil {
 			return err
+		}
+		if i != merged {
+			return fmt.Errorf("#%d merged out of order, check the target of %s before syncing", pr.Index, l.Branch)
 		}
 		if pr.Head.Sha != l.Commit {
 			return fmt.Errorf("%s differs from merged #%d, check your local changes before syncing", l.Branch, pr.Index)
@@ -258,6 +261,9 @@ func (s *session) mergedPull(ctx context.Context, branch string, i int, layers [
 		}
 		if pr.HasMerged {
 			return pr, nil
+		}
+		if pr.State == api.StateClosed {
+			return nil, fmt.Errorf("#%d for %s was closed without merging, reopen it or run %s stack submit to open a new pull request", pr.Index, branch, cliName)
 		}
 	}
 	return nil, errNoPull
