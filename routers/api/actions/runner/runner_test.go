@@ -109,6 +109,7 @@ func TestSharedRunnerFetchTask(t *testing.T) {
 		if resp.Task == nil {
 			break
 		}
+		require.NotZero(t, resp.TasksVersion)
 		version = resp.TasksVersion
 		task := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionTask{ID: resp.Task.Id})
 		order = append(order, task.RepoID)
@@ -116,6 +117,12 @@ func TestSharedRunnerFetchTask(t *testing.T) {
 		require.NoError(t, err)
 	}
 	assert.Equal(t, []int64{1, 3, 1, 1}, order)
+	idle, err := service.FetchTask(ctx, &runnerv1.FetchTaskRequest{TasksVersion: version})
+	require.NoError(t, err)
+	assert.Nil(t, idle.Task)
+	latest, err := actions_model.GetTasksVersionByScope(ctx, 0, 0)
+	require.NoError(t, err)
+	assert.Equal(t, latest, idle.TasksVersion)
 }
 
 func TestLateTaskReport(t *testing.T) {
