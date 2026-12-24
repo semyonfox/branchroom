@@ -4,7 +4,6 @@
 package githubsync
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -33,6 +32,7 @@ type importer struct {
 	problems []string
 	stopped  bool
 	first    bool  // the whole history is being read for the first time
+	writerID int64 // owner of the project token on GitHub
 	highest  int64 // the newest number on GitHub
 	again    *bool // another run has to follow
 }
@@ -111,7 +111,7 @@ func (im *importer) importIssue(ctx context.Context, gi *github.Issue) error {
 	body, kind, localID := splitMarker(im.s, gi.GetBody())
 	there := issueText{title: util.TruncateRunes(gi.GetTitle(), 255), body: body, closed: gi.GetState() == "closed"}
 	if item == nil && kind == repo_model.GitHubItemIssue {
-		if item, err = adopt(ctx, im.repo.ID, kind, localID, int64(gi.GetNumber()), there.hash()); err != nil {
+		if item, err = im.adopt(ctx, kind, localID, int64(gi.GetNumber()), there.hash(), markerSource{author: gi.GetUser().GetID(), pull: gi.IsPullRequest()}); err != nil {
 			return err
 		}
 	}
@@ -150,20 +150,6 @@ func (im *importer) importIssue(ctx context.Context, gi *github.Issue) error {
 	}
 	issue_indexer.UpdateIssueIndexer(ctx, issue.ID)
 	return nil
-}
-
-// adopt links a write whose answer was lost to what GitHub made of it. Markers are public and anyone on GitHub can
-// write one, so only a write recorded here as pending is taken, anything else returns nil and is imported as usual.
-func adopt(ctx context.Context, repoID int64, kind string, localID, remoteID int64, hash string) (*repo_model.GitHubSyncItem, error) {
-	item, err := repo_model.GetGitHubSyncItemByLocal(ctx, repoID, kind, localID)
-	if err != nil {
-		return nil, err
-	}
-	if item == nil || item.RemoteID != 0 {
-		return nil, nil //nolint:nilnil // nil means there is nothing to adopt
-	}
-	item.RemoteID, item.Hash = remoteID, cmp.Or(item.Hash, hash) // older pending writes have no hash
-	return item, repo_model.UpdateGitHubSyncItem(ctx, item)
 }
 
 // localIndex keeps GitHub's number where it is free, so references like #12 keep pointing at the same item
@@ -402,7 +388,7 @@ func (im *importer) importComment(ctx context.Context, issue *issues_model.Issue
 	body, markerKind, localID := splitMarker(im.s, rawBody)
 	hash := contentHash(body)
 	if item == nil && markerKind == kind {
-		if item, err = adopt(ctx, im.repo.ID, kind, localID, remoteID, hash); err != nil {
+		if item, err = im.adopt(ctx, kind, localID, remoteID, hash, markerSource{author: author.GetID(), issue: issue.ID}); err != nil {
 			return err
 		}
 	}

@@ -1,0 +1,95 @@
+// Copyright 2026 The Gitea Authors. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+package githubsync
+
+import (
+	"cmp"
+	"context"
+
+	"gitea.dev/models/db"
+	issues_model "gitea.dev/models/issues"
+	repo_model "gitea.dev/models/repo"
+)
+
+type markerSource struct {
+	author int64 // GitHub user ID
+	issue  int64 // local parent of a comment or review
+	pull   bool
+	commit string
+}
+
+func (im *importer) adopt(ctx context.Context, kind string, localID, remoteID int64, hash string, source markerSource) (*repo_model.GitHubSyncItem, error) {
+	item, err := repo_model.GetGitHubSyncItemByLocal(ctx, im.repo.ID, kind, localID)
+	if err != nil {
+		return nil, err
+	}
+	if item != nil {
+		if item.RemoteID != 0 {
+			return nil, nil //nolint:nilnil // already linked to another item
+		}
+		item.RemoteID, item.Hash = remoteID, cmp.Or(item.Hash, hash) // older pending writes have no hash
+		return item, repo_model.UpdateGitHubSyncItem(ctx, item)
+	}
+
+	// a backup may predate the pending row. Markers are public, so verify the work and who sent it
+	poster, err := im.matchLocal(ctx, kind, localID, hash, source)
+	if err != nil || poster <= 0 {
+		return nil, err
+	}
+	account, err := repo_model.GetGitHubAccount(ctx, poster)
+	if err != nil {
+		return nil, err
+	}
+	sent := account != nil && account.RemoteID == source.author
+	if !sent && im.s.Mode == repo_model.GitHubSyncAll && (account == nil || account.Rejected) {
+		if im.writerID == 0 {
+			me, _, err := im.client.Users.Get(ctx, "")
+			if err != nil {
+				return nil, classify(err)
+			}
+			im.writerID = me.GetID()
+		}
+		sent = source.author == im.writerID
+	}
+	if !sent {
+		return nil, nil //nolint:nilnil // a copied marker
+	}
+	item = &repo_model.GitHubSyncItem{RepoID: im.repo.ID, Kind: kind, LocalID: localID, RemoteID: remoteID, Hash: hash}
+	return item, repo_model.InsertGitHubSyncItem(ctx, item)
+}
+
+func (im *importer) matchLocal(ctx context.Context, kind string, id int64, hash string, source markerSource) (int64, error) {
+	if id <= 0 || source.author <= 0 {
+		return 0, nil
+	}
+	query := db.GetEngine(ctx).ID(id).Where("original_author_id = 0")
+	switch kind {
+	case repo_model.GitHubItemIssue:
+		issue := new(issues_model.Issue)
+		ok, err := query.And("repo_id = ? AND is_pull = ?", im.repo.ID, source.pull).Get(issue)
+		if err != nil || !ok || !textOf(issue).matches(hash) {
+			return 0, err
+		}
+		return issue.PosterID, nil
+	case repo_model.GitHubItemReview:
+		review := new(issues_model.Review)
+		ok, err := query.And("issue_id = ? AND commit_id = ?", source.issue, source.commit).
+			In("type", issues_model.ReviewTypeComment, issues_model.ReviewTypeApprove, issues_model.ReviewTypeReject).Get(review)
+		if err != nil || !ok || contentHash(review.Content) != hash {
+			return 0, err
+		}
+		return review.ReviewerID, nil
+	default:
+		tp := issues_model.CommentTypeComment
+		if kind == repo_model.GitHubItemCode {
+			tp = issues_model.CommentTypeCode
+		}
+		comment := new(issues_model.Comment)
+		ok, err := query.And("issue_id = ? AND type = ?", source.issue, tp).Get(comment)
+		if err != nil || !ok || contentHash(comment.Content) != hash {
+			return 0, err
+		}
+		return comment.PosterID, nil
+	}
+}
