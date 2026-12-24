@@ -124,6 +124,12 @@ func TestStackMergeBottomUp(t *testing.T) {
 				require.ErrorContains(t, command("sync", "--dry-run"), "closed")
 				setState("open")
 				run("sync", "--dry-run")
+				git("switch", "-c", "sibling", "one")
+				require.NoError(t, os.WriteFile(dir+"/sibling.txt", []byte("sibling\n"), 0o600))
+				git("add", "sibling.txt")
+				git("commit", "-m", "add sibling")
+				run("submit")
+				git("switch", "three")
 			}
 			for i, name := range layers {
 				require.NoError(t, queue.GetManager().FlushAll(t.Context(), 10*time.Second)) // the conflict check decides whether it can merge

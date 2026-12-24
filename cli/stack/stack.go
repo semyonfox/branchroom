@@ -466,11 +466,14 @@ func (s *session) merge(ctx context.Context) error {
 		return fmt.Errorf("%w: #%d needs %s first, run %s stack sync", ErrBlocked, pr.Index, next.Action, cliName)
 	}
 	bottom := api.PullRequestStackLayer{HeadSHA: pr.Head.Sha, Base: pr.Base.Ref} // the last layer is no stack to the server any more
-	if len(st.Layers) > 0 || st.Partial {
-		if len(st.Layers) == 0 || st.Layers[0].Index != pr.Index {
+	if len(st.Layers) > 0 {
+		if st.Layers[0].Index != pr.Index {
 			return fmt.Errorf("%w: #%d isn't the bottom of the stack on the server, check %s stack status", ErrBlocked, pr.Index, cliName)
 		}
 		bottom = st.Layers[0]
+	}
+	if bottom.Base != s.trunk || bottom.Base != pr.Base.Ref {
+		return fmt.Errorf("%w: #%d must target %s, check %s stack status", ErrBlocked, pr.Index, s.trunk, cliName)
 	}
 	if bottom.HeadSHA != layers[0].Commit {
 		return fmt.Errorf("%w: #%d on the server is at %s but your layer is at %s, run submit first", ErrBlocked, pr.Index, short(bottom.HeadSHA), short(layers[0].Commit))
