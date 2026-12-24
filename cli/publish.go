@@ -133,6 +133,7 @@ func prPublish(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 	what := fmt.Sprintf("private pull request %s#%d", repo, n)
+	command := fmt.Sprintf("%s --repo %s pr publish %d", name, repo, n)
 	link := repo.path("/pulls/%d/publication", n)
 	var raw json.Value
 	if cmd.Bool("prepare") {
@@ -149,7 +150,7 @@ func prPublish(ctx context.Context, cmd *cli.Command) error {
 	}
 	if commit != "" {
 		if !strings.HasPrefix(p.CommitID, commit) {
-			return blockedErrorf("the prepared commit is %s, not %s. Look at it with `%s pr publish` first", cmp.Or(short(p.CommitID), "missing"), commit, name)
+			return blockedErrorf("the prepared commit is %s, not %s. Look at it with `%s` first", cmp.Or(short(p.CommitID), "missing"), commit, command)
 		}
 		if err := c.send(ctx, http.MethodPost, link+"/publish", map[string]string{"commit_id": p.CommitID}, &raw); err != nil {
 			return describePublish(err, what)
@@ -165,7 +166,7 @@ func prPublish(ctx context.Context, cmd *cli.Command) error {
 		terminal.Statusf("Published %s to %s of %s\n", short(p.CommitID), p.Branch, p.Repository)
 		return nil
 	}
-	printPublication(c, p)
+	printPublication(c, p, command)
 	return nil
 }
 
@@ -177,9 +178,9 @@ func describePublish(err error, what string) error {
 	return describe(err, what)
 }
 
-func printPublication(c *client, p publication) {
+func printPublication(c *client, p publication, command string) {
 	if p.CommitID == "" {
-		terminal.Printf("Nothing prepared yet for %s of %s. Make the commit with `%s pr publish --prepare`. Its message would be:\n\n%s\n", p.Branch, p.Repository, name, p.Message)
+		terminal.Printf("Nothing prepared yet for %s of %s. Make the commit with `%s --prepare`. Its message would be:\n\n%s\n", p.Branch, p.Repository, command, p.Message)
 		printPublicationNeeds(p)
 		return
 	}
@@ -205,6 +206,6 @@ func printPublication(c *client, p publication) {
 	case !p.CanPublish:
 		fmt.Println("\nReady. Someone with the publish role has to publish it")
 	default:
-		terminal.Printf("\nReady to publish: `%s pr publish --commit %s`\n", name, p.CommitID)
+		terminal.Printf("\nReady to publish: `%s --commit %s`\n", command, p.CommitID)
 	}
 }

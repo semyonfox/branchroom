@@ -188,9 +188,12 @@ func versionCommand() *cli.Command {
 			}{CLI: version, Go: runtime.Version()}
 			if c, err := newClient(ctx); err == nil {
 				var v serverVersion
-				if err := c.get(ctx, "/version", &v); err == nil {
-					out.Server, out.Host = &v, c.host.URL
+				if err := c.get(ctx, "/version", &v); err != nil {
+					return describe(err, "server version")
 				}
+				out.Server, out.Host = &v, c.host.URL
+			} else if e, ok := errors.AsType[*exitError](err); !ok || e.code != exitAuth {
+				return err
 			}
 			if cmd.Bool("json") {
 				return printJSON(out)

@@ -256,6 +256,15 @@ func TestCloneAndWorktree(t *testing.T) {
 		assert.Equal(t, want, code, "%s %s", args, diag)
 	}
 	assert.Equal(t, "issue/2-start", currentBranch(t.Context()))
+	code, _, diag := cliOutput(t, "--repo", "alice/demo", "pr", "create")
+	assert.Equal(t, exitBlocked, code)
+	assert.Contains(t, diag, "git push -u upstream issue/2-start")
+	mustGit("switch", "-c", "feature-2")
+	mustGit("push", "-q", bare, "HEAD:refs/heads/feature-2")
+	mustGit("commit", "-q", "--allow-empty", "-m", "next")
+	code, _, diag = cliOutput(t, "--repo", "alice/demo", "pr", "create")
+	assert.Equal(t, exitBlocked, code)
+	assert.Contains(t, diag, "git fetch upstream")
 }
 
 func cliOutput(t *testing.T, args ...string) (int, string, string) {
@@ -332,7 +341,7 @@ func TestCLIResponseCodes(t *testing.T) {
 	}))
 	for httpCode, want := range map[int]int{401: 3, 403: 4, 404: 5, 409: 6, 429: 1, 503: 1} {
 		status.Store(int32(httpCode))
-		for _, cmd := range []string{"auth status --json", "inbox --json", "--repo a/b issue view 1 --json"} {
+		for _, cmd := range []string{"auth status --json", "version --json", "inbox --json", "--repo a/b issue view 1 --json"} {
 			code, out, diag := cliOutput(t, strings.Fields(cmd)...)
 			assert.Equal(t, want, code, "%s HTTP %d", cmd, httpCode)
 			if strings.HasPrefix(cmd, "auth") {

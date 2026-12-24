@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strings"
 
 	"gitea.dev/cli/internal/terminal"
@@ -47,7 +46,10 @@ func prCreate(ctx context.Context, cmd *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	title, body := fillFromIssue(ctx, c, repo, head, base, cmd.String("title"), body)
+	title, generated := fillFromIssue(ctx, c, repo, head, base, cmd.String("title"))
+	if !cmd.IsSet("body") && !cmd.IsSet("body-file") {
+		body = generated
+	}
 	if title == "" {
 		return usageErrorf("pass --title")
 	}
@@ -88,7 +90,7 @@ func (c *client) askReviewers(ctx context.Context, repo repoRef, number int64, p
 }
 
 // fillFromIssue completes the title and description from the commits and the issue the branch is linked to
-func fillFromIssue(ctx context.Context, c *client, repo repoRef, head, base, title, body string) (string, string) {
+func fillFromIssue(ctx context.Context, c *client, repo repoRef, head, base, title string) (string, string) {
 	var linked issue
 	if n := taskBranchIssue(head); n > 0 {
 		if err := c.get(ctx, repo.path("/issues/%d", n), &linked); err != nil || linked.PullRequest != nil {
@@ -104,10 +106,10 @@ func fillFromIssue(ctx context.Context, c *client, repo repoRef, head, base, tit
 	if title == "" {
 		title, _ = git(ctx, "log", "-1", "--format=%s")
 	}
-	if linked.Number > 0 && !regexp.MustCompile(fmt.Sprintf(`#%d\b`, linked.Number)).MatchString(body) {
-		body = strings.TrimSpace(fmt.Sprintf("%s\n\nCloses #%d", strings.TrimSpace(body), linked.Number))
+	if linked.Number > 0 {
+		return title, fmt.Sprintf("Closes #%d", linked.Number)
 	}
-	return title, body
+	return title, ""
 }
 
 // checkPushed refuses to open a pull request for commits the server does not have
@@ -123,11 +125,11 @@ func checkPushed(ctx context.Context, remoteName, branch string) error {
 	remoteSHA, _, _ := strings.Cut(out, "\t")
 	switch remoteSHA {
 	case "":
-		return usageErrorf("%s is not on the server yet. Push it with `git push -u %s %s`", branch, remoteName, branch)
+		return blockedErrorf("%s is not on the server yet. Push it with `git push -u %s %s`", branch, remoteName, branch)
 	case local:
 		return nil
 	}
-	return usageErrorf("%s on the server is at %s but you are at %s. Push with `git push %s %s` first", branch, short(remoteSHA), short(local), remoteName, branch)
+	return blockedErrorf("%s on the server is at %s but you are at %s. Run `git fetch %s`, check the changes on both sides, then push your branch", branch, short(remoteSHA), short(local), remoteName)
 }
 
 func short(sha string) string {

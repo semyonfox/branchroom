@@ -223,7 +223,7 @@ func releaseCreate(ctx context.Context, cmd *cli.Command) error {
 	}
 	for _, f := range files {
 		if err := uploadAsset(ctx, c, repo, r.ID, f); err != nil {
-			return fmt.Errorf("%w. The release exists, retry the upload by deleting it on %s and running create again", err, r.HTMLURL)
+			return fmt.Errorf("%w. The release exists. Edit it at %s to attach the remaining files", err, r.HTMLURL)
 		}
 	}
 	terminal.Printf("%s\n", r.HTMLURL)

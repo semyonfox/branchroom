@@ -106,7 +106,7 @@ func prCommand() *cli.Command {
 			{
 				Name:        "create",
 				Usage:       "Open a pull request for the current branch",
-				Description: "On a branch made with `" + name + " start 42`, the description gets a line that closes #42 on merge, unless it already mentions #42.",
+				Description: "On a branch made with `" + name + " start 42`, the default description closes #42 on merge. Override it with --body or --body-file.",
 				Flags: []cli.Flag{
 					&cli.StringFlag{Name: "title", Aliases: []string{"t"}, Usage: "defaults to the commit's subject, or to the title of the branch's issue when there are several commits"},
 					&cli.StringFlag{Name: "body", Aliases: []string{"b"}},
