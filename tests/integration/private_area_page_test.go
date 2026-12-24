@@ -23,6 +23,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/metrics"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
 	"gitea.dev/services/privatearea"
 	"gitea.dev/tests"
@@ -210,6 +211,22 @@ func TestPrivateAreaVisibility(t *testing.T) {
 			resp := MakeRequest(t, NewRequest(t, "PUT", "/api/v1/user/starred/"+hidden.FullName()).AddBasicAuth("user4"), NoExpectedStatus)
 			assert.Equal(t, http.StatusForbidden, resp.Code)
 			assert.False(t, repo_model.IsStaring(ctx, 4, hidden.ID))
+		})
+
+		t.Run("Notifications", func(t *testing.T) {
+			admin := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
+			reader := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 10})
+			require.NoError(t, privatearea.SetPerson(ctx, parent, area, admin, reader, branchroom_model.AreaRoleRead, 0))
+			issue := postAPI[structs.Issue](t, "user4", "/api/v1/repos/"+hidden.FullName()+"/issues", structs.CreateIssueOption{Title: "notification"}, http.StatusCreated)
+			_, err := activities_model.CreateOrUpdateIssueNotifications(ctx, issue.ID, 0, 4, reader.ID)
+			require.NoError(t, err)
+			other := &activities_model.Notification{UserID: reader.ID, RepoID: parent.ID, IssueID: 1}
+			require.NoError(t, db.Insert(ctx, other))
+			n := &activities_model.Notification{UserID: reader.ID, RepoID: hidden.ID}
+			unittest.AssertExistsAndLoadBean(t, n)
+			require.NoError(t, privatearea.RemovePerson(ctx, area, admin, reader.ID))
+			unittest.AssertNotExistsBean(t, n)
+			unittest.AssertExistsAndLoadBean(t, &activities_model.Notification{ID: other.ID})
 		})
 	})
 }

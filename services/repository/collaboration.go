@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 
+	activities_model "gitea.dev/models/activities"
 	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
@@ -183,6 +184,12 @@ func ReconsiderWatches(ctx context.Context, repo *repo_model.Repository, user *u
 	}
 	if err := repo_model.WatchRepoAuto(ctx, user, repo, false); err != nil {
 		return err
+	}
+
+	if repo.IsPrivateArea() {
+		if _, err := db.DeleteByBean(ctx, &activities_model.Notification{RepoID: repo.ID, UserID: user.ID}); err != nil {
+			return err
+		}
 	}
 
 	// Remove all stopwatches a user has running in the repository
