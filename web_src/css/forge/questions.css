@@ -1,0 +1,62 @@
+.question-answer {
+  margin: 16px 0;
+  border: 1px solid var(--color-green);
+  border-radius: var(--border-radius);
+  background: var(--color-box-body);
+}
+
+.question-answer-header {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--color-secondary);
+}
+
+.question-answer-header h2 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.question-answer-body {
+  max-height: 400px;
+  overflow-y: auto;
+  padding: 16px;
+}
+
+.question-mark-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  min-width: 24px;
+  justify-content: center;
+  color: var(--color-text-light);
+}
+
+.wiki-search-form {
+  flex: 1;
+  max-width: 480px;
+  margin-bottom: 12px;
+}
+
+.repo-button-row .wiki-search-form {
+  margin-bottom: 0;
+}
+
+@media (max-width: 767.98px) {
+  .repo-button-row:has(.wiki-search-form) {
+    flex-wrap: wrap;
+  }
+  .repo-button-row .wiki-search-form {
+    flex-basis: 100%;
+    max-width: none;
+    order: 1;
+  }
+}
+
+.wiki-search-snippet {
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-left: 3px solid var(--color-secondary);
+  color: var(--color-text-light);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

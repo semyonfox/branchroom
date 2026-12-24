@@ -6,6 +6,14 @@
 <div class="item forge-conflict-help" id="pull-conflict-help">
 	<h3 class="tw-m-0">{{ctx.Locale.Tr "repo.pulls.conflict_help_title"}}</h3>
 	<p>{{ctx.Locale.Tr "repo.pulls.conflict_help_what" $pull.BaseBranch (StringUtils.Join $pull.ConflictedFiles ", ")}}</p>
+	{{if $.PullMergeBoxData.ConflictsLink}}
+		<p>{{ctx.Locale.Tr "repo.pulls.conflicts.offer" $pull.BaseBranch}}</p>
+		<a class="ui small primary button" href="{{$.PullMergeBoxData.ConflictsLink}}">{{ctx.Locale.Tr "repo.pulls.conflicts.resolve"}}</a>
+		<p>{{ctx.Locale.Tr "repo.pulls.conflicts.or_command_line"}}</p>
+	{{else if $.PullMergeBoxData.ConflictReasons}}
+		<p>{{ctx.Locale.Tr "repo.pulls.conflicts.refused"}}</p>
+		<ul>{{range $.PullMergeBoxData.ConflictReasons}}<li class="tw-break-anywhere">{{.}}</li>{{end}}</ul>
+	{{end}}
 	<p>{{ctx.Locale.Tr "repo.pulls.conflict_help_how" $pull.BaseBranch}} {{ctx.Locale.Tr "repo.pulls.conflict_help_who" .Issue.Poster.Name}}</p>
 	{{if eq $pull.Flow 0}}
 		<pre class="forge-conflict-steps" id="pull-conflict-steps">git fetch -u {{$headRemote}} {{$args.HeadBranchArg}}:{{$args.LocalBranchArg}}

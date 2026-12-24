@@ -1,0 +1,18 @@
+<div class="three fields">
+	<div class="required field">
+		<label>{{ctx.Locale.Tr "repo.private.people_field"}}</label>
+		<input name="people" required maxlength="1000" autocomplete="off" value="{{.people}}">
+	</div>
+	<div class="required field">
+		<label>{{ctx.Locale.Tr "repo.private.role"}}</label>
+		<select name="role" class="ui selection dropdown">
+			<option value="read">{{ctx.Locale.Tr "repo.private.role.read"}}</option>
+			<option value="write" selected>{{ctx.Locale.Tr "repo.private.role.write"}}</option>
+			<option value="publish">{{ctx.Locale.Tr "repo.private.role.publish"}}</option>
+		</select>
+	</div>
+	<div class="field">
+		<label>{{ctx.Locale.Tr "repo.private.until"}}</label>
+		<input type="date" name="expires">
+	</div>
+</div>

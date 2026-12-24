@@ -14,6 +14,8 @@
 						{{ctx.RenderUtils.RenderCommitMessage $commit.Subject $.Repository}}
 					</span>
 
+					{{if $.CommitOrigins}}{{with index $.CommitOrigins $commit.Rev}}<span class="tw-text-12">{{template "repo/commit_origin" dict "Origin" . "RepoLink" $.RepoLink}}</span>{{end}}{{end}}
+
 					<span class="commit-refs flex-text-inline">
 						{{range $commit.Refs}}
 							{{$refGroup := .RefGroup}}

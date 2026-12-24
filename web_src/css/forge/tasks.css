@@ -820,3 +820,67 @@ button.task-chip:hover {
 .agent-run-status.agent-run-done { color: var(--color-green); }
 .agent-run-status.agent-run-failed { color: var(--color-red); }
 .agent-run-status.agent-run-cancelled { color: var(--color-text-light); }
+
+.forge-planning-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px 12px;
+  margin-bottom: 16px;
+}
+
+.forge-planning-filters label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--color-text-light);
+  font-size: 12px;
+}
+
+.forge-planning-filters input,
+.forge-planning-filters select {
+  height: 34px;
+  padding: 0 8px;
+  border: 1px solid var(--color-input-border);
+  border-radius: var(--border-radius);
+  background: var(--color-input-background);
+  color: var(--color-input-text);
+  font-size: 14px;
+}
+
+.forge-planning-milestones,
+.forge-planning-milestones ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.forge-planning-milestones > li {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--color-secondary);
+}
+
+.forge-planning-milestones h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.forge-planning-milestones progress {
+  width: 100%;
+  margin: 8px 0;
+}
+
+@media (max-width: 767.98px) {
+  .forge-planning-filters label {
+    flex: 1 1 140px;
+    min-width: 0;
+  }
+
+  .forge-planning-filters input,
+  .forge-planning-filters select,
+  .forge-planning-filters button {
+    width: 100%;
+    height: 44px;
+    font-size: 16px;
+  }
+}

@@ -145,7 +145,7 @@ func TestGitPushSecretCoverage(t *testing.T) {
 			assertRejected(t, "secret scan exceeded its size limit", "scan-budget", "master:refs/heads/budget-peer")
 			assert.False(t, git.IsReferenceExist(t.Context(), repo, "refs/heads/scan-budget"))
 			assert.False(t, git.IsReferenceExist(t.Context(), repo, "refs/heads/budget-peer"))
-			doGitPushTestRepository(gitPath, "origin", "scan-budget", "-o", "secret_scanning.allow=true")(t)
+			doGitPushTestRepository(gitPath, "origin", "scan-budget", "-o", "secret_scanning.allow=generated text")(t)
 			notices, err := system_model.Notices(t.Context(), 1, 50)
 			require.NoError(t, err)
 			assert.True(t, slices.ContainsFunc(notices, func(notice *system_model.Notice) bool {
@@ -180,14 +180,14 @@ func TestGitPushSecretCoverage(t *testing.T) {
 
 			t.Run("SaveFails", func(t *testing.T) {
 				failSecretBypassNoticeWrites(t)
-				_, stderr, err := gitcmd.NewCommand("push", "-o", "secret_scanning.allow=true", "origin", "notice-fixture").
+				_, stderr, err := gitcmd.NewCommand("push", "-o", "secret_scanning.allow=a test key", "origin", "notice-fixture").
 					WithDir(gitPath).RunStdString(t.Context())
 				require.Error(t, err)
 				assert.Contains(t, stderr, "Internal Server Error")
 				assert.False(t, git.IsReferenceExist(t.Context(), repo, "refs/heads/notice-fixture"))
 			})
 
-			doGitPushTestRepository(gitPath, "origin", "notice-fixture", "-o", "secret_scanning.allow=true")(t)
+			doGitPushTestRepository(gitPath, "origin", "notice-fixture", "-o", "secret_scanning.allow=a test key")(t)
 			notices, err := system_model.Notices(t.Context(), 1, 50)
 			require.NoError(t, err)
 			assert.True(t, slices.ContainsFunc(notices, func(notice *system_model.Notice) bool {
@@ -448,6 +448,8 @@ func TestGitPush(t *testing.T) {
 			u.User = url.UserPassword(user.LowerName, token.Token)
 			doGitAddRemote(gitPath, "origin", u)(t)
 			doGitPushTestRepository(gitPath, "origin", "master")(t)
+			u.User = url.UserPassword(user.LowerName, userPassword)
+			doGitAddRemote(gitPath, "person", u)(t)
 
 			for _, tc := range []struct {
 				branch, secret, kind, redacted string
@@ -469,11 +471,23 @@ func TestGitPush(t *testing.T) {
 					// with the bypass turned off the option is refused
 					resetBypass := test.MockVariableValue(&setting.SecretScanning.AllowBypass, false)
 					t.Cleanup(resetBypass)
-					doGitPushTestRepositoryFail(gitPath, "origin", tc.branch, "-o", "secret_scanning.allow=true")(t)
+					doGitPushTestRepositoryFail(gitPath, "origin", tc.branch, "-o", "secret_scanning.allow=a test key")(t)
 					unittest.AssertNotExistsBean(t, &git_model.Branch{RepoID: repo.ID, Name: tc.branch})
 					resetBypass()
 
-					doGitPushTestRepository(gitPath, "origin", tc.branch, "-o", "secret_scanning.allow=true")(t)
+					// an agent can't let its own match through, and a person has to say why
+					for _, refused := range []struct{ remote, option, message string }{
+						{"origin", "secret_scanning.allow=a test key", "ask a person"},
+						{"person", "secret_scanning.allow=true", "say why"},
+						{"person", "secret_scanning.allow", "say why"},
+					} {
+						_, stderr, err := gitcmd.NewCommand("push", "-o").AddDynamicArguments(refused.option, refused.remote, tc.branch).WithDir(gitPath).RunStdString(t.Context())
+						require.Error(t, err)
+						assert.Contains(t, stderr, tc.kind+" in .env:1, commit")
+						assert.Contains(t, stderr, refused.message)
+						unittest.AssertNotExistsBean(t, &git_model.Branch{RepoID: repo.ID, Name: tc.branch})
+					}
+					doGitPushTestRepository(gitPath, "person", tc.branch, "-o", "secret_scanning.allow=a test key")(t)
 					unittest.AssertExistsAndLoadBean(t, &git_model.Branch{RepoID: repo.ID, Name: tc.branch})
 					notices, err := system_model.Notices(t.Context(), 1, 50)
 					require.NoError(t, err)
@@ -481,11 +495,15 @@ func TestGitPush(t *testing.T) {
 						if !strings.Contains(n.Description, "user2 bypassed secret push protection on user2/repo-secret-push, branch "+tc.branch) {
 							return false
 						}
-						assert.Contains(t, n.Description, tc.kind+" in .env ("+tc.redacted+")")
+						assert.Contains(t, n.Description, tc.kind+" in .env:1 ("+tc.redacted+")")
+						assert.Contains(t, n.Description, "Reason given: a test key")
 						assert.NotContains(t, n.Description, tc.secret[8:])
 						return true
 					}), "the bypass leaves an admin notice")
-					receipt := unittest.AssertExistsAndLoadBean(t, &branchroom_model.PushReceipt{RepoID: repo.ID, Ref: "refs/heads/" + tc.branch, TokenID: token.ID})
+
+					// a match a person let through doesn't stop the agent afterwards
+					doGitPushTestRepository(gitPath, "origin", tc.branch+":refs/heads/agent/"+tc.branch)(t)
+					receipt := unittest.AssertExistsAndLoadBean(t, &branchroom_model.PushReceipt{RepoID: repo.ID, Ref: "refs/heads/agent/" + tc.branch, TokenID: token.ID})
 					assert.Equal(t, "Opus 5.5", receipt.Agent)
 					sha, _, err := gitcmd.NewCommand("rev-parse").AddDynamicArguments(tc.branch).WithDir(gitPath).RunStdString(t.Context())
 					require.NoError(t, err)

@@ -6,31 +6,19 @@ package user
 import (
 	"net/http"
 	"slices"
-	"strconv"
-	"strings"
 
 	activities_model "gitea.dev/models/activities"
 	"gitea.dev/models/db"
-	git_model "gitea.dev/models/git"
-	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/organization"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
-	user_model "gitea.dev/models/user"
-	"gitea.dev/modules/commitstatus"
-	"gitea.dev/modules/container"
-	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
 	"gitea.dev/services/context"
+	inbox_service "gitea.dev/services/inbox"
 
 	"xorm.io/builder"
 )
-
-type homeWorkCard struct {
-	Issue *issues_model.Issue
-	State string
-}
 
 type homeUpdate struct {
 	Action *activities_model.Action
@@ -42,7 +30,7 @@ func Home(ctx *context.Context) {
 	if ctx.Written() {
 		return
 	}
-	ctx.Data["Title"] = ctx.Tr("home.your_work")
+	ctx.Data["Title"] = ctx.Tr("inbox.home")
 	ctx.Data["PageIsDashboard"] = true
 	ctx.Data["MirrorsEnabled"] = setting.Mirror.Enabled
 	count, err := organization.GetOrganizationCount(ctx, ctx.Doer)
@@ -52,7 +40,11 @@ func Home(ctx *context.Context) {
 	}
 	ctx.Data["UserOrgsCount"] = count
 	ctx.PageData["dashboardRepoList"] = map[string]any{"searchLimit": setting.UI.User.RepoPagingNum, "uid": ctx.Doer.ID}
-	for _, prepare := range []func(*context.Context) error{prepareHomeWork, prepareHomeUpdates, prepareHomeDiscover} {
+	prepares := []func(*context.Context) error{prepareHomeInbox, prepareHomeUpdates, prepareHomeDiscover}
+	if ctx.DoerNeedTwoFactorAuth() {
+		prepares = nil // the page only says what to do first
+	}
+	for _, prepare := range prepares {
 		if err := prepare(ctx); err != nil {
 			ctx.ServerErrorAuto(err)
 			return
@@ -61,157 +53,14 @@ func Home(ctx *context.Context) {
 	ctx.HTML(http.StatusOK, templates.TplName("user/home/page"))
 }
 
-func prepareHomeWork(ctx *context.Context) error {
-	uid := strconv.FormatInt(ctx.Doer.ID, 10)
-	opts := &issues_model.IssuesOptions{
-		Doer: ctx.Doer, IsClosed: optional.Some(false), IsArchived: optional.Some(false),
-		SortType: "recentupdate", Paginator: &db.ListOptions{Page: 1, PageSize: 8},
-		IsPull: optional.Some(true), PosterID: uid,
-	}
-	pulls, err := issues_model.Issues(ctx, opts)
+func prepareHomeInbox(ctx *context.Context) error {
+	inbox, err := inbox_service.GetHome(ctx, ctx.Locale, ctx.Doer)
 	if err != nil {
 		return err
 	}
-	assigned, err := issues_model.Issues(ctx, opts.Copy(func(o *issues_model.IssuesOptions) {
-		o.IsPull = optional.Some(false)
-		o.PosterID = ""
-		o.AssigneeID = uid
-	}))
-	if err != nil {
-		return err
-	}
-	issues := slices.Concat(pulls, assigned)
-	if len(issues) == 0 {
-		return nil
-	}
-	if err := issues.LoadPullRequests(ctx); err != nil {
-		return err
-	}
-	if _, err := issues.LoadRepositories(ctx); err != nil {
-		return err
-	}
-	ids := make([]int64, 0, len(pulls))
-	branchCond := builder.NewCond()
-	for _, issue := range pulls {
-		ids = append(ids, issue.ID)
-		if pr := issue.PullRequest; pr != nil {
-			branchCond = branchCond.Or(builder.Eq{"repo_id": pr.HeadRepoID, "name": pr.HeadBranch, "is_deleted": false})
-		}
-	}
-	var reviews []*issues_model.Review
-	var branches []*git_model.Branch
-	if len(ids) > 0 {
-		if err := db.GetEngine(ctx).Cols("id", "issue_id", "reviewer_id", "reviewer_team_id", "type").In("issue_id", ids).In("type", issues_model.ReviewTypeApprove, issues_model.ReviewTypeReject, issues_model.ReviewTypeRequest).
-			Where("dismissed = ?", false).Desc("id").Find(&reviews); err != nil {
-			return err
-		}
-	}
-	reviewIDs := make([]int64, 0, len(reviews))
-	for _, review := range reviews {
-		reviewIDs = append(reviewIDs, review.ID)
-	}
-	agentReviews, err := issues_model.AgentReviewIDs(ctx, reviewIDs)
-	if err != nil {
-		return err
-	}
-	statuses := map[git_model.RepoSHA]commitstatus.CommitStatusState{}
-	if branchCond.IsValid() {
-		if err := db.GetEngine(ctx).Where(branchCond).Find(&branches); err != nil {
-			return err
-		}
-		var pairs []git_model.RepoSHA
-		for _, issue := range pulls {
-			pr := issue.PullRequest
-			if pr == nil {
-				continue
-			}
-			for _, branch := range branches {
-				if branch.RepoID == pr.HeadRepoID && branch.Name == pr.HeadBranch {
-					pr.HeadCommitID = branch.CommitID
-					pairs = append(pairs, git_model.RepoSHA{RepoID: pr.BaseRepoID, SHA: branch.CommitID})
-				}
-			}
-		}
-		if len(pairs) > 0 {
-			byRepo, err := git_model.GetLatestCommitStatusForPairs(ctx, pairs)
-			if err != nil {
-				return err
-			}
-			for _, pair := range pairs {
-				var matching []*git_model.CommitStatus
-				for _, status := range byRepo[pair.RepoID] {
-					if status.SHA == pair.SHA && !(status.CreatorID == user_model.ActionsUserID && strings.HasSuffix(status.Context, " (workflow_dispatch)")) {
-						matching = append(matching, status)
-					}
-				}
-				if status := git_model.CalcCommitStatus(matching); status != nil {
-					statuses[pair] = status.State
-				}
-			}
-		}
-	}
-	cards := make([]homeWorkCard, 0, len(issues))
-	for _, issue := range issues {
-		state := "assigned"
-		if pr := issue.PullRequest; pr != nil {
-			state = homePullState(pr, statuses[git_model.RepoSHA{RepoID: pr.BaseRepoID, SHA: pr.HeadCommitID}], reviews, agentReviews)
-		}
-		cards = append(cards, homeWorkCard{Issue: issue, State: state})
-	}
-	ctx.Data["HomeWork"] = cards
+	ctx.Data["Inbox"] = inbox
+	ctx.Data["InboxViews"] = inbox_service.Views
 	return nil
-}
-
-func homePullState(pr *issues_model.PullRequest, status commitstatus.CommitStatusState, reviews []*issues_model.Review, agentReviews container.Set[int64]) string {
-	if issues_model.HasWorkInProgressPrefix(pr.Issue.Title) {
-		return "draft"
-	}
-	if status.IsFailure() || status.IsError() {
-		return "checks_failing"
-	}
-	// a request that survives means the reviewer still owes a review, whatever an agent did with their token
-	requested := false
-	pending := map[[2]int64]bool{}
-	for _, review := range reviews {
-		if review.IssueID == pr.IssueID && review.Type == issues_model.ReviewTypeRequest {
-			pending[[2]int64{review.ReviewerID, review.ReviewerTeamID}] = true
-			requested = true
-		}
-	}
-	ownDecision := map[[2]int64]bool{}
-	for _, review := range reviews {
-		if review.IssueID == pr.IssueID && review.Type != issues_model.ReviewTypeRequest && !agentReviews.Contains(review.ID) {
-			ownDecision[[2]int64{review.ReviewerID, review.ReviewerTeamID}] = true
-		}
-	}
-	seen := map[[2]int64]bool{}
-	for _, review := range reviews {
-		if review.IssueID != pr.IssueID {
-			continue
-		}
-		key := [2]int64{review.ReviewerID, review.ReviewerTeamID}
-		// reviews come newest first, and an agent with a person's token never stands in for that person's own decision
-		if seen[key] || pending[key] || (agentReviews.Contains(review.ID) && ownDecision[key]) {
-			continue
-		}
-		seen[key] = true
-		if review.Type == issues_model.ReviewTypeReject {
-			return "changes_requested"
-		}
-	}
-	if requested {
-		return "review_requested"
-	}
-	if pr.Status == issues_model.PullRequestStatusConflict {
-		return "conflicts"
-	}
-	if status.IsSuccess() {
-		if pr.Status == issues_model.PullRequestStatusMergeable {
-			return "ready"
-		}
-		return "checks_passing"
-	}
-	return "checks_pending"
 }
 
 func prepareHomeUpdates(ctx *context.Context) error {

@@ -73,6 +73,17 @@ func TestFillInstallConfig(t *testing.T) {
 		cfg := fillInstallConfig(ctx, nil, &forms.InstallForm{}, false)
 		assert.Empty(t, cfg.Section("security").Key("SECRET_KEY").String())
 	})
+	t.Run("JournalMode", func(t *testing.T) {
+		mode := func(fresh bool) string {
+			return fillInstallConfig(ctx, nil, &forms.InstallForm{}, fresh).Section("database").Key("SQLITE_JOURNAL_MODE").String()
+		}
+		defer test.MockVariableValue(&setting.Database.Path, t.TempDir()+"/gitea.db")()
+		defer test.MockVariableValue(&setting.Database.Type, "sqlite3")()
+		assert.Equal(t, "WAL", mode(true))
+		assert.Empty(t, mode(false), "an existing database keeps its mode")
+		setting.Database.Type = "postgres"
+		assert.Empty(t, mode(true))
+	})
 	t.Run("CleanUp", func(t *testing.T) {
 		tmpFile := t.TempDir() + "/test.ini"
 		f := &forms.InstallForm{AppName: "foo\x00\r\nbar"}

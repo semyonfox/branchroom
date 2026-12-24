@@ -6,6 +6,7 @@ package integration
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"slices"
@@ -223,6 +224,30 @@ func testViewRepo1CloneLinkAuthorized(t *testing.T) {
 	link, exists = htmlDoc.doc.Find(".repo-clone-cli").Attr("data-link")
 	assert.True(t, exists, "The template has changed")
 	assert.Equal(t, "gt repo clone user2/repo1", link)
+}
+
+func TestRepoDevLink(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	owner := loginUser(t, "user2")
+	save := func(session *TestSession, link string, status int) {
+		session.MakeRequest(t, NewRequestWithValues(t, "POST", "/user2/repo1/settings", map[string]string{"action": "dev_link", "dev_link": link}), status)
+	}
+	shown := func(path string) *goquery.Selection {
+		return NewHTMLParser(t, MakeRequest(t, NewRequest(t, "GET", path), http.StatusOK).Body).Find(".repo-dev-link")
+	}
+
+	save(owner, "http://dev.example/?repo={url}", http.StatusBadRequest)
+	save(loginUser(t, "user4"), "https://evil.example/", http.StatusNotFound)
+	assert.Zero(t, shown("/user2/repo1").Length())
+
+	save(owner, "https://dev.example/new?repo={url}&branch={branch}", http.StatusOK)
+	link := shown("/user2/repo1/src/branch/DefaultBranch")
+	assert.Equal(t, "https://dev.example/new?repo="+url.QueryEscape(setting.AppURL+"user2/repo1.git")+"&branch=DefaultBranch", link.AttrOr("href", ""))
+	assert.Contains(t, link.Text(), "dev.example")
+	assert.Contains(t, shown("/user2/repo1").AttrOr("href", ""), "&branch=master")
+
+	save(owner, "", http.StatusOK)
+	assert.Zero(t, shown("/user2/repo1").Length())
 }
 
 func testViewRepoWithSymlinks(t *testing.T) {

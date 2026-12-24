@@ -496,6 +496,9 @@ func buildIssueOverview(ctx *context.Context, unitType unit.Type) {
 
 	// Educated guess: Do or don't show closed issues.
 	isShowClosed := ctx.FormString("state") == "closed"
+	if !isPullList && slices.Contains([]int{issues_model.FilterModeAll, issues_model.FilterModeYourRepositories}, filterMode) {
+		opts.IsQuestion = optional.Some(false) // the personal lists keep questions, nowhere else shows them across repositories
+	}
 	opts.IsClosed = optional.Some(isShowClosed)
 
 	// Make sure page number is at least 1. Will be posted to ctx.Data.
@@ -776,9 +779,15 @@ func getUserIssueStats(ctx *context.Context, ctxUser *user_model.User, filterMod
 		o.MentionID = nil
 		o.ReviewRequestedID = nil
 		o.ReviewedID = nil
+		o.IsQuestion = nil
 	})
 
-	ret.YourRepositoriesCount, err = issue_indexer.CountIssues(ctx, opts.Copy(func(o *issue_indexer.SearchOptions) { o.AllPublic = false }))
+	ret.YourRepositoriesCount, err = issue_indexer.CountIssues(ctx, opts.Copy(func(o *issue_indexer.SearchOptions) {
+		o.AllPublic = false
+		if !o.IsPull.Value() {
+			o.IsQuestion = optional.Some(false)
+		}
+	}))
 	if err != nil {
 		return nil, err
 	}

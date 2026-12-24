@@ -101,6 +101,8 @@ type Issue struct {
 	isAttachmentsLoaded bool                     `xorm:"-"`
 	agentIdentity       *api.AgentIdentity       `xorm:"-"`
 	isAgentLoaded       bool                     `xorm:"-"`
+	Question            *Question                `xorm:"-"` // nil for ordinary issues, see LoadQuestion
+	isQuestionLoaded    bool                     `xorm:"-"`
 	Comments            CommentList              `xorm:"-"`
 	Reactions           ReactionList             `xorm:"-"`
 	TotalTrackedTime    int64                    `xorm:"-"`
@@ -556,6 +558,9 @@ func FindOpenIssueSummaries(ctx context.Context, repoID int64, isPull bool, befo
 	sess := db.GetEngine(ctx).Where("repo_id = ? AND is_pull = ? AND is_closed = ?", repoID, isPull, false)
 	if before > 0 {
 		sess.And("`index` < ?", before)
+	}
+	if !isPull {
+		sess.And(questionCond(false, builder.NewCond()))
 	}
 	var issues IssueList
 	err := sess.Cols("index", "name", "priority", "is_pull").Desc("index").Limit(limit).Find(&issues)

@@ -621,7 +621,7 @@ func SubmitReview(ctx context.Context, doer *user_model.User, issue *Issue, revi
 				continue
 			}
 
-			if _, err := db.DeleteByID[Review](ctx, teamReviewRequest.ID); err != nil {
+			if err := settleTeamRequest(ctx, issue.Repo, teamReviewRequest, review); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -930,6 +930,10 @@ func AddTeamReviewRequest(ctx context.Context, issue *Issue, reviewer *organizat
 	return db.WithTx2(ctx, func(ctx context.Context) (*Comment, error) {
 		review, err := GetTeamReviewerByIssueIDAndTeamID(ctx, issue.ID, reviewer.ID)
 		if err != nil && !IsErrReviewNotExist(err) {
+			return nil, err
+		}
+
+		if review, err = reopenTeamRequest(ctx, review, reviewer); err != nil {
 			return nil, err
 		}
 

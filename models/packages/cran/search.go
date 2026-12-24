@@ -65,7 +65,7 @@ func SearchLatestVersions(ctx context.Context, opts *SearchOptions) (latest []*p
 		Select("package_version.*").
 		Join("INNER", "package", "package.id = package_version.package_id").
 		Join("INNER", "package_file", "package_file.version_id = package_version.id").
-		Where(opts.toConds()).
+		Where(opts.toConds().And(packages.VisibleCond(ctx))).
 		Asc("package.name", "package.id").
 		Find(&allPkgVers)
 	if err != nil {
@@ -90,7 +90,7 @@ func SearchFile(ctx context.Context, opts *SearchOptions) (*packages.PackageFile
 		Select("package_file.*").
 		Join("INNER", "package", "package.id = package_version.package_id").
 		Join("INNER", "package_file", "package_file.version_id = package_version.id").
-		Where(opts.toConds())
+		Where(opts.toConds().And(packages.VisibleCond(ctx)))
 
 	pf := &packages.PackageFile{}
 	if has, err := sess.Get(pf); err != nil {

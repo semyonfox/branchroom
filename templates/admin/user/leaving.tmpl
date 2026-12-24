@@ -1,0 +1,64 @@
+{{template "admin/layout_head" (dict "pageClass" "admin user")}}
+<div class="admin-setting-content">
+	<h4 class="ui top attached header">{{.Title}}</h4>
+	<div class="ui attached segment">
+		<p>{{ctx.Locale.Tr "admin.users.leaving.desc"}}</p>
+		<h5>{{ctx.Locale.Tr "admin.users.leaving.left"}}</h5>
+		<ul class="flex-divided-list tw-list-none tw-p-0 tw-m-0 tw-mb-4">
+			{{range .Access}}
+				<li class="item flex-left-right" data-access="{{.Key}}" data-count="{{.Count}}">
+					<div class="tw-flex-1 tw-min-w-0">
+						{{ctx.Locale.Tr (printf "admin.users.leaving.step.%s" .Key)}}
+						{{if .HasHelp}}<div class="tw-text-text-light">{{ctx.Locale.Tr (printf "admin.users.leaving.step.%s_help" .Key)}}</div>{{end}}
+					</div>
+					{{if not .Count}}
+						<span class="tw-text-text-light">{{ctx.Locale.Tr "admin.users.leaving.nothing_left"}}</span>
+					{{else if eq .Key "sign_in"}}
+						<strong>{{ctx.Locale.Tr "admin.users.leaving.allowed"}}</strong>
+					{{else}}
+						<strong>{{.Count}}</strong>
+					{{end}}
+				</li>
+			{{end}}
+		</ul>
+		{{if .IsSelf}}
+			<p>{{ctx.Locale.Tr "admin.users.leaving.self"}}</p>
+		{{else if .IsLastAdmin}}
+			<p>{{ctx.Locale.Tr "admin.users.leaving.last_admin"}}</p>
+		{{else}}
+			<button type="button" class="ui red button show-modal" data-modal="#end-access-modal">{{ctx.Locale.Tr "admin.users.leaving.end"}}</button>
+		{{end}}
+	</div>
+	<h4 class="ui top attached header">{{ctx.Locale.Tr "admin.users.leaving.by_hand"}}</h4>
+	<div class="ui attached segment">
+		<ul>
+			<li>{{ctx.Locale.Tr "admin.users.leaving.by_hand_copies"}}</li>
+			<li>{{ctx.Locale.Tr "admin.users.leaving.by_hand_deploy_keys"}}</li>
+			<li>{{ctx.Locale.Tr "admin.users.leaving.by_hand_repos"}}</li>
+			{{if .ResponsibleTokens}}
+				<li>
+					{{ctx.Locale.Tr "admin.users.leaving.by_hand_agents"}}
+					<ul>
+						{{range .ResponsibleTokens}}
+							{{$owner := index $.TokenOwners .UID}}
+							<li>{{if $owner}}<a href="{{AppSubUrl}}/-/admin/users/{{$owner.ID}}">{{$owner.Name}}</a>: {{end}}{{.Name}}</li>
+						{{end}}
+					</ul>
+				</li>
+			{{end}}
+		</ul>
+	</div>
+</div>
+{{if not (or .IsSelf .IsLastAdmin)}}
+	<dialog class="modal-dialog" id="end-access-modal">
+		<div class="header">{{ctx.Locale.Tr "admin.users.leaving.end"}}: {{.User.Name}}</div>
+		<form method="post" action="{{.Link}}">
+			<div class="content">
+				<p>{{ctx.Locale.Tr "admin.users.leaving.confirm"}}</p>
+				<p>{{ctx.Locale.Tr "admin.users.leaving.step.applications_help"}}</p>
+			</div>
+			{{template "base/modal_actions_confirm" (dict "ModalButtonDangerText" (ctx.Locale.Tr "admin.users.leaving.end"))}}
+		</form>
+	</dialog>
+{{end}}
+{{template "admin/layout_footer" .}}

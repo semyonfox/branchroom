@@ -15,6 +15,7 @@ import (
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
 	packages_model "gitea.dev/models/packages"
+	"gitea.dev/models/perm"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	container_module "gitea.dev/modules/packages/container"
@@ -27,6 +28,7 @@ import (
 	"gitea.dev/tests"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestPackageCleanupRuleDuplicateType(t *testing.T) {
@@ -240,6 +242,8 @@ func TestPackageAPI(t *testing.T) {
 
 		assert.Empty(t, settingsRepoName())
 
+		pkg.RepoID = privateRepoID
+		assert.NoError(t, packages_model.SetPackageClosed(t.Context(), pkg, false))
 		req = NewRequest(t, "GET", fmt.Sprintf("/api/v1/packages/%s/generic/%s/%s", user.Name, packageName, packageVersion))
 		resp = MakeRequest(t, req, http.StatusOK)
 		assert.Nil(t, DecodeJSON(t, resp, &api.Package{}).Repository)
@@ -756,4 +760,68 @@ func TestPackageCleanup(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestPackageOfPrivateRepository(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	privateRepo, err := repo_service.CreateRepository(t.Context(), user2, user2, repo_service.CreateRepoOptions{Name: "private-package-source", IsPrivate: true})
+	require.NoError(t, err)
+	reader, stranger := loginUser(t, "user4"), loginUser(t, "user5")
+	require.NoError(t, repo_service.AddOrUpdateCollaborator(t.Context(), privateRepo, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4}), perm.AccessModeRead))
+
+	publish := func(name string) *packages_model.Package {
+		MakeRequest(t, NewRequestWithBody(t, "PUT", fmt.Sprintf("/api/packages/%s/generic/%s/1.0/file.bin", user2.Name, name), strings.NewReader("x")).AddBasicAuth(user2.Name), http.StatusCreated)
+		return unittest.AssertExistsAndLoadBean(t, &packages_model.Package{OwnerID: user2.ID, LowerName: name})
+	}
+	pkg := publish("closed-package")
+	publish("other-package")
+	file, page, settings := "/api/packages/user2/generic/closed-package/1.0/file.bin", "/user2/-/packages/generic/closed-package/1.0", "/user2/-/packages/settings/generic/closed-package"
+	owner := loginUser(t, user2.Name)
+	readableBy := func(t *testing.T, session *TestSession, readable bool) {
+		t.Helper()
+		status := util.Iif(readable, http.StatusOK, http.StatusNotFound)
+		session.MakeRequest(t, NewRequest(t, "GET", page), status)
+		session.MakeRequest(t, NewRequest(t, "GET", page[:len(page)-len("/1.0")]+"/versions"), status)
+		list := session.MakeRequest(t, NewRequest(t, "GET", "/user2/-/packages"), http.StatusOK).Body.String()
+		assert.Contains(t, list, "other-package")
+		assert.Equal(t, readable, strings.Contains(list, "closed-package"))
+	}
+	action := func(t *testing.T, values map[string]string) {
+		t.Helper()
+		owner.MakeRequest(t, NewRequestWithValues(t, "POST", settings, values), http.StatusOK)
+	}
+	readableBy(t, stranger, true)
+
+	action(t, map[string]string{"action": "link", "repo_name": privateRepo.Name})
+	readableBy(t, stranger, false)
+	readableBy(t, reader, true)
+	readableBy(t, owner, true)
+	MakeRequest(t, NewRequest(t, "GET", file), http.StatusNotFound)
+	MakeRequest(t, NewRequest(t, "GET", file).AddBasicAuth("user5"), http.StatusNotFound)
+	MakeRequest(t, NewRequest(t, "GET", file).AddBasicAuth("user4"), http.StatusOK)
+	MakeRequest(t, NewRequest(t, "GET", file).AddBasicAuth(user2.Name), http.StatusOK)
+	listed := MakeRequest(t, NewRequest(t, "GET", "/api/v1/packages/user2").AddTokenAuth(getUserToken(t, "user5", auth_model.AccessTokenScopeReadPackage)), http.StatusOK).Body.String()
+	assert.NotContains(t, listed, "closed-package")
+	assert.Contains(t, owner.MakeRequest(t, NewRequest(t, "GET", page), http.StatusOK).Body.String(), "octicon-lock")
+
+	action(t, map[string]string{"action": "open"})
+	readableBy(t, stranger, true)
+	assert.NotContains(t, stranger.MakeRequest(t, NewRequest(t, "GET", page), http.StatusOK).Body.String(), "octicon-unlock", "a stranger must not learn about the private repository")
+	action(t, map[string]string{"action": "close"})
+	readableBy(t, stranger, false)
+
+	// losing the link must not open the package
+	action(t, map[string]string{"action": "link", "repo_name": ""})
+	readableBy(t, stranger, false)
+	readableBy(t, reader, false)
+	action(t, map[string]string{"action": "open"})
+	readableBy(t, stranger, true)
+
+	action(t, map[string]string{"action": "link", "repo_name": privateRepo.Name})
+	readableBy(t, stranger, false)
+	require.NoError(t, repo_service.DeleteRepositoryDirectly(t.Context(), privateRepo.ID))
+	readableBy(t, stranger, false)
+	require.NoError(t, packages_service.RemovePackage(t.Context(), user2, pkg))
+	assert.Zero(t, unittest.GetCount(t, &packages_model.PackageVisibility{PackageID: pkg.ID}))
 }

@@ -4,14 +4,21 @@
 package repo
 
 import (
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 
+	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
+	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/util"
 	"gitea.dev/services/context"
 )
+
+// issueTablePageSize is also how many rows one edit may change
+const issueTablePageSize = 100
 
 var issueTableBaseColumns = []string{"title", "state", "assignees", "priority", "labels", "milestone"}
 
@@ -23,10 +30,13 @@ type issueTableColumn struct {
 }
 
 type issueTableRow struct {
+	ID    int64  `json:"id"`
 	Index int64  `json:"index"`
 	URL   string `json:"url"`
 	// cells hold each column's value in the form the edit endpoint compares and accepts
 	Cells map[string]string `json:"cells"`
+	// EditURL is empty when the user can't edit the row
+	EditURL string `json:"editUrl,omitempty"`
 }
 
 type issueTableChoice struct {
@@ -41,9 +51,9 @@ type issueTableProps struct {
 	Columns   []string                      `json:"columns"`
 	Available []issueTableColumn            `json:"available"`
 	Choices   map[string][]issueTableChoice `json:"choices"`
-	CanWrite  bool                          `json:"canWrite"`
-	EditURL   string                        `json:"editUrl"`
 	Locale    map[string]string             `json:"locale"`
+	// ChoicesPerRepo is set when Choices only names what the rows use, and each row's EditURL lists what it can be set to
+	ChoicesPerRepo bool `json:"choicesPerRepo,omitempty"`
 }
 
 func issueTableFieldKey(f *issues_model.IssueField) string {
@@ -135,39 +145,74 @@ func prepareIssueTable(ctx *context.Context) {
 		Columns:   chosenIssueTableColumns(ctx.FormString("columns"), available),
 		Available: available,
 		Choices:   map[string][]issueTableChoice{},
-		CanWrite:  ctx.Data["CanWriteIssuesOrPulls"] == true,
-		EditURL:   ctx.Repo.RepoLink + "/issues/table",
 		Locale:    issueTableLocale(ctx),
 	}
+	editURL := util.Iif(ctx.Data["CanWriteIssuesOrPulls"] == true, ctx.Repo.RepoLink+"/issues/table", "")
 	for _, iss := range issues {
-		props.Rows = append(props.Rows, issueTableRow{Index: iss.Index, URL: iss.Link(), Cells: issueTableCells(iss, fields, values[iss.ID])})
+		props.Rows = append(props.Rows, issueTableRow{ID: iss.ID, Index: iss.Index, URL: iss.Link(), Cells: issueTableCells(iss, fields, values[iss.ID]), EditURL: editURL})
 	}
-	props.Choices["state"] = []issueTableChoice{
+	addFixedIssueTableChoices(ctx, props.Choices)
+	labels, _ := ctx.Data["Labels"].([]*issues_model.Label)
+	openMilestones, _ := ctx.Data["OpenMilestones"].(issues_model.MilestoneList)
+	closedMilestones, _ := ctx.Data["ClosedMilestones"].(issues_model.MilestoneList)
+	users, _ := ctx.Data["Assignees"].([]*user_model.User)
+	addIssueTableChoices(ctx, props.Choices, labels, slices.Concat(openMilestones, closedMilestones), users)
+	ctx.Data["IssueTableProps"] = props
+}
+
+func addFixedIssueTableChoices(ctx *context.Context, choices map[string][]issueTableChoice) {
+	choices["state"] = []issueTableChoice{
 		{Value: "open", Name: ctx.Locale.TrString("repo.issues.open_title")},
 		{Value: "closed", Name: ctx.Locale.TrString("repo.issues.closed_title")},
 	}
 	for p := issues_model.PriorityNone; p <= issues_model.PriorityUrgent; p++ {
-		props.Choices["priority"] = append(props.Choices["priority"], issueTableChoice{Value: strconv.Itoa(p), Name: ctx.Locale.TrString("repo.issues.priority_" + issues_model.PriorityName(p))})
+		choices["priority"] = append(choices["priority"], issueTableChoice{Value: strconv.Itoa(p), Name: ctx.Locale.TrString("repo.issues.priority_" + issues_model.PriorityName(p))})
 	}
-	if labels, ok := ctx.Data["Labels"].([]*issues_model.Label); ok {
-		for _, l := range labels {
-			props.Choices["labels"] = append(props.Choices["labels"], issueTableChoice{Value: strconv.FormatInt(l.ID, 10), Name: l.Name, Color: l.Color})
+}
+
+func addIssueTableChoices(ctx *context.Context, choices map[string][]issueTableChoice, labels []*issues_model.Label, milestones []*issues_model.Milestone, users []*user_model.User) {
+	for _, l := range labels {
+		choices["labels"] = append(choices["labels"], issueTableChoice{Value: strconv.FormatInt(l.ID, 10), Name: l.Name, Color: l.Color})
+	}
+	choices["milestone"] = []issueTableChoice{{Value: "0", Name: ctx.Locale.TrString("repo.issues.new.no_milestone")}}
+	for _, m := range milestones {
+		choices["milestone"] = append(choices["milestone"], issueTableChoice{Value: strconv.FormatInt(m.ID, 10), Name: m.Name})
+	}
+	for _, u := range users {
+		choices["assignees"] = append(choices["assignees"], issueTableChoice{Value: u.Name, Name: u.GetDisplayName(), Image: u.AvatarLinkWithSize(ctx, 40)})
+	}
+}
+
+// IssueTableChoices lists what this repository's issues can be set to, for a table with rows from several repositories
+func IssueTableChoices(ctx *context.Context) {
+	repo := ctx.Repo.Repository
+	labels, err := issues_model.GetLabelsByRepoID(ctx, repo.ID, "", db.ListOptions{})
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	if repo.Owner.IsOrganization() {
+		orgLabels, err := issues_model.GetLabelsByOrgID(ctx, repo.OwnerID, "", db.ListOptions{})
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
 		}
+		labels = append(labels, orgLabels...)
 	}
-	props.Choices["milestone"] = []issueTableChoice{{Value: "0", Name: ctx.Locale.TrString("repo.issues.new.no_milestone")}}
-	for _, key := range []string{"OpenMilestones", "ClosedMilestones"} {
-		if ms, ok := ctx.Data[key].(issues_model.MilestoneList); ok {
-			for _, m := range ms {
-				props.Choices["milestone"] = append(props.Choices["milestone"], issueTableChoice{Value: strconv.FormatInt(m.ID, 10), Name: m.Name})
-			}
-		}
+	labels = slices.DeleteFunc(labels, (*issues_model.Label).IsArchived)
+	milestones, err := db.Find[issues_model.Milestone](ctx, issues_model.FindMilestoneOptions{RepoID: repo.ID, SortType: "name"})
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
 	}
-	if users, ok := ctx.Data["Assignees"].([]*user_model.User); ok {
-		for _, u := range users {
-			props.Choices["assignees"] = append(props.Choices["assignees"], issueTableChoice{Value: u.Name, Name: u.GetDisplayName(), Image: u.AvatarLinkWithSize(ctx, 40)})
-		}
+	users, err := repo_model.GetRepoAssignees(ctx, repo)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
 	}
-	ctx.Data["IssueTableProps"] = props
+	choices := map[string][]issueTableChoice{"labels": {}, "assignees": {}}
+	addIssueTableChoices(ctx, choices, labels, milestones, users)
+	ctx.JSON(http.StatusOK, choices)
 }
 
 func issueTableLocale(ctx *context.Context) map[string]string {

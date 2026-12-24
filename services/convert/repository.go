@@ -9,6 +9,7 @@ import (
 
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
+	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
@@ -75,6 +76,7 @@ func innerToRepo(ctx context.Context, repo *repo_model.Repository, permissionInR
 			AllowOnlyContributorsToTrackTime: config.AllowOnlyContributorsToTrackTime,
 			EnableIssueDependencies:          config.EnableDependencies,
 			CreationRestriction:              new(config.CreationRestriction),
+			EnableQuestions:                  new(config.EnableQuestions),
 		}
 	} else if unit, err := repo.GetUnit(ctx, unit_model.TypeExternalTracker); err == nil {
 		config := unit.ExternalTrackerConfig()
@@ -84,6 +86,15 @@ func innerToRepo(ctx context.Context, repo *repo_model.Repository, permissionInR
 			ExternalTrackerFormat:        config.ExternalTrackerFormat,
 			ExternalTrackerStyle:         config.ExternalTrackerStyle,
 			ExternalTrackerRegexpPattern: config.ExternalTrackerRegexpPattern,
+		}
+	}
+	openIssues := repo.NumOpenIssues
+	if internalTracker != nil && openIssues > 0 {
+		questions, err := issues_model.GetQuestionStats(ctx, repo.ID)
+		if err != nil {
+			log.Error("GetQuestionStats: %v", err)
+		} else {
+			openIssues -= int(questions.Open)
 		}
 	}
 	hasWiki := false
@@ -229,7 +240,7 @@ func innerToRepo(ctx context.Context, repo *repo_model.Repository, permissionInR
 		Forks:                           repo.NumForks,
 		Watchers:                        repo.NumWatches,
 		BranchCount:                     int(branchCount),
-		OpenIssues:                      repo.NumOpenIssues,
+		OpenIssues:                      openIssues,
 		OpenPulls:                       repo.NumOpenPulls,
 		Releases:                        int(numReleases),
 		DefaultBranch:                   repo.DefaultBranch,

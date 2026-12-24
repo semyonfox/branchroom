@@ -76,7 +76,7 @@ func SearchRecipes(ctx context.Context, opts *RecipeSearchOptions) ([]string, er
 		From("package_file").
 		InnerJoin("package_version", "package_version.id = package_file.version_id").
 		InnerJoin("package", "package.id = package_version.package_id").
-		Where(cond)
+		Where(cond.And(packages.VisibleCond(ctx)))
 
 	results := make([]struct {
 		Name    string

@@ -31,3 +31,29 @@ test('bulk actions require a selection and closing requires a reason', () => {
   expect(availableCommands()).toBe(0);
   document.body.replaceChildren();
 });
+
+test('keys act on the focused row, and Enter stays with a focused link', () => {
+  document.body.innerHTML = `<a id="elsewhere" href="#elsewhere">Elsewhere</a><form class="forge-inbox-form">
+    <div class="forge-inbox-bulk tw-hidden">
+      <button type="submit" name="action" value="assign" disabled>Assign to me</button>
+      <select name="reason"><option value="">Choose</option></select>
+    </div>
+    <article class="forge-inbox-row" tabindex="-1"><input type="checkbox" name="items" value="1"><a class="forge-inbox-primary" href="#one">Read</a></article>
+    <article class="forge-inbox-row" tabindex="-1"><input type="checkbox" name="items" value="2"><a class="forge-inbox-primary" href="#two">Read</a></article>
+  </form>`;
+  initInbox();
+  const press = (el: Element, key: string) => el.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true}));
+  expect(press(document.querySelector('#elsewhere')!, 'Enter')).toBe(true); // not cancelled, so the browser follows the link
+  const submitted: string[] = [];
+  document.querySelector('form')!.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const data = new FormData(event.target as HTMLFormElement, event.submitter);
+    expect(data.get('items')).toBe('2');
+    submitted.push(event.submitter!.getAttribute('value')!);
+  });
+  press(document.body, 'a');
+  expect(submitted).toEqual([]);
+  press(document.querySelectorAll('.forge-inbox-row')[1], 'a');
+  expect(submitted).toEqual(['assign']);
+  document.body.replaceChildren();
+});

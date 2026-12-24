@@ -18,39 +18,31 @@ import (
 	inbox_service "gitea.dev/services/inbox"
 )
 
+// Inbox shows one view of the inbox. Home shows what needs the user together with the rest, so without a view it goes there
 func Inbox(ctx *context.Context) {
-	result, err := inbox_service.GetViews(ctx, ctx.Doer)
+	view := ctx.FormString("view")
+	if view == "" {
+		ctx.Redirect(setting.AppSubURL + "/")
+		return
+	}
+	renderInbox(ctx, view)
+}
+
+func renderInbox(ctx *context.Context, view string) {
+	if ctx.DoerNeedTwoFactorAuth() {
+		ctx.Redirect(setting.AppSubURL + "/")
+		return
+	}
+	result, err := inbox_service.GetView(ctx, ctx.Locale, ctx.Doer, view)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	view := ctx.FormString("view")
-	if view == "" {
-		view = "needs"
-	}
-	found := false
-	var busiest api.InboxGroup
-	for _, group := range result.Groups {
-		if group.Kind == "triage" && !result.CanTriage {
-			continue
-		}
-		if group.Kind != view && group.Count > busiest.Count {
-			busiest = group
-		}
-		if group.Kind == view {
-			ctx.Data["InboxItems"] = group.Items
-			found = true
-		}
-	}
-	if !found {
-		ctx.NotFound()
-		return
-	}
-	ctx.Data["InboxBusiest"] = busiest
 	ctx.Data["PageIsDashboard"] = true
 	ctx.Data["Title"] = ctx.Locale.TrString("inbox.title")
 	ctx.Data["Inbox"] = result
 	ctx.Data["InboxView"] = view
+	ctx.Data["InboxViews"] = inbox_service.Views
 	ctx.HTML(http.StatusOK, templates.TplName("user/inbox/page"))
 }
 
@@ -59,10 +51,12 @@ func InboxAction(ctx *context.Context) {
 		ctx.HTTPError(http.StatusBadRequest)
 		return
 	}
-	ids := ctx.Req.PostForm["items"]
+	view := ctx.FormString("view")
+	// on Home the same item can be in two sections
+	ids := slices.Compact(slices.Sorted(slices.Values(ctx.Req.PostForm["items"])))
 	if len(ids) == 0 || len(ids) > 100 {
 		ctx.Flash.Error(ctx.Locale.TrString("inbox.select_items"))
-		ctx.Redirect(setting.AppSubURL + "/inbox")
+		ctx.Redirect(string(templates.QueryBuild(setting.AppSubURL+"/inbox", "view", view)))
 		return
 	}
 	opts := api.InboxStateOptions{Action: ctx.FormString("action"), Reason: ctx.FormString("reason")}
@@ -79,9 +73,12 @@ func InboxAction(ctx *context.Context) {
 		}
 		opts.Items = append(opts.Items, id)
 	}
-	results := inbox_service.Apply(ctx, ctx.Doer, opts)
-	ctx.Data["InboxResults"] = results
-	Inbox(ctx)
+	ctx.Data["InboxResults"] = inbox_service.Apply(ctx, ctx.Locale, ctx.Doer, opts)
+	if view == "" {
+		Home(ctx)
+		return
+	}
+	renderInbox(ctx, view)
 }
 
 // ADR-0001
@@ -99,7 +96,7 @@ func InboxNext(ctx *context.Context) {
 		ctx.Redirect(back)
 		return
 	}
-	items, found, err := inbox_service.Queue(ctx, ctx.Doer, view)
+	items, found, err := inbox_service.Queue(ctx, ctx.Locale, ctx.Doer, view)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return

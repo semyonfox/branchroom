@@ -32,7 +32,7 @@ type VerifyReceiveSessionPushRequest struct {
 	BearerSecret []byte
 	Updates      []byte
 	Quarantine   branchroom_module.ReceiveQuarantineValues
-	AllowSecrets bool
+	AllowSecrets string // the reason the pusher gave
 }
 
 func VerifyReceiveSessionPush(ctx context.Context, request VerifyReceiveSessionPushRequest) error {
@@ -44,7 +44,7 @@ type verifyClaimedReceiveRequest struct {
 	BearerSecret []byte
 	Updates      []byte
 	Quarantine   branchroom_module.ReceiveQuarantineValues
-	AllowSecrets bool
+	AllowSecrets string // the reason the pusher gave
 }
 
 type receiveVerification struct {
@@ -114,7 +114,7 @@ func verifyClaimedReceive(ctx context.Context, request verifyClaimedReceiveReque
 	if scanEnabled && parseErr == nil && policyErr == nil {
 		scanStoreID, findings, scanErr = scanReceiveSecrets(ctx, initial, updates, request.Quarantine)
 	}
-	bypass := request.AllowSecrets && setting.SecretScanning.AllowBypass
+	reason := secret_service.BypassReason(request.AllowSecrets)
 	branches := make([]string, 0, len(updates))
 	for _, update := range updates {
 		branches = append(branches, strings.TrimPrefix(update.Ref, "refs/heads/"))
@@ -197,9 +197,13 @@ func verifyClaimedReceive(ctx context.Context, request verifyClaimedReceiveReque
 			return completeReceiveSessionDenied(txCtx, session.ID)
 		}
 		if len(findings) > 0 || scanErr != nil {
-			if !bypass {
+			agent, err := branchroom_model.GetAgentAction(txCtx, "receive", session.ID)
+			if err != nil {
+				return receiveVerification{}, err
+			}
+			if agent != nil || reason == "" || !setting.SecretScanning.AllowBypass {
 				denied, err := completeReceiveSessionDenied(txCtx, session.ID)
-				denied.rejection = private.BranchroomPushProtectionError(secret_service.PushProtectionMessage(target, findings, scanErr, setting.SecretScanning.AllowBypass))
+				denied.rejection = private.BranchroomPushProtectionError(secret_service.PushProtectionMessage(target, findings, scanErr, secret_service.BypassHint(agent != nil)))
 				return denied, err
 			}
 			repo, err := repo_model.GetRepositoryByID(txCtx, session.RepoID)
@@ -210,7 +214,7 @@ func verifyClaimedReceive(ctx context.Context, request verifyClaimedReceiveReque
 			if err != nil {
 				return receiveVerification{}, err
 			}
-			if err := secret_service.RecordPushBypass(txCtx, actor.Name, repo.FullName(), "restricted branch "+target, findings, scanErr); err != nil {
+			if err := secret_service.RecordPushBypass(txCtx, actor.Name, repo.FullName(), "restricted branch "+target, reason, findings, scanErr); err != nil {
 				log.Error("record restricted secret scan bypass for repository %d: %v", session.RepoID, err)
 				return receiveVerification{}, err
 			}

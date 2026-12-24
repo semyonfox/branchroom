@@ -95,6 +95,17 @@ type Issue struct {
 	ParentIssue      *IssueRef         `json:"parent_issue,omitempty"`
 	// custom field values that are set
 	Fields []*IssueFieldValue `json:"fields,omitempty"`
+	// only set when the issue is a question
+	Question *IssueQuestion `json:"question,omitempty"`
+}
+
+// IssueQuestion tells whether a question has an accepted answer
+// swagger:model
+type IssueQuestion struct {
+	// id of the comment marked as the answer, 0 when there is none
+	AnswerCommentID int64 `json:"answer_comment_id"`
+	// swagger:strfmt date-time
+	Answered *time.Time `json:"answered_at,omitempty"`
 }
 
 // SubIssuesSummary reports child issue completion counts for a parent issue.
@@ -170,6 +181,8 @@ type CreateIssueOption struct {
 	IssueType   string  `json:"issue_type,omitempty"`
 	RecurRule   string  `json:"recur_rule,omitempty"`
 	StartDate   string  `json:"start_date,omitempty"`
+	// ask a question instead of opening an ordinary issue
+	IsQuestion bool `json:"is_question,omitempty"`
 }
 
 // EditIssueOption options for editing an issue
@@ -188,6 +201,10 @@ type EditIssueOption struct {
 	// swagger:strfmt date-time
 	Deadline       optional.Option[*string] `json:"due_date,omitzero"`
 	RemoveDeadline *bool                    `json:"unset_due_date"`
+	// turn the issue into a question, or a question into an ordinary issue
+	IsQuestion *bool `json:"is_question,omitempty"`
+	// id of the comment that answers the question, 0 removes the mark
+	AnswerCommentID *int64 `json:"answer_comment_id,omitempty"`
 	// The current version of the issue content to detect conflicts during editing
 	ContentVersion *int    `json:"content_version"`
 	Priority       *int    `json:"priority,omitempty"`

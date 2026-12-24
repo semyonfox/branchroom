@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"gitea.dev/modules/private"
 	"gitea.dev/modules/secretscan"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/util"
 )
 
 const (
@@ -28,6 +30,7 @@ const (
 	pushScanTimeout   = 30 * time.Second
 	maxUTF16BlobBytes = 1024 * 1024 // larger binaries are not opened to look for a UTF-16 BOM
 	maxFindings       = 5
+	maxBypassReason   = 300
 	findingsLimitNote = "Only the first five matches are shown. There may be more."
 )
 
@@ -193,7 +196,7 @@ func (b *patchBudget) Read(buf []byte) (int, error) {
 }
 
 // PushProtectionMessage describes the scan outcome without returning complete credentials.
-func PushProtectionMessage(target string, findings []secretscan.Finding, incomplete error, allowBypass bool) string {
+func PushProtectionMessage(target string, findings []secretscan.Finding, incomplete error, wayOut string) string {
 	var msg strings.Builder
 	if incomplete != nil {
 		fmt.Fprintf(&msg, "Update to %s rejected because %s. Retry or split the update into smaller pushes.\n", target, incomplete)
@@ -201,7 +204,7 @@ func PushProtectionMessage(target string, findings []secretscan.Finding, incompl
 		fmt.Fprintf(&msg, "Update to %s rejected because it adds what look like secrets.\n", target)
 	}
 	for _, f := range findings {
-		fmt.Fprintf(&msg, "  %s in %s, commit %s: %s\n", f.Kind, f.Path, f.Commit[:min(len(f.Commit), 10)], f.Redacted)
+		fmt.Fprintf(&msg, "  %s in %s:%d, commit %s: %s\n", f.Kind, f.Path, f.Line, f.Commit[:min(len(f.Commit), 10)], f.Redacted)
 	}
 	if len(findings) >= maxFindings {
 		msg.WriteString(findingsLimitNote + "\n")
@@ -209,24 +212,43 @@ func PushProtectionMessage(target string, findings []secretscan.Finding, incompl
 	if len(findings) > 0 {
 		msg.WriteString("Remove any real secrets from the commits and revoke them.\n")
 	}
-	if allowBypass {
-		msg.WriteString("After reviewing the commits, you can retry the push with -o " + private.GitPushOptionAllowSecrets + "=true. The bypass requires a site admin notice.")
-	}
+	msg.WriteString(wayOut)
 	return strings.TrimSpace(msg.String())
 }
 
+// BypassReason returns why the pusher wants the push let through, or "" when the option gives no reason.
+func BypassReason(option string) string {
+	reason := strings.Join(strings.Fields(option), " ")
+	if _, err := strconv.ParseBool(reason); err == nil {
+		return ""
+	}
+	return util.TruncateRunes(reason, maxBypassReason)
+}
+
+// BypassHint tells a refused pusher how a false alarm gets through. Agents never can, a person has to push it.
+func BypassHint(agent bool) string {
+	switch {
+	case !setting.SecretScanning.AllowBypass:
+		return ""
+	case agent:
+		return "An agent can't let this through. If it is a false alarm, ask a person to check these lines and push the commits themselves."
+	default:
+		return "If it is a false alarm, push from Git and say why with -o " + private.GitPushOptionAllowSecrets + "=\"this is a test key\". The site admins see the reason."
+	}
+}
+
 // RecordPushBypass leaves a site-admin notice containing only redacted matches.
-func RecordPushBypass(ctx context.Context, username, repoName, target string, findings []secretscan.Finding, incomplete error) error {
+func RecordPushBypass(ctx context.Context, username, repoName, target, reason string, findings []secretscan.Finding, incomplete error) error {
 	var desc strings.Builder
 	fmt.Fprintf(&desc, "%s bypassed secret push protection on %s, %s:", username, repoName, target)
 	if incomplete != nil {
 		fmt.Fprintf(&desc, " %s;", incomplete)
 	}
 	for _, f := range findings {
-		fmt.Fprintf(&desc, " %s in %s (%s), commit %.10s;", f.Kind, f.Path, f.Redacted, f.Commit)
+		fmt.Fprintf(&desc, " %s in %s:%d (%s), commit %.10s;", f.Kind, f.Path, f.Line, f.Redacted, f.Commit)
 	}
 	if len(findings) >= maxFindings {
 		desc.WriteString(" " + findingsLimitNote)
 	}
-	return system_model.CreateNotice(ctx, system_model.NoticeRepository, strings.TrimSuffix(desc.String(), ";"))
+	return system_model.CreateNotice(ctx, system_model.NoticeRepository, strings.TrimSuffix(desc.String(), ";")+". Reason given: "+reason)
 }

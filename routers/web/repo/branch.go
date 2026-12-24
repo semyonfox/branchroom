@@ -90,6 +90,10 @@ func Branches(ctx *context.Context) {
 	ctx.Data["DefaultBranchBranch"] = defaultBranchOptional
 	pager := context.NewPagerBuilder(ctx).TotalCount(branchesCount).PerPageLimit(pageSize).CurPage(page).Build()
 	ctx.Data["Page"] = pager
+	preparePrivateBranches(ctx)
+	if ctx.Written() {
+		return
+	}
 	ctx.HTML(http.StatusOK, tplBranch)
 }
 

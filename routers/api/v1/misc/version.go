@@ -23,3 +23,8 @@ func Version(ctx *context.APIContext) {
 	//     "$ref": "#/responses/ServerVersion"
 	ctx.JSON(http.StatusOK, &structs.ServerVersion{Version: setting.APIVersion(), ProductVersion: setting.AppVer})
 }
+
+// Meta exists because GitHub clients, like github/codeql-action, ask it which kind of server they talk to
+func Meta(ctx *context.APIContext) {
+	ctx.JSON(http.StatusOK, map[string]any{})
+}

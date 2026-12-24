@@ -8,12 +8,16 @@ import (
 
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
+	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	notify_service "gitea.dev/services/notify"
 )
 
 // ChangeContent changes issue content, as the given user.
 func ChangeContent(ctx context.Context, issue *issues_model.Issue, doer *user_model.User, content string, contentVersion int) error {
+	if err := repo_model.CheckGitHubActor(ctx, issue.RepoID, doer.ID); err != nil {
+		return err
+	}
 	if err := issue.LoadRepo(ctx); err != nil {
 		return err
 	}

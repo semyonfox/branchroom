@@ -1,0 +1,98 @@
+{{template "base/head" .}}
+{{$f := .PlanningFilters}}
+<div role="main" aria-label="{{.Title}}" class="page-content forge-planning">
+	<div class="ui container">
+		{{template "base/alert" .}}
+		<div class="flex-text-block tw-justify-between tw-flex-wrap">
+			<h1 class="tw-m-0">{{ctx.Locale.Tr "planning.title"}}</h1>
+			<nav class="ui tiny compact menu" aria-label="{{ctx.Locale.Tr "planning.title"}}">
+				<a class="{{if not .ShowPlanningMilestones}}active {{end}}item" href="{{QueryBuild (print "?" .CurrentQuery) "view" NIL "page" NIL "q" NIL}}" {{if not .ShowPlanningMilestones}}aria-current="page"{{end}}>{{svg "octicon-table" 14}} {{ctx.Locale.Tr "issues"}}</a>
+				<a class="{{if .ShowPlanningMilestones}}active {{end}}item" href="{{QueryBuild (print "?" .CurrentQuery) "view" "milestones" "page" NIL "q" NIL "milestone" NIL}}" {{if .ShowPlanningMilestones}}aria-current="page"{{end}}>{{svg "octicon-milestone" 14}} {{ctx.Locale.Tr "milestones"}}</a>
+			</nav>
+		</div>
+
+		<div class="task-saved-views-bar tw-my-3">
+			{{range $view := .PlanningViews}}
+				<span class="task-saved-view-pill{{if and $view.Query (eq $.CurrentQuery $view.Query)}} is-active{{end}}">
+					<a href="{{AppSubUrl}}/planning{{if $view.Query}}{{QueryBuild (print "?" $view.Query)}}{{end}}" class="muted" data-palette-action="{{ctx.Locale.Tr "repo.issues.saved_views"}}: {{$view.Name}}">{{$view.Name}}</a>
+					<form method="post" action="{{AppSubUrl}}/planning/views/{{$view.ID}}/delete" class="tw-inline">
+						<button type="submit" class="task-saved-view-del btn" aria-label="{{ctx.Locale.Tr "repo.issues.delete_view"}}: {{$view.Name}}">{{svg "octicon-x" 12}}</button>
+					</form>
+				</span>
+			{{end}}
+			<details class="task-save-view-details">
+				<summary class="ui mini basic button">{{svg "octicon-bookmark" 12}} {{ctx.Locale.Tr "repo.issues.save_view"}}</summary>
+				<form method="post" action="{{AppSubUrl}}/planning/views" class="task-save-view-form ui form">
+					<input type="hidden" name="query" value="{{.CurrentQuery}}" class="js-saved-view-query">
+					<input type="text" name="name" required maxlength="80" aria-label="{{ctx.Locale.Tr "repo.issues.save_view_name"}}" placeholder="{{ctx.Locale.Tr "repo.issues.save_view_name"}}">
+					<button type="submit" class="ui tiny primary button">{{ctx.Locale.Tr "save"}}</button>
+				</form>
+			</details>
+		</div>
+
+		<form method="get" class="forge-planning-filters">
+			{{if .ShowPlanningMilestones}}<input type="hidden" name="view" value="milestones">{{else}}<input type="hidden" name="columns" value="{{.PlanningColumns}}">{{end}}
+			<label>{{if .ShowPlanningMilestones}}{{ctx.Locale.Tr "repo.issues.table.milestone"}}{{else}}{{ctx.Locale.Tr "repo.issues.table.title"}}{{end}}<input type="search" name="q" value="{{$f.q}}"></label>
+			<label>{{ctx.Locale.Tr "repository"}}<input type="search" name="repo" value="{{$f.repo}}" placeholder="{{ctx.Locale.Tr "planning.repo_hint"}}"></label>
+			{{if not .ShowPlanningMilestones}}
+				<label>{{ctx.Locale.Tr "repo.issues.table.milestone"}}<input type="search" name="milestone" value="{{$f.milestone}}"></label>
+				<label>{{ctx.Locale.Tr "repo.issues.table.assignees"}}
+					<select name="assignee">
+						<option value="">{{ctx.Locale.Tr "planning.anyone"}}</option>
+						<option value="me" {{if eq $f.assignee "me"}}selected{{end}}>{{ctx.Locale.Tr "planning.me"}}</option>
+						<option value="none" {{if eq $f.assignee "none"}}selected{{end}}>{{ctx.Locale.Tr "planning.nobody"}}</option>
+					</select>
+				</label>
+			{{end}}
+			<label>{{ctx.Locale.Tr "repo.issues.table.state"}}
+				<select name="state">
+					<option value="open">{{ctx.Locale.Tr "repo.issues.open_title"}}</option>
+					<option value="closed" {{if eq $f.state "closed"}}selected{{end}}>{{ctx.Locale.Tr "repo.issues.closed_title"}}</option>
+					<option value="all" {{if eq $f.state "all"}}selected{{end}}>{{ctx.Locale.Tr "planning.all_states"}}</option>
+				</select>
+			</label>
+			{{if not .ShowPlanningMilestones}}
+				<label>{{ctx.Locale.Tr "repo.issues.filter_sort"}}
+					<select name="sort">
+						{{range $sort := .PlanningSorts}}<option value="{{$sort}}" {{if eq $f.sort $sort}}selected{{end}}>{{ctx.Locale.Tr (printf "planning.sort_%s" $sort)}}</option>{{end}}
+					</select>
+				</label>
+			{{end}}
+			<label>{{ctx.Locale.Tr "planning.scope"}}
+				<select name="scope">
+					<option value="">{{ctx.Locale.Tr "planning.scope_yours"}}</option>
+					<option value="all" {{if eq $f.scope "all"}}selected{{end}}>{{ctx.Locale.Tr "planning.scope_all"}}</option>
+				</select>
+			</label>
+			<button type="submit" class="ui small button">{{ctx.Locale.Tr "planning.apply"}}</button>
+		</form>
+
+		{{if .ShowPlanningMilestones}}
+			<ul class="forge-planning-milestones">
+				{{range $group := .PlanningMilestones}}
+					<li>
+						<div class="flex-text-block tw-justify-between tw-flex-wrap">
+							<h2>{{svg "octicon-milestone"}} <a href="{{AppSubUrl}}/planning{{QueryBuild "?" "milestone" $group.Name "repo" $f.repo "scope" $f.scope "state" $f.state}}">{{$group.Name}}</a></h2>
+							<span class="text light-2">{{if $group.Due}}{{ctx.Locale.Tr "planning.due" (DateUtils.AbsoluteShort $group.Due)}} · {{end}}{{ctx.Locale.Tr "planning.progress" $group.Closed $group.Open}}</span>
+						</div>
+						<progress value="{{$group.Percent}}" max="100" aria-label="{{$group.Name}}">{{$group.Percent}}%</progress>
+						<ul>
+							{{range $m := $group.Milestones}}
+								<li><a href="{{$m.Repo.Link}}/milestone/{{$m.ID}}">{{$m.Repo.FullName}}</a> <span class="text light-2">{{ctx.Locale.Tr "planning.progress" $m.NumClosedIssues $m.NumOpenIssues}}</span></li>
+							{{end}}
+						</ul>
+					</li>
+				{{else}}
+					<li class="forge-inbox-empty">{{ctx.Locale.Tr "planning.no_milestones"}}</li>
+				{{end}}
+			</ul>
+		{{else if .IssueTableProps.Rows}}
+			<p class="text light-2">{{ctx.Locale.TrN .PlanningTotal "planning.count_one" "planning.count_many" .PlanningTotal}}</p>
+			<div id="issue-table" class="issue-table-root" data-global-init="initIssueTable" data-props="{{JsonUtils.EncodeToString .IssueTableProps}}"></div>
+			{{template "base/paginate" .}}
+		{{else}}
+			<div class="forge-inbox-empty">{{ctx.Locale.Tr "planning.no_issues"}}</div>
+		{{end}}
+	</div>
+</div>
+{{template "base/footer" .}}

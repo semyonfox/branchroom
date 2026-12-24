@@ -21,6 +21,7 @@ import (
 	"gitea.dev/modules/container"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/glob"
+	"gitea.dev/modules/util"
 )
 
 // RequiredContextMatcher matches check names against a required status check pattern.
@@ -133,6 +134,10 @@ func GetPullRequestCommitStatusState(ctx context.Context, pr *issues_model.PullR
 	}
 	if err != nil {
 		return "", err
+	}
+
+	if pr.ApprovedHeadCommitID != "" && pr.ApprovedHeadCommitID != sha { // the statuses must be of the commit that gets merged
+		return "", util.ErrorWrap(ErrNotReadyToMerge, "The latest push is still being processed")
 	}
 
 	if err := pr.LoadBaseRepo(ctx); err != nil {

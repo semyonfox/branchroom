@@ -9,7 +9,6 @@ import (
 	"fmt"
 
 	audit_model "gitea.dev/models/audit"
-	branchroom_model "gitea.dev/models/branchroom"
 	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/git"
@@ -88,9 +87,7 @@ func PostReceive(ctx context.Context, opts *ReceiveOptions) []private.HookPostRe
 
 func postReceiveRecordPush(ctx context.Context, opts *ReceiveOptions) {
 	for i, ref := range opts.RefFullNames {
-		if err := branchroom_model.RecordPushReceipt(ctx, opts.UserExtDoerData, opts.Repo.ID, string(ref), opts.OldCommitIDs[i], opts.NewCommitIDs[i]); err != nil {
-			log.Error("record agent push receipt: %v", err)
-		}
+		recordAgentPush(ctx, opts, i)
 		audit.RecordAs(ctx, opts.Doer, audit_model.RepositoryGitPush, opts.Repo,
 			"ref", string(ref), "old_commit", opts.OldCommitIDs[i], "new_commit", opts.NewCommitIDs[i])
 	}

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"gitea.dev/modules/json"
+	"gitea.dev/modules/lfs"
 	lfslock "gitea.dev/modules/structs"
 
 	"github.com/charmbracelet/git-lfs-transfer/transfer"
@@ -37,7 +38,13 @@ func newGiteaLockBackend(g *GiteaBackend) transfer.LockBackend {
 
 // Create implements transfer.LockBackend
 func (g *giteaLockBackend) Create(path, refname string) (transfer.Lock, error) {
-	reqBody := lfslock.LFSLockRequest{Path: path}
+	reqBody := struct {
+		lfslock.LFSLockRequest
+		Ref *lfs.Reference `json:"ref,omitempty"`
+	}{LFSLockRequest: lfslock.LFSLockRequest{Path: path}}
+	if refname != "" {
+		reqBody.Ref = &lfs.Reference{Name: refname}
+	}
 
 	bodyBytes, err := json.Marshal(reqBody)
 	if err != nil {

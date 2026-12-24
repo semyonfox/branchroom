@@ -11,6 +11,9 @@ import {registerAsyncHashChangeListener, removeAsyncHashChangeListener} from '..
 
 const LOCAL_STORAGE_KEY = 'diff_file_tree_visible';
 
+// phones start with the tree closed and don't change what a wide screen remembers
+const isPhone = !window.matchMedia('(min-width: 768px)').matches;
+
 const props = defineProps<{locale: DiffFileTreeLocale}>();
 
 const store = diffTreeStore();
@@ -25,7 +28,7 @@ watch(() => store.activeExtensions, () => {
 
 onMounted(() => {
   // Default to true if unset
-  store.fileTreeIsVisible = localUserSettings.getBoolean(LOCAL_STORAGE_KEY, true);
+  store.fileTreeIsVisible = !isPhone && localUserSettings.getBoolean(LOCAL_STORAGE_KEY, true);
   // while the tree is hidden there is no control to clear a filter restored from the URL
   if (store.fileTreeIsVisible) applyFiltersToFileBoxes(store); else store.activeExtensions = 'all';
   document.querySelector('.diff-toggle-file-tree-button')!.addEventListener('click', toggleVisibility);
@@ -62,7 +65,7 @@ function updateVisibility(visible: boolean) {
     store.activeExtensions = 'all';
     applyFiltersToFileBoxes(store);
   }
-  localUserSettings.setBoolean(LOCAL_STORAGE_KEY, store.fileTreeIsVisible);
+  if (!isPhone) localUserSettings.setBoolean(LOCAL_STORAGE_KEY, store.fileTreeIsVisible);
   updateState(store.fileTreeIsVisible);
 }
 

@@ -1,0 +1,40 @@
+# keeps every npm package, Go module and Docker Hub image a build downloads, see docs/branchroom/package-proxy.md
+services:
+  npm:
+    image: verdaccio/verdaccio:7.2.0@sha256:246ec50392b5c89f78fd1b8670d047d264ee1ea392963b1b970309e57ece8b5a
+    restart: unless-stopped
+    ports: ["${BIND:-172.17.0.1}:4873:4873"]
+    volumes:
+      - ./verdaccio.yaml:/verdaccio/conf/config.yaml:ro
+      - npm:/verdaccio/storage
+    mem_limit: 1g
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  go:
+    image: gomods/athens:v0.20.0@sha256:3620ce7230c723bdeac51f112541a659bf44923416b02f69cabf981fd9c0324a
+    restart: unless-stopped
+    ports: ["${BIND:-172.17.0.1}:3000:3000"]
+    environment:
+      ATHENS_STORAGE_TYPE: disk
+      ATHENS_DISK_STORAGE_ROOT: /var/lib/athens
+      ATHENS_NETWORK_MODE: fallback # without the outside, version lists come from what is stored
+    volumes:
+      - go:/var/lib/athens
+    mem_limit: 1g
+
+  docker-hub:
+    image: registry:3.1.5
+    restart: unless-stopped
+    ports: ["${BIND:-172.17.0.1}:5000:5000"]
+    environment:
+      REGISTRY_PROXY_REMOTEURL: https://registry-1.docker.io
+      OTEL_TRACES_EXPORTER: none
+    volumes:
+      - images:/var/lib/registry
+    mem_limit: 1g
+
+volumes:
+  npm:
+  go:
+  images:

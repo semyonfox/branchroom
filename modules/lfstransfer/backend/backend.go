@@ -4,6 +4,7 @@
 package backend
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"fmt"
@@ -181,7 +182,7 @@ func (g *GiteaBackend) Download(oid string, args transfer.Args) (_ io.ReadCloser
 		return nil, 0, transfer.ErrCorruptData
 	}
 	headers := map[string]string{
-		headerAuthorization:     g.authToken,
+		headerAuthorization:     cmp.Or(action.Header[headerAuthorization], g.authToken),
 		headerGiteaInternalAuth: g.internalAuth,
 		headerAccept:            mimeOctetStream,
 	}
@@ -233,7 +234,7 @@ func (g *GiteaBackend) Upload(oid string, size int64, r io.Reader, args transfer
 		return transfer.ErrCorruptData
 	}
 	headers := map[string]string{
-		headerAuthorization:     g.authToken,
+		headerAuthorization:     cmp.Or(action.Header[headerAuthorization], g.authToken),
 		headerGiteaInternalAuth: g.internalAuth,
 		headerContentType:       mimeOctetStream,
 		headerContentLength:     strconv.FormatInt(size, 10),
@@ -281,7 +282,7 @@ func (g *GiteaBackend) Verify(oid string, size int64, args transfer.Args) (trans
 		return transfer.SuccessStatus(), nil
 	}
 	headers := map[string]string{
-		headerAuthorization:     g.authToken,
+		headerAuthorization:     cmp.Or(action.Header[headerAuthorization], g.authToken),
 		headerGiteaInternalAuth: g.internalAuth,
 		headerAccept:            mimeGitLFS,
 		headerContentType:       mimeGitLFS,

@@ -37,6 +37,11 @@
 			{{ctx.Locale.Tr "settings.ssh_gpg_keys"}}
 		</a>
 		{{end}}
+		{{if .GitHubSyncEnabled}}
+		<a class="{{if .PageIsSettingsGitHub}}active {{end}}item" href="{{AppSubUrl}}/user/settings/github">
+			{{ctx.Locale.Tr "settings.github_account"}}
+		</a>
+		{{end}}
 		<div class="header item">{{ctx.Locale.Tr "forge.automation"}}</div>
 		{{if .EnableActions}}
 		<details class="item" {{if or .PageIsUserSettingsActionsGeneral .PageIsSharedSettingsRunners .PageIsSharedSettingsRunnerGroups .PageIsSharedSettingsSecrets .PageIsSharedSettingsVariables .PageIsSharedSettingsScopedWorkflows}}open{{end}}>

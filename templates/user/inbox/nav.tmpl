@@ -1,0 +1,14 @@
+{{$inbox := .Inbox}}{{$current := .InboxView}}{{$data := .PageGlobalData}}
+{{$unread := call $data.GetNotificationUnreadCount}}
+<nav class="forge-inbox-views" aria-label="{{ctx.Locale.Tr "inbox.views"}}">
+	<a href="{{AppSubUrl}}/" {{if not $current}}aria-current="page"{{end}}><span>{{ctx.Locale.Tr "inbox.home"}}</span></a>
+	{{range $view := .InboxViews}}
+		{{if or (ne $view "triage") $inbox.CanTriage}}
+			<a href="{{AppSubUrl}}/inbox?view={{$view}}" {{if eq $current $view}}aria-current="page"{{end}}>
+				<span>{{ctx.Locale.Tr (printf "inbox.view_%s" $view)}}</span>
+				{{if eq $view "needs"}}<span>{{call $data.GetInboxNeedsCount}}</span>{{end}}
+				{{if eq $view "updates"}}<span class="notification_count{{if not $unread}} tw-hidden{{end}}">{{$unread}}</span>{{end}}
+			</a>
+		{{end}}
+	{{end}}
+</nav>

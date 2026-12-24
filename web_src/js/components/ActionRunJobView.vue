@@ -338,12 +338,16 @@ async function loadJob(force = false) {
     if (stepsChanged) resetStepsLogs(previousSteps);
     const jobLogs = stepsChanged ? [] : runJobResp.logs.stepsLog ?? [];
 
+    // open the step that failed, unless the link points at a line
+    const isFirstLoad = !currentJobStepsStates.value.length;
+    const failedStep = isFirstLoad && !window.location.hash ? currentJob.value.steps.findIndex((step) => step.status === 'failure') : -1;
+
     // sync the currentJobStepsStates to store the job step states
     for (let i = 0; i < currentJob.value.steps.length; i++) {
       const autoExpand = optionAlwaysExpandRunning.value && currentJob.value.steps[i].status === 'running';
       if (!currentJobStepsStates.value[i]) {
         // initial states for job steps
-        currentJobStepsStates.value[i] = {cursor: null, expanded: autoExpand, manuallyCollapsed: false};
+        currentJobStepsStates.value[i] = {cursor: null, expanded: autoExpand || i === failedStep, manuallyCollapsed: false};
       } else {
         // if the step is not manually collapsed by user, then auto-expand it if option is enabled
         if (autoExpand && !currentJobStepsStates.value[i].manuallyCollapsed) {
@@ -383,7 +387,7 @@ async function loadJob(force = false) {
     }
 
     // even if the run is done, we still need to load more data if the steps changed
-    if (run.value.done && !stepsChanged) stopPollingCurrentRun();
+    if (run.value.done && !stepsChanged && failedStep < 0) stopPollingCurrentRun();
   });
 }
 
@@ -505,7 +509,12 @@ async function hashChangeListener() {
     <div class="job-step-section" v-for="(jobStep, stepIdx) in currentJob.steps" :key="stepIdx">
       <div
         class="job-step-summary"
+        :role="isExpandable(jobStep.status) ? 'button' : undefined"
+        :tabindex="isExpandable(jobStep.status) ? 0 : undefined"
+        :aria-expanded="isExpandable(jobStep.status) ? currentJobStepsStates[stepIdx].expanded : undefined"
         @click.stop="isExpandable(jobStep.status) && toggleStepLogs(stepIdx)"
+        @keydown.enter.self.prevent="isExpandable(jobStep.status) && toggleStepLogs(stepIdx)"
+        @keydown.space.self.prevent="isExpandable(jobStep.status) && toggleStepLogs(stepIdx)"
         :class="[currentJobStepsStates[stepIdx].expanded ? 'selected' : '', isExpandable(jobStep.status) && 'step-expandable']"
       >
         <!-- If the job is done and the job step log is loaded for the first time, show the loading icon

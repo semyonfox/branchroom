@@ -15,7 +15,7 @@ import (
 
 // SearchVersions gets all versions of packages matching the search options
 func SearchVersions(ctx context.Context, opts *packages_model.PackageSearchOptions) ([]*packages_model.PackageVersion, int64, error) {
-	cond := toConds(opts)
+	cond := toConds(opts).And(packages_model.VisibleCond(ctx))
 
 	e := db.GetEngine(ctx)
 
@@ -49,7 +49,7 @@ func SearchVersions(ctx context.Context, opts *packages_model.PackageSearchOptio
 // CountPackages counts all packages matching the search options
 func CountPackages(ctx context.Context, opts *packages_model.PackageSearchOptions) (int64, error) {
 	return db.GetEngine(ctx).
-		Where(toConds(opts)).
+		Where(toConds(opts).And(packages_model.VisibleCond(ctx))).
 		Count(&packages_model.Package{})
 }
 

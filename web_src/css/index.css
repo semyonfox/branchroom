@@ -86,12 +86,15 @@
 @import "./admin.css";
 @import "./explore.css";
 @import "./review.css";
+@import "./findings.css";
 @import "./actions.css";
 
 @import "./forge/chrome.css";
 @import "./forge/repo-home.css";
 @import "./forge/home.css";
 @import "./forge/issue.css";
+@import "./forge/conflicts.css";
+@import "./forge/questions.css";
 @import "./forge/inbox.css";
 @import "./forge/tasks.css";
 @import "./forge/palette.css";

@@ -6,6 +6,7 @@ package taskagent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path"
 	"strconv"
@@ -14,6 +15,7 @@ import (
 
 	"gitea.dev/actionslib/pkg/model"
 	actions_model "gitea.dev/models/actions"
+	audit_model "gitea.dev/models/audit"
 	auth_model "gitea.dev/models/auth"
 	branchroom_model "gitea.dev/models/branchroom"
 	"gitea.dev/models/db"
@@ -31,6 +33,7 @@ import (
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 	actions_service "gitea.dev/services/actions"
+	"gitea.dev/services/audit"
 )
 
 // tokenLifetime bounds how long an agent can act after it claims its token
@@ -62,7 +65,19 @@ func Connect(ctx context.Context, repo *repo_model.Repository, doer *user_model.
 		return nil, util.NewInvalidArgumentErrorf("give %s write access to issues first", bot.Name)
 	}
 	agent := &branchroom_model.TaskAgent{RepoID: repo.ID, UserID: bot.ID, WorkflowID: workflowID, Ref: strings.TrimSpace(ref), CreatedByID: doer.ID}
-	return agent, branchroom_model.CreateTaskAgent(ctx, agent)
+	if err := branchroom_model.CreateTaskAgent(ctx, agent); err != nil {
+		return nil, err
+	}
+	audit.RecordAs(ctx, doer, audit_model.TaskAgentConnect, repo, "agent", bot.Name, "workflow", workflowID)
+	return agent, nil
+}
+
+func Disconnect(ctx context.Context, repo *repo_model.Repository, doer *user_model.User, agent *branchroom_model.TaskAgent) error {
+	if err := branchroom_model.DeleteTaskAgent(ctx, agent); err != nil {
+		return err
+	}
+	audit.RecordAs(ctx, doer, audit_model.TaskAgentDisconnect, repo, "agent", agentName(ctx, agent))
+	return nil
 }
 
 // mayStart refuses bots, agent accounts and agent tokens, so an agent never starts another run itself
@@ -115,6 +130,7 @@ func Start(ctx context.Context, doer *user_model.User, issue *issues_model.Issue
 	if err != nil || run == nil {
 		return err
 	}
+	audit.RecordAs(ctx, doer, audit_model.TaskAgentStart, issue.Repo, "agent", agentName(ctx, agent), "issue", issue.Index)
 	dispatch(ctx, doer, issue, agent, run)
 	return nil
 }
@@ -126,12 +142,18 @@ func insertRun(ctx context.Context, run *branchroom_model.AgentRun) error {
 // dispatch passes only numbers to the workflow, issue text never becomes a workflow input
 func dispatch(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, agent *branchroom_model.TaskAgent, run *branchroom_model.AgentRun) {
 	runID, err := dispatchWorkflow(ctx, doer, issue, agent, run)
+	// someone may cancel while the workflow starts, that decision stands
+	active := []branchroom_model.AgentRunStatus{branchroom_model.AgentRunQueued, branchroom_model.AgentRunWorking, branchroom_model.AgentRunNeedsInput}
 	if err != nil {
 		run.Status, run.Message = branchroom_model.AgentRunFailed, truncate("could not start the workflow: "+err.Error())
-		_, err = branchroom_model.UpdateAgentRun(ctx, run, nil, "status", "message")
+		_, err = branchroom_model.UpdateAgentRun(ctx, run, active, "status", "message")
 	} else {
 		run.ActionRunID = runID
-		_, err = branchroom_model.UpdateAgentRun(ctx, run, nil, "action_run_id")
+		var stored bool
+		stored, err = branchroom_model.UpdateAgentRun(ctx, run, active, "action_run_id")
+		if err == nil && !stored {
+			err = cancelActionRun(ctx, run)
+		}
 	}
 	if err != nil {
 		log.Error("agent run %d: %v", run.ID, err)
@@ -184,15 +206,22 @@ func stop(ctx context.Context, run *branchroom_model.AgentRun, status branchroom
 	if err != nil || !ok {
 		return ok, err
 	}
-	if err := branchroom_model.RevokeAgentRunToken(ctx, run); err != nil {
-		return true, err
+	// each step stands on its own, a token that can't be revoked is one more reason to stop the workflow
+	revokeErr := branchroom_model.RevokeAgentRunToken(ctx, run)
+	if status != branchroom_model.AgentRunCancelled {
+		return true, revokeErr
 	}
-	if status == branchroom_model.AgentRunCancelled && run.ActionRunID > 0 {
-		if err := cancelActionRun(ctx, run); err != nil {
-			log.Error("cancel workflow run %d: %v", run.ActionRunID, err)
-		}
+	return true, errors.Join(revokeErr, cancelStoredActionRun(ctx, run))
+}
+
+func cancelStoredActionRun(ctx context.Context, run *branchroom_model.AgentRun) error {
+	// the workflow may have been stored after the caller loaded the run
+	current, err := branchroom_model.GetAgentRunByID(ctx, run.ID)
+	if err != nil || current.Attempt != run.Attempt || current.ActionRunID == 0 {
+		return err
 	}
-	return true, nil
+	run.ActionRunID = current.ActionRunID
+	return cancelActionRun(ctx, run)
 }
 
 func cancelActionRun(ctx context.Context, run *branchroom_model.AgentRun) error {
@@ -214,7 +243,26 @@ func Cancel(ctx context.Context, run *branchroom_model.AgentRun, doer *user_mode
 	if err == nil && !ok {
 		return util.NewInvalidArgumentErrorf("the agent is not running")
 	}
+	if ok {
+		recordStop(ctx, run, doer)
+	}
 	return err
+}
+
+func recordStop(ctx context.Context, run *branchroom_model.AgentRun, doer *user_model.User) {
+	issue, err := issues_model.GetIssueByID(ctx, run.IssueID)
+	if err == nil {
+		err = issue.LoadRepo(ctx)
+	}
+	if err != nil {
+		log.Error("recordStop agent run %d: %v", run.ID, err)
+		return
+	}
+	name := "agent"
+	if agent, err := branchroom_model.GetTaskAgentByID(ctx, run.RepoID, run.AgentID); err == nil {
+		name = agentName(ctx, agent)
+	}
+	audit.RecordAs(ctx, doer, audit_model.TaskAgentStop, issue.Repo, "agent", name, "issue", issue.Index)
 }
 
 // Retry starts a finished run, or one waiting for input, again while the agent is still assigned

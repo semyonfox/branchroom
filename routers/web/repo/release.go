@@ -82,6 +82,8 @@ type ReleaseInfo struct {
 	CommitStatuses []*git_model.CommitStatus
 	Reactions      issues_model.ReactionList
 	Contributors   []*user_model.User
+
+	HasChecksums, ChecksumsComplete bool
 }
 
 func getReleaseInfos(ctx *context.Context, releases []*repo_model.Release) ([]*ReleaseInfo, error) {
@@ -198,6 +200,11 @@ func getReleaseInfos(ctx *context.Context, releases []*repo_model.Release) ([]*R
 				user := mentionedUsers[name]
 				return user, user != nil
 			}),
+		}
+
+		if !slices.ContainsFunc(r.Attachments, func(a *repo_model.Attachment) bool { return a.Name == releaseChecksumsFileName }) {
+			content, complete := releaseChecksums(r.Attachments)
+			info.HasChecksums, info.ChecksumsComplete = content != "", complete
 		}
 
 		if canReadCode {

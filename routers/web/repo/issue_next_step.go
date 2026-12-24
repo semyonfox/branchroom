@@ -14,20 +14,24 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/container"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/util"
 	"gitea.dev/services/context"
 	issue_service "gitea.dev/services/issue"
+	pull_service "gitea.dev/services/pull"
 )
 
 type conversationNextInput struct {
-	LinkedIndex                                                                int64
-	Pull, Closed, Merged, Author, Writer, Requested, Draft, Conflict, Checking bool
-	Changes, WaitingReviews, Blocked, CanMerge                                 bool
-	Failing, Pending                                                           int
-	Assignee, AuthorName, FailingURL, QueueURL                                 string
-	Labels                                                                     int
+	LinkedIndex                             int64
+	Pull, Closed, Author, Writer, Requested bool
+	CanMerge                                bool
+	Assignee, QueueURL                      string
+	Labels                                  int
+	Status                                  *pull_service.StatusLine
 }
 
+// conversationNextStep is the viewer's own next action. A pull request's Text is its status line and Key only adds to it
 type conversationNextStep struct {
+	Text                          string
 	Key, Actor, Tone, Action, URL string
 	Count                         int
 	Unresolved                    int
@@ -38,48 +42,56 @@ func issueNextStep(in conversationNextInput) conversationNextStep {
 		return conversationNextStep{Key: "repo.conversation." + key, Actor: actor, Tone: tone, Action: action, URL: url}
 	}
 	switch {
-	case in.Merged:
-		return step("merged", "", "quiet", "", "")
+	case in.Pull:
+		return pullNextStep(in)
 	case in.Closed:
 		return step("closed", "", "quiet", "", "")
-	case in.QueueURL != "":
-		return conversationNextStep{Key: "repo.pulls.merge_queue.queued_title", Tone: "waiting", Action: "repo.pulls.merge_queue.title", URL: in.QueueURL}
-	case !in.Pull && in.LinkedIndex > 0:
+	case in.LinkedIndex > 0:
 		return step("linked_open", "", "waiting", "repo.conversation.view_linked", "")
-	case !in.Pull && in.Assignee != "":
+	case in.Assignee != "":
 		return step("assignee", in.Assignee, "waiting", "", "")
-	case !in.Pull && in.Writer && in.Labels == 0:
+	case in.Writer && in.Labels == 0:
 		return step("triage", "", "yours", "repo.conversation.edit_details", "#conversation-details")
-	case !in.Pull:
-		return step("discussion", "", "waiting", "repo.issues.create_comment", "#comment-form")
-	case in.Author && in.Failing > 0:
-		next := step("your_checks", "", "yours", "repo.conversation.failing_log", in.FailingURL)
-		next.Count = in.Failing
-		return next
-	case in.Requested:
-		return step("your_review", in.AuthorName, "yours", "repo.conversation.review", "files")
-	case in.Changes && in.Author:
-		return step("your_changes", "", "yours", "repo.conversation.answer", "#comment-form")
-	case in.Changes:
-		return step("changes", in.AuthorName, "waiting", "", "")
-	case in.Draft:
-		return step("draft", in.AuthorName, "waiting", "", "")
-	case in.Conflict:
-		return step("conflict", in.AuthorName, "waiting", "repo.conversation.how_to_fix", "#pull-conflict-help")
-	case in.Failing > 0:
-		return step("checks", in.AuthorName, "waiting", "repo.conversation.failing_log", in.FailingURL)
-	case in.Checking || in.Pending > 0:
-		return step("pending", "", "waiting", "", "")
-	case in.WaitingReviews && in.Writer && !in.Author:
-		return step("reviews", "", "waiting", "repo.conversation.review", "files")
-	case in.WaitingReviews:
-		return step("reviews", "", "waiting", "", "")
-	case in.Blocked:
-		return step("blocked", "", "waiting", "repo.conversation.merge_requirements", "#pull-merge-box")
-	case in.CanMerge:
-		return step("ready", "", "ready", "repo.conversation.merge", "#pull-merge-box")
 	default:
-		return step("ready_other", "", "ready", "", "")
+		return step("discussion", "", "waiting", "repo.issues.create_comment", "#comment-form")
+	}
+}
+
+// pullNextStep only picks whose turn it is and the button, the sentence is the status line
+func pullNextStep(in conversationNextInput) conversationNextStep {
+	step := func(tone, action, url string) conversationNextStep {
+		return conversationNextStep{Tone: tone, Action: action, URL: url}
+	}
+	yours := util.Iif(in.Author, "yours", "waiting")
+	code := in.Status.Code
+	switch code {
+	case pull_service.StatusMerged, string(pull_service.BlockerClosed):
+		return step("quiet", "", "")
+	case pull_service.StatusQueued:
+		return step("waiting", "repo.pulls.merge_queue.title", in.QueueURL)
+	}
+	if in.Requested && !(in.Author && code == string(pull_service.BlockerChecksFailing)) {
+		return step("yours", "repo.conversation.review", "files")
+	}
+	switch pull_service.ReadinessBlocker(code) {
+	case pull_service.BlockerChecksFailing:
+		return step(yours, "repo.conversation.failing_log", util.IfZero(in.Status.LogURL, "#conversation-checks"))
+	case pull_service.BlockerChangesRequested:
+		return step(yours, util.Iif(in.Author, "repo.conversation.answer", ""), "#comment-form")
+	case pull_service.BlockerDraft:
+		return step(yours, "", "")
+	case pull_service.BlockerConflict:
+		return step(yours, "repo.conversation.how_to_fix", "#pull-conflict-help")
+	case pull_service.BlockerChecksPending, pull_service.BlockerChecking:
+		return step("waiting", "", "")
+	case pull_service.BlockerApprovals, pull_service.BlockerReviewRequests, pull_service.BlockerCodeOwners, pull_service.BlockerPathReviews:
+		return step("waiting", util.Iif(in.Writer && !in.Author, "repo.conversation.review", ""), "files")
+	case pull_service.BlockerPrivatePublish:
+		return step("ready", "repo.private.publish", "#private-publish")
+	case pull_service.StatusReady:
+		return step("ready", util.Iif(in.CanMerge, "repo.conversation.merge", ""), "#pull-merge-box")
+	default:
+		return step("waiting", "repo.conversation.merge_requirements", "#pull-merge-box")
 	}
 }
 
@@ -98,7 +110,7 @@ type conversationSummary struct {
 func prepareIssueConversation(ctx *context.Context, issue *issues_model.Issue, meta *IssuePageMetaData, pr *pullRequestViewInfo) {
 	summary := &conversationSummary{}
 	unresolved := 0
-	in := conversationNextInput{Pull: issue.IsPull, Closed: issue.IsClosed, Author: ctx.IsSigned && issue.IsPoster(ctx.Doer.ID), Writer: ctx.Repo.Permission.CanWriteIssuesOrPulls(issue.IsPull), AuthorName: issue.Poster.GetDisplayName(), Labels: len(issue.Labels)}
+	in := conversationNextInput{Pull: issue.IsPull, Closed: issue.IsClosed, Author: ctx.IsSigned && issue.IsPoster(ctx.Doer.ID), Writer: ctx.Repo.Permission.CanWriteIssuesOrPulls(issue.IsPull), Labels: len(issue.Labels)}
 	if len(issue.Assignees) > 0 {
 		in.Assignee = issue.Assignees[0].GetDisplayName()
 	}
@@ -176,8 +188,10 @@ func prepareIssueConversation(ctx *context.Context, issue *issues_model.Issue, m
 				summary.Linked = append(summary.Linked, target)
 			}
 		}
-		in.Merged, in.Draft, in.Checking = pull.HasMerged, pull.IsWorkInProgress(ctx), pull.IsChecking()
-		in.Conflict = !pull.IsStatusMergeable() && !pull.IsEmpty() && !in.Checking
+		if in.Status, err = pull_service.LoadStatusLine(ctx, ctx.Doer, pull); err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
 
 		reviews, err := issues_model.FindReviews(ctx, issues_model.FindReviewOptions{IssueID: issue.ID})
 		if err != nil {
@@ -202,11 +216,6 @@ func prepareIssueConversation(ctx *context.Context, issue *issues_model.Issue, m
 			ctx.ServerErrorAuto(err)
 			return
 		}
-		for _, review := range summary.Reviews {
-			if review.Type == issues_model.ReviewTypeReject && !review.Dismissed {
-				in.Changes = true
-			}
-		}
 		for _, reviewer := range meta.ReviewersData.CurrentPullReviewers {
 			for _, review := range summary.Reviews {
 				if review.ReviewerID == reviewer.ItemID && review.OriginalAuthorID == 0 && review.ReviewerTeamID == 0 {
@@ -219,7 +228,6 @@ func prepareIssueConversation(ctx *context.Context, issue *issues_model.Issue, m
 					break
 				}
 			}
-			in.WaitingReviews = in.WaitingReviews || reviewer.Requested
 			if reviewer.Requested && reviewer.User != nil && ctx.IsSigned && reviewer.User.ID == ctx.Doer.ID {
 				in.Requested = true
 			}
@@ -232,11 +240,7 @@ func prepareIssueConversation(ctx *context.Context, issue *issues_model.Issue, m
 		unresolved = conversationUnresolvedCount(comments, reviews)
 
 		if box := pr.MergeBoxData; box != nil {
-			if box.IsQueued {
-				in.QueueURL = box.MergeQueueLink
-			}
-			in.WaitingReviews = in.WaitingReviews || box.reviewRequired
-			in.Blocked = box.hasOverridableBlockers || len(box.mergeBlockers) > 0 || box.hasOpenDependencies || pr.IsPullRequestBroken
+			in.QueueURL = box.MergeQueueLink
 			in.CanMerge = box.hasPermToMerge && box.canMergeNow
 			if box.StatusCheckData != nil {
 				summary.Checks = box.StatusCheckData.PullCommitStatuses
@@ -245,21 +249,15 @@ func prepareIssueConversation(ctx *context.Context, issue *issues_model.Issue, m
 					switch {
 					case status.State.IsFailure() || status.State.IsError():
 						summary.Failing++
-						if in.FailingURL == "" {
-							in.FailingURL = status.TargetURL
-						}
 					case status.State.IsSuccess():
 						summary.Passing++
+					case status.State.IsSkipped(): // it won't report again
 					default:
 						summary.Pending++
 					}
 				}
 			}
 		}
-	}
-	in.Failing, in.Pending = summary.Failing, summary.Pending
-	if in.FailingURL == "" {
-		in.FailingURL = "#conversation-checks"
 	}
 	var nextPull *issues_model.Issue
 	if !issue.IsPull && !issue.IsClosed {
@@ -283,7 +281,7 @@ func prepareIssueConversation(ctx *context.Context, issue *issues_model.Issue, m
 	if pr != nil && pr.stack.Next != nil {
 		next := pr.stack.Next
 		switch {
-		case in.Merged:
+		case issue.PullRequest.HasMerged:
 			summary.Next = conversationNextStep{Key: "repo.pulls.stack.merged_next", Count: int(next.Index), Tone: "waiting", Action: "repo.pulls.stack.continue", URL: issue.Link() + "/stack"}
 		case next.Action != api.StackReview && next.Index == issue.Index:
 			key, branch := "repo.pulls.stack.old_target", issue.PullRequest.BaseBranch
@@ -297,9 +295,17 @@ func prepareIssueConversation(ctx *context.Context, issue *issues_model.Issue, m
 		case next.Index != issue.Index && summary.Next.Tone == "ready":
 			summary.Next = conversationNextStep{Key: "repo.pulls.stack.first", Count: int(next.Index), Tone: "waiting", Action: "repo.conversation.view_linked", URL: fmt.Sprintf("%s/pulls/%d", ctx.Repo.RepoLink, next.Index)}
 		}
-	} else if in.Merged && len(links.Linked) == 1 && !links.Linked[0].IsClosed {
+	} else if issue.IsPull && issue.PullRequest.HasMerged && len(links.Linked) == 1 && !links.Linked[0].IsClosed {
 		task := links.Linked[0]
 		summary.Next = conversationNextStep{Key: "repo.conversation.linked_issue_open", Count: int(task.Index), Tone: "waiting", Action: "repo.conversation.view_issue", URL: task.Link()}
+	}
+	if summary.Next.Action == "repo.conversation.merge" {
+		if link, err := privatePublishLink(ctx, issue); err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		} else if link != "" {
+			summary.Next.Key, summary.Next.Action, summary.Next.URL = "repo.private.publish_next", "repo.private.publish", link
+		}
 	}
 	summary.Next.Unresolved = unresolved
 	if nextPull != nil {
@@ -315,6 +321,9 @@ func prepareIssueConversation(ctx *context.Context, issue *issues_model.Issue, m
 	}
 	if summary.Next.URL == "files" {
 		summary.Next.URL = issue.Link() + "/files"
+	}
+	if in.Status != nil {
+		summary.Next.Text = in.Status.Text(ctx.Locale)
 	}
 	ctx.Data["Conversation"] = summary
 }

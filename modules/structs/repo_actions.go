@@ -116,6 +116,7 @@ type ActionWorkflowRun struct {
 	ArtifactsURL       string  `json:"artifacts_url"`
 	CancelURL          string  `json:"cancel_url"`
 	RerunURL           string  `json:"rerun_url"`
+	WorkflowURL        string  `json:"workflow_url"`
 	DisplayTitle       string  `json:"display_title"`
 	Path               string  `json:"path"`
 	Event              string  `json:"event"`

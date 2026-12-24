@@ -86,8 +86,10 @@ func UserSignIn(ctx context.Context, username, password string) (*user_model.Use
 				return nil, nil, smtp.ErrUnsupportedLoginType
 			}
 
+			account := user
 			user, err := authenticator.Authenticate(ctx, user, user.LoginName, password)
 			if err != nil {
+				recordFailedPassword(ctx, account, err)
 				return nil, nil, err
 			}
 

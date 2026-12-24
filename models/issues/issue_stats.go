@@ -168,6 +168,7 @@ func applyIssuesOptions(sess db.Session, opts *IssuesOptions, issueIDs []int64) 
 	}
 
 	applyPullFilterConditions(sess, opts)
+	applyQuestionConditions(sess, opts)
 
 	return sess
 }

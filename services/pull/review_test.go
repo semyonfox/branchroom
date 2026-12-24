@@ -148,7 +148,7 @@ func TestCreateCodeCommentUnknownCommitID(t *testing.T) {
 	require.NoError(t, err)
 	defer gitRepo.Close()
 
-	const treePath = "file.txt"
+	const treePath = "README.md"
 
 	t.Run("RollbackOnFailure", func(t *testing.T) {
 		// the PR head ref doesn't exist yet, so creating the comment fails
@@ -166,7 +166,7 @@ func TestCreateCodeCommentUnknownCommitID(t *testing.T) {
 		require.NoError(t, git.UpdateRef(ctx, gitRepo, pr.GetGitHeadRefName(), headCommitID))
 		// the first comment creates the pending review with the unknown commit, the second one reuses it
 		for i, commitID := range []string{strings.Repeat("a", 40), headCommitID} {
-			comment, err := pull_service.CreateCodeComment(ctx, doer, gitRepo, issue, int64(i+1), "test", treePath, true, 0, commitID, nil)
+			comment, err := pull_service.CreateCodeComment(ctx, doer, gitRepo, issue, int64(i+4), "test", treePath, true, 0, commitID, nil)
 			require.NoError(t, err)
 			assert.Equal(t, headCommitID, comment.CommitSHA)
 		}

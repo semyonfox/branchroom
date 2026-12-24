@@ -1,0 +1,14 @@
+<h4 class="ui top attached header">
+	{{ctx.Locale.Tr "repo.settings.dev_link"}}
+</h4>
+<div class="ui attached segment">
+	<form class="ui form form-fetch-action" action="{{.Link}}" method="post">
+		<input type="hidden" name="action" value="dev_link">
+		<div class="field">
+			<label for="dev-link">{{ctx.Locale.Tr "repo.settings.dev_link.url"}}</label>
+			<input id="dev-link" name="dev_link" value="{{.DevLinkTemplate}}" maxlength="2048" autocomplete="off" placeholder="https://dev.example.com/new?repo={url}&branch={branch}" aria-describedby="dev-link-help">
+			<div class="help" id="dev-link-help">{{ctx.Locale.Tr "repo.settings.dev_link.help" (HTMLFormat "<code>%s</code>" "{url}") (HTMLFormat "<code>%s</code>" "{branch}")}}</div>
+		</div>
+		<button type="submit" class="ui primary button">{{ctx.Locale.Tr "repo.settings.dev_link.save"}}</button>
+	</form>
+</div>

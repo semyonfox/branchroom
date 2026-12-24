@@ -323,6 +323,12 @@ func ViewPackageVersion(ctx *context.Context) {
 		hasRepositoryAccess = permission.HasAnyUnitAccess()
 	}
 	ctx.Data["HasRepositoryAccess"] = hasRepositoryAccess
+
+	ctx.Data["PackageVisibility"], err = packages_model.GetVisibilityState(ctx, pd.Package)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
 	ctx.HTML(http.StatusOK, tplPackagesView)
 }
 
@@ -439,6 +445,13 @@ func PackageSettings(ctx *context.Context) {
 		}
 	}
 
+	visibility, err := packages_model.GetVisibilityState(ctx, pd.Package)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	ctx.Data["PackageVisibility"] = visibility
+
 	ctx.HTML(http.StatusOK, tplPackagesSettings)
 }
 
@@ -448,6 +461,8 @@ func PackageSettingsPost(ctx *context.Context) {
 	switch form.Action {
 	case "link":
 		packageSettingsPostActionLink(ctx, form)
+	case "close", "open":
+		packageSettingsPostActionVisibility(ctx, form.Action == "close")
 	case "delete":
 		packageSettingsPostActionDelete(ctx)
 	default:
@@ -481,6 +496,15 @@ func packageSettingsPostActionLink(ctx *context.Context, form *forms.PackageSett
 	} else {
 		ctx.Flash.Success(ctx.Tr("packages.settings.link.success"))
 	}
+	ctx.JSONRedirect("")
+}
+
+func packageSettingsPostActionVisibility(ctx *context.Context, closed bool) {
+	if err := packages_service.SetPackageClosed(ctx, ctx.Package.Descriptor.Package, closed, ctx.Doer); err != nil {
+		ctx.JSONErrorAuto(err)
+		return
+	}
+	ctx.Flash.Success(ctx.Tr("packages.settings.visibility.success"))
 	ctx.JSONRedirect("")
 }
 

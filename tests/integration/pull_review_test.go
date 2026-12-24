@@ -40,6 +40,7 @@ import (
 	files_service "gitea.dev/services/repository/files"
 	"gitea.dev/tests"
 
+	"github.com/PuerkitoBio/goquery"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -237,6 +238,11 @@ func TestPullView_CodeOwner(t *testing.T) {
 			// should still fail (we also need user8)
 			hasCodeownerReviews = issue_service.HasAllRequiredCodeownerReviews(t.Context(), &protectBranch, pr, "")
 			assert.False(t, hasCodeownerReviews)
+			approvers, err := pull_service.SuggestApprovers(t.Context(), &protectBranch, pr, user2, true, "", pull_service.MissingReviews{CodeOwners: true})
+			require.NoError(t, err)
+			require.Len(t, approvers, 1)
+			assert.Equal(t, user8.ID, approvers[0].User.ID)
+			assert.True(t, approvers[0].Requested)
 
 			_, _, err = issues_model.SubmitReview(t.Context(), user8, pr.Issue, issues_model.ReviewTypeApprove, "Very good", resp.Commit.SHA, false, make([]string, 0))
 			assert.NoError(t, err)
@@ -405,6 +411,39 @@ func TestPullView_CodeOwner(t *testing.T) {
 			assert.True(t, hasCodeownerReviews)
 		})
 	})
+}
+
+func TestPullViewSuggestedApprovers(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	require.NoError(t, db.TruncateBeans(t.Context(), &issues_model.Review{}))
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	writer := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "user4"})
+	reader := unittest.AssertExistsAndLoadBean(t, &user_model.User{Name: "user8"})
+	require.NoError(t, repo_service.AddOrUpdateCollaborator(t.Context(), repo, writer, perm.AccessModeWrite))
+	require.NoError(t, repo_service.AddOrUpdateCollaborator(t.Context(), repo, reader, perm.AccessModeRead))
+	require.NoError(t, pull_service.CreateOrUpdateProtectedBranch(t.Context(), repo, &git_model.ProtectedBranch{RepoID: repo.ID, RuleName: "master", RequiredApprovals: 1}, git_model.WhitelistOptions{}))
+
+	approvers := func(session *TestSession) (names, askURLs []string) {
+		doc := NewHTMLParser(t, session.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/pulls/3"), http.StatusOK).Body)
+		doc.Find(".forge-approvers li").Each(func(_ int, item *goquery.Selection) {
+			names = append(names, strings.Join(strings.Fields(item.Text()), " "))
+			askURLs = append(askURLs, item.Find("button").AttrOr("data-url", ""))
+		})
+		return names, askURLs
+	}
+	poster, stranger := loginUser(t, "user1"), loginUser(t, "user5")
+	names, askURLs := approvers(poster)
+	assert.Equal(t, []string{"user4 Ask", "user2 Ask"}, names)
+	names, _ = approvers(stranger)
+	assert.Empty(t, names, "somebody outside the project doesn't learn who has write access")
+
+	poster.MakeRequest(t, NewRequest(t, "POST", askURLs[0]), http.StatusOK)
+	names, askURLs = approvers(poster)
+	assert.Equal(t, []string{"user4 Asked", "user2 Ask"}, names)
+	assert.Empty(t, askURLs[0])
+	names, askURLs = approvers(stranger)
+	assert.Equal(t, []string{"user4 Asked"}, names, "the reviewer list already shows this request")
+	assert.Equal(t, []string{""}, askURLs)
 }
 
 func TestPullView_GivenApproveOrRejectReviewOnClosedPR(t *testing.T) {
@@ -696,8 +735,15 @@ func TestPathReviewers(t *testing.T) {
 				}
 				check(true)
 				page := NewHTMLParser(t, MakeRequest(t, NewRequest(t, "GET", pr.Issue.Link()), http.StatusOK).Body)
-				assert.Contains(t, page.Find(".forge-next-step").Text(), "Waiting for review")
+				assert.Contains(t, page.Find(".forge-next-step").Text(), "Waiting for ")
 				assert.Contains(t, page.Find("#pull-merge-box").Text(), "Review required")
+				page = NewHTMLParser(t, loginUser(t, "user2").MakeRequest(t, NewRequest(t, "GET", pr.Issue.Link()), http.StatusOK).Body)
+				canApprove := page.Find(".forge-approvers li").Map(func(_ int, item *goquery.Selection) string { return strings.Join(strings.Fields(item.Text()), " ") })
+				if mode == "team" {
+					assert.Equal(t, []string{"org3/team1 Ask"}, canApprove)
+				} else {
+					assert.Equal(t, []string{"user4 Asked", "user5 Ask"}, canApprove)
+				}
 				approve(8)
 				check(true)
 				agentToken := DecodeJSON(t, MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/users/user4/tokens", &api.CreateAccessTokenOption{
@@ -795,6 +841,7 @@ func TestApprovalsCoverMergedContent(t *testing.T) {
 		protect("keep", api.CreateBranchProtectionOption{RequiredApprovals: 1})
 		protect("owners", api.CreateBranchProtectionOption{BlockOnCodeownerReviews: true, IgnoreStaleApprovals: true})
 		protect("queued", api.CreateBranchProtectionOption{RequiredApprovals: 1, DismissStaleApprovals: true, RequireMergeQueue: true})
+		protect("checked", api.CreateBranchProtectionOption{EnableStatusCheck: true, StatusCheckContexts: []string{"ci"}})
 
 		for _, base := range []string{"dismiss", "ignore"} {
 			t.Run(base, func(t *testing.T) {
@@ -870,21 +917,27 @@ func TestApprovalsCoverMergedContent(t *testing.T) {
 			})
 		}
 
-		t.Run("ChangedAfterCheck", func(t *testing.T) {
-			pr, approved, next := approvedPull(t, "dismiss", "change-late")
-			approve(t, pr, approved)
-			ownerPerm, err := access_model.GetDoerRepoPermission(ctx, repo, owner)
-			require.NoError(t, err)
-			require.NoError(t, pull_service.CheckPullMergeable(ctx, owner, &ownerPerm, pr, pull_service.MergeCheckTypeGeneral, repo_model.MergeStyleMerge, false))
-			moveHead(t, pr, next, true)
-			for _, style := range []repo_model.MergeStyle{repo_model.MergeStyleMerge, repo_model.MergeStyleRebase, repo_model.MergeStyleRebaseMerge, repo_model.MergeStyleSquash, repo_model.MergeStyleFastForwardOnly} {
-				for _, expected := range []string{"", next} {
-					err := pull_service.Merge(ctx, pr, owner, style, expected, "late", false)
-					assert.True(t, pull_service.IsErrSHADoesNotMatch(err), "%s: %v", style, err)
+		for _, base := range []string{"dismiss", "checked"} {
+			t.Run("ChangedAfterCheck-"+base, func(t *testing.T) {
+				pr, approved, next := approvedPull(t, base, "change-late-"+base)
+				if base == "checked" {
+					MakeRequest(t, NewRequestWithJSON(t, "POST", apiURL+"/statuses/"+approved, &api.CreateStatusOption{State: "success", Context: "ci"}).AddTokenAuth(token), http.StatusCreated)
+				} else {
+					approve(t, pr, approved)
 				}
-			}
-			assert.False(t, merged(t, pr))
-		})
+				ownerPerm, err := access_model.GetDoerRepoPermission(ctx, repo, owner)
+				require.NoError(t, err)
+				require.NoError(t, pull_service.CheckPullMergeable(ctx, owner, &ownerPerm, pr, pull_service.MergeCheckTypeGeneral, repo_model.MergeStyleMerge, false))
+				moveHead(t, pr, next, true)
+				for _, style := range []repo_model.MergeStyle{repo_model.MergeStyleMerge, repo_model.MergeStyleRebase, repo_model.MergeStyleRebaseMerge, repo_model.MergeStyleSquash, repo_model.MergeStyleFastForwardOnly} {
+					for _, expected := range []string{"", next} {
+						err := pull_service.Merge(ctx, pr, owner, style, expected, "late", false)
+						assert.True(t, pull_service.IsErrSHADoesNotMatch(err), "%s: %v", style, err)
+					}
+				}
+				assert.False(t, merged(t, pr))
+			})
+		}
 
 		t.Run("Fork", func(t *testing.T) {
 			author := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5})
@@ -917,7 +970,7 @@ func TestApprovalsCoverMergedContent(t *testing.T) {
 		t.Run("StaleApprovalsAllowed", func(t *testing.T) {
 			pr, approved, next := approvedPull(t, "keep", "stale-allowed")
 			approve(t, pr, approved)
-			moveHead(t, pr, next, false)
+			moveHead(t, pr, next, true)
 			assert.Empty(t, blockers(t, pr))
 			merge(t, pr, forms.MergePullRequestForm{HeadCommitID: next}, http.StatusOK)
 		})
@@ -963,4 +1016,75 @@ func TestApprovalsCoverMergedContent(t *testing.T) {
 			assert.True(t, merged(t, pr))
 		})
 	})
+}
+
+func TestPullReviewAfterForcePush(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
+		ctx := t.Context()
+		author := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+		push := func(branch, name, content string, force bool) string {
+			t.Helper()
+			resp, err := files_service.ChangeRepoFiles(ctx, repo, author, &files_service.ChangeRepoFilesOptions{
+				OldBranch: "master", NewBranch: branch, ForcePush: force,
+				Files: []*files_service.ChangeRepoFile{{Operation: "create", TreePath: name, ContentReader: strings.NewReader(content)}},
+			})
+			require.NoError(t, err)
+			return resp.Commit.SHA
+		}
+		reviewed := push("rewritten", "feature.txt", "first try\n", false)
+		testPullCreate(t, loginUser(t, "user2"), "user2", "repo1", false, "master", "rewritten", "Rewritten")
+		pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{BaseRepoID: repo.ID, HeadBranch: "rewritten"})
+		require.NoError(t, pr.LoadIssue(ctx))
+		require.NoError(t, pr.Issue.LoadRepo(ctx))
+		index := strconv.FormatInt(pr.Index, 10)
+		reviewer := loginUser(t, "user1")
+		testSubmitReview(t, reviewer, "user2", "repo1", index, reviewed, "comment", http.StatusOK)
+
+		unrelated := push("elsewhere", "elsewhere.txt", "another branch\n", false)
+		push("master", "base-only.txt", "from the base branch\n", false)
+		head := push("rewritten", "feature.txt", "second try\n", true)
+		require.NoError(t, queue.GetManager().FlushAll(ctx, 10*time.Second))
+
+		list := DecodeJSON(t, reviewer.MakeRequest(t, NewRequest(t, "GET", pr.Issue.Link()+"/commits/list"), http.StatusOK), &struct {
+			Sha   string `json:"last_review_commit_sha"`
+			State string `json:"last_review_state"`
+		}{})
+		assert.Equal(t, reviewed, list.Sha)
+		assert.Equal(t, "rewritten", list.State)
+
+		files := func(session *TestSession, from string, status int) string {
+			t.Helper()
+			return session.MakeRequest(t, NewRequestf(t, "GET", "%s/files/%s..%s", pr.Issue.Link(), from, head), status).Body.String()
+		}
+		page := files(reviewer, reviewed, http.StatusOK)
+		assert.Contains(t, page, `data-new-filename="feature.txt"`)
+		assert.NotContains(t, page, "base-only.txt")
+		files(reviewer, unrelated, http.StatusNotFound)
+		files(loginUser(t, "user5"), reviewed, http.StatusNotFound) // not this person's review
+	})
+}
+
+func TestPullReviewUnchangedFile(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 5})
+	require.NoError(t, pr.LoadIssue(t.Context()))
+	require.NoError(t, pr.Issue.LoadRepo(t.Context()))
+	session := loginUser(t, "user2")
+	comment := func(path string, status int) string {
+		t.Helper()
+		return session.MakeRequest(t, NewRequestWithValues(t, "POST", pr.Issue.Link()+"/files/reviews/comments", map[string]string{
+			"path": path, "line": "1", "side": "proposed", "content": "This needs to move too", "single_review": "true", "origin": "diff",
+		}), status).Body.String()
+	}
+	open := session.MakeRequest(t, NewRequest(t, "GET", pr.Issue.Link()+"/files/unchanged?path=README.md"), http.StatusOK)
+	assert.Equal(t, 1, NewHTMLParser(t, open.Body).doc.Find(`[data-path="README.md"] .add-code-comment[data-idx="1"]`).Length())
+	found := session.MakeRequest(t, NewRequest(t, "GET", pr.Issue.Link()+"/files/unchanged?path=readme"), http.StatusOK)
+	assert.Contains(t, found.Body.String(), "/files/unchanged?path=README.md")
+
+	assert.Contains(t, comment("missing.txt", http.StatusBadRequest), "no file named missing.txt")
+	unittest.AssertNotExistsBean(t, &issues_model.Comment{IssueID: pr.IssueID, TreePath: "missing.txt"})
+	comment("README.md", http.StatusOK)
+	files := session.MakeRequest(t, NewRequest(t, "GET", pr.Issue.Link()+"/files"), http.StatusOK)
+	assert.Contains(t, NewHTMLParser(t, files.Body).doc.Find("section[aria-labelledby=unchanged-files-title]").Text(), "This needs to move too")
 }

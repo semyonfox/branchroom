@@ -11,7 +11,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	"gitea.dev/models/unittest"
 	"gitea.dev/modules/dump"
+	"gitea.dev/modules/setting"
+	"gitea.dev/modules/test"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -59,4 +62,33 @@ func TestDumpBranchroomStoresKeepsModes(t *testing.T) {
 		"branchroom/id.git/":                          fs.ModeDir | 0o755,
 		"branchroom/id.git/config":                    0o644,
 	}, modes)
+}
+
+func TestDumpLeavesRuntimeFilesOut(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	data := t.TempDir()
+	defer test.MockVariableValue(&setting.AppDataPath, data)()
+	defer test.MockVariableValue(&setting.Database.Type, "sqlite3")()
+	defer test.MockVariableValue(&setting.Database.Path, filepath.Join(data, "gitea.db"))()
+	require.NoError(t, os.Mkdir(filepath.Join(data, "ops-status"), 0o700))
+	for _, name := range []string{"gitea.db", "gitea.db-wal", "gitea.db-shm", "gitea.db-journal", "kept.txt", "ops-status/backup.json"} {
+		require.NoError(t, os.WriteFile(filepath.Join(data, name), []byte("x"), 0o600))
+	}
+
+	var buf bytes.Buffer
+	dumper, err := dump.NewDumper(t.Context(), "zip", &buf)
+	require.NoError(t, err)
+	excludeRuntimeFiles(t.Context(), dumper)
+	require.NoError(t, dumper.AddRecursiveExclude("data", data, nil))
+	require.NoError(t, dumper.Close())
+
+	archive, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	require.NoError(t, err)
+	var names []string
+	for _, file := range archive.File {
+		if !file.FileInfo().IsDir() {
+			names = append(names, file.Name)
+		}
+	}
+	assert.ElementsMatch(t, []string{"data/gitea.db", "data/kept.txt"}, names)
 }

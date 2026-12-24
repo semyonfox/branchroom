@@ -64,6 +64,7 @@ func MailNewRelease(ctx context.Context, rel *repo_model.Release) {
 	recipients = slices.DeleteFunc(recipients, func(u *user_model.User) bool {
 		return u.ID == rel.PublisherID ||
 			u.EmailNotificationsPreference == user_model.EmailNotificationsOnMention && !customWatchers.Contains(u.ID) ||
+			u.EmailNotificationsPreference == user_model.EmailNotificationsNeedsYou ||
 			!access_model.CheckRepoUnitUser(ctx, rel.Repo, u, unit.TypeReleases)
 	})
 

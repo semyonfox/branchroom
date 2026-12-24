@@ -316,7 +316,7 @@ func SearchVersions(ctx context.Context, opts *PackageSearchOptions) ([]*Package
 		Select("package_version.*").
 		Table("package_version").
 		Join("INNER", "package", "package.id = package_version.package_id").
-		Where(opts.ToConds())
+		Where(opts.ToConds().And(VisibleCond(ctx)))
 	return searchVersionsBySession(sess, opts)
 }
 
@@ -326,7 +326,7 @@ func SearchLatestVersions(ctx context.Context, opts *PackageSearchOptions) ([]*P
 		Select("MAX(package_version.id)").
 		From("package_version").
 		InnerJoin("package", "package.id = package_version.package_id").
-		Where(opts.ToConds()).
+		Where(opts.ToConds().And(VisibleCond(ctx))).
 		GroupBy("package_version.package_id")
 
 	sess := db.GetEngine(ctx).
@@ -341,7 +341,7 @@ func SearchLatestVersions(ctx context.Context, opts *PackageSearchOptions) ([]*P
 // ExistVersion checks if a version matching the search options exist
 func ExistVersion(ctx context.Context, opts *PackageSearchOptions) (bool, error) {
 	return db.GetEngine(ctx).
-		Where(opts.ToConds()).
+		Where(opts.ToConds().And(VisibleCond(ctx))).
 		Table("package_version").
 		Join("INNER", "package", "package.id = package_version.package_id").
 		Exist(new(PackageVersion))
@@ -350,7 +350,7 @@ func ExistVersion(ctx context.Context, opts *PackageSearchOptions) (bool, error)
 // CountVersions counts all versions of packages matching the search options
 func CountVersions(ctx context.Context, opts *PackageSearchOptions) (int64, error) {
 	return db.GetEngine(ctx).
-		Where(opts.ToConds()).
+		Where(opts.ToConds().And(VisibleCond(ctx))).
 		Table("package_version").
 		Join("INNER", "package", "package.id = package_version.package_id").
 		Count(new(PackageVersion))

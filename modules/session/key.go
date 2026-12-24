@@ -14,6 +14,9 @@ const (
 
 	KeyOAuth2PendingSignIn = "oauth2PendingSignIn"
 
+	// KeyAccountStamp ties the session to the account's state at sign-in, so sessions can be ended without listing them
+	KeyAccountStamp = "accountStamp"
+
 	// KeySignInMethod records how the current session was authenticated so logout
 	// can decide whether RP-initiated OIDC logout is appropriate.
 	KeySignInMethod = "signInMethod"

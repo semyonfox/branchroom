@@ -140,11 +140,13 @@ type RepoSettingForm struct {
 	DefaultDeleteBranchAfterMerge    bool
 	DefaultAllowMaintainerEdit       bool
 	DefaultTargetBranch              string
-	PullsCreationRestriction         string `binding:"In(reader,member,writer)"`
+	PullsCreationRestriction         string `binding:"In(reader,people,known,member,writer)"`
+	PullsKeepTeamReviewRequests      bool
 	EnableTimetracker                bool
 	AllowOnlyContributorsToTrackTime bool
 	EnableIssueDependencies          bool
 	IssuesCreationRestriction        string `binding:"In(reader,member,writer)"`
+	EnableQuestions                  bool
 
 	// Signing Settings
 	TrustModel string
@@ -504,7 +506,9 @@ type MergePullRequestForm struct {
 	// Merge once branch protection requirements like required status checks and approvals are met. Other checks are not awaited.
 	MergeWhenChecksSucceed bool  `json:"merge_when_checks_succeed,omitempty"`
 	DeleteBranchAfterMerge *bool `json:"delete_branch_after_merge,omitempty"`
-	HasMergeMessageField   bool  `form:"-" json:"-"`
+	// Only for a repository worked on through GitHub: also merge the pull requests below this one in its GitHub stack.
+	MergeBelow           bool `json:"merge_below,omitempty"`
+	HasMergeMessageField bool `form:"-" json:"-"`
 }
 
 func (f *MergePullRequestForm) UnmarshalJSON(b []byte) error {
@@ -525,6 +529,7 @@ func (f *MergePullRequestForm) UnmarshalJSON(b []byte) error {
 		ForceMerge             bool   `json:"force_merge"`
 		MergeWhenChecksSucceed bool   `json:"merge_when_checks_succeed"`
 		DeleteBranchAfterMerge *bool  `json:"delete_branch_after_merge"`
+		MergeBelow             bool   `json:"merge_below"`
 	}
 	var a aux
 	if err := json.Unmarshal(b, &a); err != nil {
@@ -542,6 +547,7 @@ func (f *MergePullRequestForm) UnmarshalJSON(b []byte) error {
 	f.ForceMerge = a.ForceMerge
 	f.MergeWhenChecksSucceed = a.MergeWhenChecksSucceed
 	f.DeleteBranchAfterMerge = a.DeleteBranchAfterMerge
+	f.MergeBelow = a.MergeBelow
 	return nil
 }
 

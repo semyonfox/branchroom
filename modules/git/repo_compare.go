@@ -48,13 +48,13 @@ type DiffShortStat struct {
 	NumFiles, TotalAddition, TotalDeletion int // these fields are used in templates directly
 }
 
-func GetDiffShortStat(ctx context.Context, repo RepositoryFacade, base, head string, whitespaceBehavior gitcmd.TrustedCmdArgs) (*DiffShortStat, error) {
+func GetDiffShortStat(ctx context.Context, repo RepositoryFacade, base, head string, whitespaceBehavior gitcmd.TrustedCmdArgs, files ...string) (*DiffShortStat, error) {
 	stat := &DiffShortStat{}
 	// output: "  9902 files changed, 2034198 insertions(+), 298800 deletions(-)\n"
 	stdout, _, err := gitcmd.NewCommand("diff", "--shortstat").
 		AddArguments(whitespaceBehavior...).
 		AddOptionFormat("--find-renames=%s", setting.Git.DiffRenameSimilarityThreshold).
-		AddDynamicArguments(base, head).WithRepo(repo).RunStdString(ctx)
+		AddDynamicArguments(base, head).AddDashesAndLiteralPaths(files...).WithRepo(repo).RunStdString(ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -45,6 +45,9 @@ var (
 		MaxConcurrentTaskPicks int `ini:"MAX_CONCURRENT_TASK_PICKS"`
 
 		ArtifactPreviewMaxSize int64 `ini:"ARTIFACT_PREVIEW_MAX_SIZE"`
+
+		PreviewLimit    int64         `ini:"PREVIEW_LIMIT"`
+		PreviewLifetime time.Duration `ini:"PREVIEW_LIFETIME"`
 	}{
 		Enabled:                true,
 		DefaultActionsURL:      defaultActionsURLGitHub,
@@ -54,6 +57,7 @@ var (
 		MaxRerunAttempts:       defaultMaxRerunAttempts,
 		MaxConcurrentTaskPicks: defaultMaxConcurrentTaskPicks,
 		ArtifactPreviewMaxSize: 10 * 1024 * 1024,
+		PreviewLimit:           3,
 		LogRetentionDays:       defaultLogRetentionDays,
 		ArtifactRetentionDays:  defaultArtifactRetentionDays,
 		RunRetentionDays:       defaultRunRetentionDays,
@@ -132,6 +136,7 @@ func loadActionsFrom(rootCfg ConfigProvider) error {
 
 	Actions.ZombieTaskTimeout = sec.Key("ZOMBIE_TASK_TIMEOUT").MustDuration(10 * time.Minute)
 	Actions.EndlessTaskTimeout = sec.Key("ENDLESS_TASK_TIMEOUT").MustDuration(3 * time.Hour)
+	Actions.PreviewLifetime = sec.Key("PREVIEW_LIFETIME").MustDuration(24 * time.Hour)
 	Actions.AbandonedJobTimeout = sec.Key("ABANDONED_JOB_TIMEOUT").MustDuration(24 * time.Hour)
 
 	if !Actions.LogCompression.IsValid() {

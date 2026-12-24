@@ -64,7 +64,7 @@ func SearchIssues(ctx *context.APIContext) {
 	//   in: query
 	//   description: Filter by issue type
 	//   type: string
-	//   enum: [issues, pulls]
+	//   enum: [issues, pulls, questions]
 	// - name: since
 	//   in: query
 	//   description: Only show issues updated after the given time (RFC 3339 format)
@@ -219,6 +219,7 @@ func SearchIssues(ctx *context.APIContext) {
 		MilestoneIDs:        includedMilestones,
 		SortBy:              issue_indexer.SortByCreatedDesc,
 	}
+	searchOpt.IsQuestion = common.ParseIssueFilterTypeIsQuestion(ctx.FormString("type"))
 
 	if since != 0 {
 		searchOpt.UpdatedAfterUnix = optional.Some(since)
@@ -314,9 +315,9 @@ func ListIssues(ctx *context.APIContext) {
 	//   type: string
 	// - name: type
 	//   in: query
-	//   description: filter by type (issues / pulls) if set
+	//   description: filter by type (issues / pulls / questions) if set
 	//   type: string
-	//   enum: [issues, pulls]
+	//   enum: [issues, pulls, questions]
 	// - name: milestones
 	//   in: query
 	//   description: comma separated list of milestone names or ids. It uses names and fall back to ids. Fetch only issues that have any of this milestones. Non existent milestones are discarded
@@ -455,6 +456,7 @@ func ListIssues(ctx *context.APIContext) {
 		IsClosed:  isClosed,
 		SortBy:    issue_indexer.SortByCreatedDesc,
 	}
+	searchOpt.IsQuestion = common.ParseIssueFilterTypeIsQuestion(ctx.FormString("type"))
 	if since != 0 {
 		searchOpt.UpdatedAfterUnix = optional.Some(since)
 	}
@@ -679,7 +681,7 @@ func CreateIssue(ctx *context.APIContext) {
 		Ref:      form.Ref,
 	}
 
-	var opts issue_service.NewIssueOptions
+	opts := issue_service.NewIssueOptions{IsQuestion: form.IsQuestion}
 	if ctx.Repo.Permission.CanWrite(unit.TypeIssues) {
 		opts.LabelIDs = form.Labels
 		opts.ProjectIDs = form.Projects
@@ -816,6 +818,9 @@ func EditIssue(ctx *context.APIContext) {
 			ctx.APIErrorAuto(err)
 			return
 		}
+	}
+	if !editIssueQuestion(ctx, issue, form, canWrite) {
+		return
 	}
 	if canWrite && !editIssueDeadline(ctx, issue, form.Deadline, form.RemoveDeadline) {
 		return

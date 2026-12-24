@@ -10,12 +10,11 @@ import (
 	"strconv"
 	"strings"
 
-	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
-	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
+	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
@@ -47,6 +46,7 @@ type inboxQueueBar struct {
 	MergeLabel        string
 	DeleteBranch      bool
 	DeleteConsequence string
+	OnGitHub          bool // GitHub is asked to merge
 }
 
 type queueFix struct {
@@ -72,7 +72,7 @@ func prepareInboxQueue(ctx *context.Context, issue *issues_model.Issue) {
 	if view == "" || !ctx.IsSigned {
 		return
 	}
-	items, found, err := inbox_service.Queue(ctx, ctx.Doer, view)
+	items, found, err := inbox_service.Queue(ctx, ctx.Locale, ctx.Doer, view)
 	if err != nil || !found {
 		return // the bar is a convenience, never a reason to fail the page
 	}
@@ -94,7 +94,8 @@ func prepareInboxQueue(ctx *context.Context, issue *issues_model.Issue) {
 		bar.Fix = queueFix{Kind: "off", Label: bar.ReviewReason}
 	default:
 		prepareQueueDecision(ctx, issue, bar)
-		if bar.Fix.Kind == "merge" || bar.Fix.Kind == "automerge" {
+		adaptQueueToGitHub(ctx, issue, bar)
+		if (bar.Fix.Kind == "merge" || bar.Fix.Kind == "automerge") && !bar.OnGitHub {
 			cleanup, err := mergeBranchCleanup(ctx, issue, bar.DeleteBranch)
 			if err != nil {
 				ctx.ServerErrorAuto(err)
@@ -112,12 +113,13 @@ func prepareInboxQueue(ctx *context.Context, issue *issues_model.Issue) {
 var receiptIcons = map[string]string{
 	"merged": "octicon-git-merge", "approve": "octicon-check", "reject": "octicon-file-diff", "comment": "octicon-comment",
 	"scheduled": "octicon-clock", "updated": "octicon-sync", "ready": "octicon-check", "rerequested": "octicon-comment", "asked": "octicon-comment",
+	"github_merge": "octicon-clock",
 }
 
 // queueReceipt names the item the last step acted on, if the viewer may still see it
 func queueReceipt(ctx *context.Context) (*issues_model.Issue, string) {
 	id, did := ctx.FormInt64("done"), ctx.FormString("did")
-	if id <= 0 || !slices.Contains([]string{"merged", "approve", "reject", "comment", "scheduled", "updated", "ready", "rerequested", "asked"}, did) {
+	if id <= 0 || !slices.Contains([]string{"merged", "approve", "reject", "comment", "scheduled", "updated", "ready", "rerequested", "asked", "github_merge"}, did) {
 		return nil, ""
 	}
 	issue, err := issues_model.GetIssueByID(ctx, id)
@@ -129,15 +131,6 @@ func queueReceipt(ctx *context.Context) (*issues_model.Issue, string) {
 		return nil, ""
 	}
 	return issue, did
-}
-
-// blockerOrder puts what a person has to do before what clears on its own, so the bar names the real holdup
-var blockerOrder = []pull_service.ReadinessBlocker{
-	pull_service.BlockerChangesRequested, pull_service.BlockerConflict, pull_service.BlockerDraft,
-	pull_service.BlockerChecksFailing, pull_service.BlockerOutdated, pull_service.BlockerProtectedFiles,
-	pull_service.BlockerDependencies, pull_service.BlockerCodeOwners, pull_service.BlockerPathReviews,
-	pull_service.BlockerApprovals, pull_service.BlockerReviewRequests, pull_service.BlockerChecksPending,
-	pull_service.BlockerChecking, pull_service.BlockerClosed,
 }
 
 // waitingOnChecks clear by themselves, so merging when they pass is a real fix
@@ -152,7 +145,12 @@ func prepareQueueDecision(ctx *context.Context, issue *issues_model.Issue, bar *
 	if err != nil {
 		return // a pull request whose head is gone can still be skipped
 	}
-	git_model.CommitStatusesApplyDoerPermission(ctx, ctx.Doer, r.Statuses)
+	line, err := pull_service.GetStatusLine(ctx, ctx.Doer, pr, r)
+	if err != nil {
+		log.Error("GetStatusLine: %v", err)
+		return
+	}
+	bar.Why = line.Text(ctx.Locale)
 	bar.HeadSHA = r.HeadSHA
 	isAuthor := issue.IsPoster(ctx.Doer.ID)
 	bar.CanReview = !isAuthor && ctx.Repo.Permission.CanRead(unit.TypePullRequests)
@@ -179,37 +177,29 @@ func prepareQueueDecision(ctx *context.Context, issue *issues_model.Issue, bar *
 	switch {
 	case len(rest) == 0 && canMerge:
 		bar.ApproveFirst = approveFirst
-		bar.Why = tr(util.Iif(approveFirst, "inbox.queue_why_approve_merge", "inbox.queue_why_ready"))
 		bar.Fix = queueFix{Kind: "merge", Label: tr(util.Iif(approveFirst, "inbox.queue_approve_merge", "inbox.queue_merge"))}
 		return
 	case len(rest) == 0:
-		bar.Why = tr("inbox.queue_why_ready_other")
 		bar.Fix = queueFix{Kind: "off", Label: tr("inbox.queue_off_permission")}
 		return
 	case onlyChecks && canMerge:
-		if scheduled, _, err := pull_model.GetScheduledMergeByPullID(ctx, pr.ID); err == nil && scheduled {
-			bar.Why = tr("inbox.queue_why_scheduled")
+		if r.Scheduled {
 			bar.Fix = queueFix{Kind: "off", Label: tr("inbox.queue_off_scheduled")}
 			return
 		}
 		bar.ApproveFirst = approveFirst
-		bar.Why = tr("inbox.queue_why_automerge")
-		if len(r.MissingChecks) > 0 {
-			bar.Why = tr("inbox.queue_why_checks_missing", r.MissingChecks[0])
-		}
 		bar.Fix = queueFix{Kind: "automerge", Label: tr(util.Iif(approveFirst, "inbox.queue_fix_approve_automerge", "inbox.queue_fix_automerge"))}
 		return
 	}
 
 	top := rest[0]
-	for _, b := range blockerOrder {
+	for _, b := range pull_service.BlockerOrder {
 		if slices.Contains(rest, b) {
 			top = b
 			break
 		}
 	}
 	bar.Fix = queueFix{Kind: "off", Label: tr("inbox.queue_off_" + string(top))}
-	bar.Why = tr("inbox.queue_why_" + string(top))
 	if err := issue.LoadPoster(ctx); err != nil {
 		return
 	}
@@ -218,20 +208,15 @@ func prepareQueueDecision(ctx *context.Context, issue *issues_model.Issue, bar *
 	case pull_service.BlockerChangesRequested:
 		prepareChangesRequested(ctx, issue, r.HeadSHA, isAuthor, bar)
 	case pull_service.BlockerConflict:
+		if isAuthor {
+			bar.Fix = queueFix{Kind: "link", Label: tr("inbox.queue_fix_how"), URL: issue.Link() + "#pull-conflict-help"}
+			return
+		}
 		files := pr.ConflictedFiles
 		if len(files) > 2 {
 			files = append(slices.Clone(files[:2]), tr("inbox.queue_and_more"))
 		}
-		named := strings.Join(files, ", ")
-		if named == "" {
-			named = tr("inbox.queue_some_files")
-		}
-		if isAuthor {
-			bar.Why = tr("inbox.queue_why_conflict_yours", named, pr.BaseBranch)
-			bar.Fix = queueFix{Kind: "link", Label: tr("inbox.queue_fix_how"), URL: issue.Link() + "#pull-conflict-help"}
-			return
-		}
-		bar.Why = tr("inbox.queue_why_conflict", named, pr.BaseBranch, author)
+		named := util.IfZero(strings.Join(files, ", "), tr("inbox.queue_some_files"))
 		bar.Fix = queueFix{Kind: "ask", Label: tr("inbox.queue_fix_ask", author), URL: fmt.Sprintf("%s/issues/%d/comments", issue.Repo.Link(), issue.Index), Data: map[string]string{
 			"content": tr("inbox.queue_ask_conflict", author, named, pr.BaseBranch, pr.BaseBranch),
 		}}
@@ -243,19 +228,8 @@ func prepareQueueDecision(ctx *context.Context, issue *issues_model.Issue, bar *
 			}}
 		}
 	case pull_service.BlockerChecksFailing:
-		for _, status := range r.Deciding {
-			if !status.State.IsFailure() && !status.State.IsError() && !status.State.IsWarning() {
-				continue
-			}
-			bar.Why = tr("inbox.queue_why_checks_failing_named", status.Context)
-			if status.TargetURL != "" {
-				bar.Fix = queueFix{Kind: "link", Label: tr("inbox.queue_fix_failing"), URL: status.TargetURL}
-				break
-			}
-		}
-	case pull_service.BlockerChecksPending:
-		if len(r.MissingChecks) > 0 {
-			bar.Why = tr("inbox.queue_why_checks_missing", r.MissingChecks[0])
+		if line.LogURL != "" {
+			bar.Fix = queueFix{Kind: "link", Label: tr("inbox.queue_fix_failing"), URL: line.LogURL}
 		}
 	case pull_service.BlockerOutdated:
 		if err := pr.LoadHeadRepo(ctx); err != nil {
@@ -267,7 +241,6 @@ func prepareQueueDecision(ctx *context.Context, issue *issues_model.Issue, bar *
 		}
 		// bringing the base in never rewrites anyone's commits, so it is the default unless only rebase is allowed
 		style := util.Iif(styles.MergeAllowed, string(repo_model.UpdateStyleMerge), string(repo_model.UpdateStyleRebase))
-		bar.Why = tr("inbox.queue_why_branch_outdated_named", pr.BaseBranch)
 		bar.Fix = queueFix{Kind: "update", Label: tr("inbox.queue_fix_update"), URL: issue.Link() + "/update", Data: map[string]string{"style": style}}
 	}
 }
@@ -284,11 +257,8 @@ func prepareChangesRequested(ctx *context.Context, issue *issues_model.Issue, he
 			continue
 		}
 		name := review.Reviewer.Name
-		quote, _, _ := strings.Cut(strings.TrimSpace(review.Content), "\n")
-		bar.Why = tr("inbox.queue_why_changes_named", name, quote)
 		bar.Fix = queueFix{Kind: "off", Label: tr("inbox.queue_off_changes_named", name)}
 		if isAuthor && review.CommitID != headSHA {
-			bar.Why = tr("inbox.queue_why_changes_pushed", name)
 			bar.Fix = queueFix{Kind: "rerequest", Label: tr("inbox.queue_fix_rerequest", name), URL: issue.Repo.Link() + "/issues/request_review", Data: map[string]string{
 				"issue_ids": strconv.FormatInt(issue.ID, 10), "id": strconv.FormatInt(review.ReviewerID, 10), "action": "attach",
 			}}

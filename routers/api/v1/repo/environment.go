@@ -224,9 +224,9 @@ func CreateOrUpdateEnvironment(ctx *context.APIContext) {
 		env.PullAccess = mode
 	}
 	if created {
-		err = actions_model.CreateEnvironment(ctx, env)
+		err = actions_service.CreateEnvironment(ctx, ctx.Doer, ctx.Repo.Repository, env)
 	} else {
-		err = actions_model.UpdateEnvironmentSettings(ctx, env)
+		err = actions_service.UpdateEnvironmentRules(ctx, ctx.Doer, ctx.Repo.Repository, env)
 	}
 	if err != nil {
 		ctx.APIErrorAuto(err)
@@ -268,7 +268,7 @@ func DeleteEnvironment(ctx *context.APIContext) {
 	if ctx.Written() {
 		return
 	}
-	if err := actions_model.DeleteEnvironment(ctx, env); err != nil {
+	if err := actions_service.DeleteEnvironment(ctx, ctx.Doer, ctx.Repo.Repository, env); err != nil {
 		ctx.APIErrorInternal(err)
 		return
 	}
@@ -392,7 +392,7 @@ func ChangeEnvironmentValues(ctx *context.APIContext) {
 		ctx.APIErrorAuto(err)
 		return
 	}
-	if _, err := actions_model.ChangeEnvironmentValues(ctx, env, ctx.Doer.ID, opts.Set, opts.Remove); err != nil {
+	if err := actions_service.ChangeEnvironmentValues(ctx, ctx.Doer, ctx.Repo.Repository, env, opts.Set, opts.Remove); err != nil {
 		ctx.APIErrorAuto(err)
 		return
 	}
@@ -518,7 +518,7 @@ func RollbackEnvironment(ctx *context.APIContext) {
 	if ctx.Written() {
 		return
 	}
-	if _, err := actions_model.RollbackEnvironment(ctx, env, ctx.Doer.ID, opts.Revision); err != nil {
+	if err := actions_service.RollbackEnvironment(ctx, ctx.Doer, ctx.Repo.Repository, env, opts.Revision); err != nil {
 		ctx.APIErrorAuto(err)
 		return
 	}
@@ -685,7 +685,7 @@ func CreateEnvironmentToken(ctx *context.APIContext) {
 	if opts.ExpiresInDays > 0 {
 		expires = timeutil.TimeStamp(time.Now().AddDate(0, 0, opts.ExpiresInDays).Unix())
 	}
-	t, token, err := actions_model.CreateEnvironmentToken(ctx, env, ctx.Doer.ID, opts.Name, expires)
+	t, token, err := actions_service.CreateEnvironmentToken(ctx, ctx.Doer, ctx.Repo.Repository, env, opts.Name, expires)
 	if err != nil {
 		ctx.APIErrorAuto(err)
 		return
@@ -731,7 +731,7 @@ func DeleteEnvironmentToken(ctx *context.APIContext) {
 	if ctx.Written() {
 		return
 	}
-	if err := actions_model.DeleteEnvironmentToken(ctx, env.ID, ctx.PathParamInt64("id")); err != nil {
+	if err := actions_service.DeleteEnvironmentToken(ctx, ctx.Doer, ctx.Repo.Repository, env, ctx.PathParamInt64("id")); err != nil {
 		ctx.APIErrorAuto(err)
 		return
 	}

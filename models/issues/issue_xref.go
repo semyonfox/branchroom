@@ -206,6 +206,14 @@ func (issue *Issue) updateCrossReferenceList(list []*crossReference, xref *cross
 func (issue *Issue) verifyReferencedIssue(stdCtx context.Context, ctx *crossReferencesContext, repo *repo_model.Repository,
 	ref references.IssueReference,
 ) (*Issue, references.XRefAction, error) {
+	if repo.ID != issue.RepoID {
+		if err := issue.LoadRepo(stdCtx); err != nil {
+			return nil, references.XRefActionNone, err
+		}
+		if issue.Repo.IsPrivateArea() {
+			return nil, references.XRefActionNone, nil // the other timeline would name the private item
+		}
+	}
 	refAction := ref.Action
 	refIssue, has, err := db.Get[Issue](stdCtx, builder.Eq{"repo_id": repo.ID, "`index`": ref.Index})
 	if err != nil {

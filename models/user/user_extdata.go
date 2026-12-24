@@ -125,6 +125,16 @@ func IsPublicOnlyDoer(u *User) bool {
 	return token != nil && token.publicOnly
 }
 
+// IsProposeOnlyDoer reports whether the doer may only open and update its own pull requests and comment
+func IsProposeOnlyDoer(u *User) bool {
+	token := getDoerToken(u)
+	if token == nil {
+		return false
+	}
+	proposeOnly, err := token.scope.ProposeOnly()
+	return proposeOnly || err != nil
+}
+
 func DoerCanViewPrivate(doer *User) bool {
 	return doer != nil && !IsPublicOnlyDoer(doer)
 }

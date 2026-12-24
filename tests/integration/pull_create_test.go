@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
@@ -505,6 +506,41 @@ func TestCreatePullRequestFromNestedOrgForks(t *testing.T) {
 			req := NewRequest(t, "GET", fmt.Sprintf("/%s/%s/compare/main...%s:%s", baseOrg, repoName, leafForkOrg, patchBranch))
 			resp := contributor.MakeRequest(t, req, http.StatusOK)
 			assert.Zero(t, NewHTMLParser(t, resp.Body).doc.Find("form#new-issue").Length())
+		})
+
+		t.Run("People and known contributors", func(t *testing.T) {
+			restrict := func(restriction string) {
+				updateRepoPullRequestConfig(t, base.ID, func(c *repo_model.PullRequestsConfig) { c.CreationRestriction = restriction })
+			}
+			defer restrict(repo_model.CreationRestrictionReader)
+			agent := DecodeJSON(t, MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/users/user4/tokens", api.CreateAccessTokenOption{
+				Name: "agent", Scopes: []string{"write:repository"}, AgentIdentity: &api.AgentIdentity{Agent: "helper"},
+			}).AddBasicAuth("user4"), http.StatusCreated), &api.AccessToken{})
+			create := func(token string, status int) string {
+				return MakeRequest(t, NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/%s/%s/pulls", baseOrg, repoName), map[string]string{
+					"head": fmt.Sprintf("%s:%s", leafForkOrg, patchBranch), "base": "main", "title": "restricted",
+				}).AddTokenAuth(token), status).Body.String()
+			}
+			restrict(repo_model.CreationRestrictionPeople)
+			assert.Contains(t, create(agent.Token, http.StatusForbidden), "people only")
+			unittest.AssertNotExistsBean(t, &issues_model.Issue{RepoID: base.ID})
+			restrict(repo_model.CreationRestrictionKnown)
+			create(contributorToken, http.StatusForbidden)
+			unittest.AssertNotExistsBean(t, &issues_model.Issue{RepoID: base.ID})
+
+			restrict(repo_model.CreationRestrictionPeople)
+			create(contributorToken, http.StatusCreated)
+			opened := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{BaseRepoID: base.ID})
+			_, err := db.GetEngine(t.Context()).ID(opened.IssueID).Cols("is_closed").Update(&issues_model.Issue{IsClosed: true})
+			require.NoError(t, err)
+			restrict(repo_model.CreationRestrictionKnown)
+			create(contributorToken, http.StatusForbidden)
+			opened.HasMerged = true
+			_, err = db.GetEngine(t.Context()).ID(opened.ID).Cols("has_merged").Update(opened)
+			require.NoError(t, err)
+			create(contributorToken, http.StatusCreated)
+			_, err = db.GetEngine(t.Context()).Where("base_repo_id = ?", base.ID).Delete(new(issues_model.PullRequest)) // the next test opens the same one
+			require.NoError(t, err)
 		})
 
 		t.Run("Reader can create pull request from nested fork via API", func(t *testing.T) {

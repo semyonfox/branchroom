@@ -32,6 +32,7 @@ import (
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 	actions_service "gitea.dev/services/actions"
+	branchroom_service "gitea.dev/services/branchroom"
 	notify_service "gitea.dev/services/notify"
 	pull_service "gitea.dev/services/pull"
 	release_service "gitea.dev/services/release"
@@ -487,6 +488,9 @@ func RenameBranch(ctx context.Context, repo *repo_model.Repository, doer *user_m
 	if from == to {
 		return "target_exist", nil
 	}
+	if err := repo_model.CheckLocalCodeAllowed(ctx, repo.ID); err != nil {
+		return "", err
+	}
 	if err := issues_model.CheckBranchNotQueuedForMerge(ctx, repo.ID, from); err != nil {
 		return "", err
 	}
@@ -501,6 +505,10 @@ func RenameBranch(ctx context.Context, repo *repo_model.Repository, doer *user_m
 		return "target_exist", nil
 	}
 	if err := repo_model.CheckTagMutable(ctx, repo.ID, to); err != nil {
+		return "", err
+	}
+
+	if err := branchroom_service.CheckPrivateBranchName(ctx, repo, to, true); err != nil {
 		return "", err
 	}
 
@@ -645,6 +653,9 @@ func CanDeleteBranch(ctx context.Context, repo *repo_model.Repository, branchNam
 func CanDeleteBranchWithPermission(ctx context.Context, repo *repo_model.Repository, branchName string, doer *user_model.User, permissionInRepo access_model.Permission) error {
 	if branchName == repo.DefaultBranch || branchName == repo.GetPullRequestTargetBranch(ctx) {
 		return ErrBranchIsDefault
+	}
+	if err := repo_model.CheckLocalCodeAllowed(ctx, repo.ID); err != nil {
+		return err
 	}
 	if owned, err := pull_model.IsMergeQueueRef(ctx, repo.ID, git.RefNameFromBranch(branchName)); err != nil || owned {
 		return util.Iif(owned, git_model.ErrBranchIsProtected, err)

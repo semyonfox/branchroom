@@ -27,7 +27,7 @@ Jobs from a fork's pull request never get them, like secrets.
 ## Rules
 
 - **Approval.** Jobs wait until a person with write access approves the deployment on the run page or through `POST /repos/{owner}/{repo}/actions/runs/{run}/pending_deployments`. One approval covers every job of that run attempt that deploys there. A re-run needs a new approval. An agent can't approve, change an environment's rules or create environment tokens.
-- **Branches.** Only runs on matching branches may deploy, such as `main` or `release/*`. Write a full ref, such as `refs/tags/v*`, for tags. A job on any other ref fails and says why. New environments allow only the default branch. With no patterns every ref may deploy, and the settings page warns that a workflow anyone with write access pushes could then read the values.
+- **Branches.** Only runs on matching branches may deploy, such as `main` or `release/*`. Write a full ref, such as `refs/tags/v*`, for tags. A pattern without `refs/` only matches branches. A job on any other ref fails and says why. New environments allow only the default branch. With no patterns every ref may deploy, and the settings page warns that a workflow anyone with write access pushes could then read the values.
 - **Pulling.** Who may read the values outside CI: nobody, readers, writers or admins. New environments start at admins.
 - **Agent tokens.** A token identified as an agent cannot pull, change or roll back values, even if its owner can. The MCP tool `environments` shows names, rules and missing entries. `run_workflow` can start a deploy that uses the values in CI. Approval still waits for a person. Keep personal credentials away from agents. An ordinary token acts as its owner.
 
@@ -64,7 +64,7 @@ Every change is a revision. Restore an earlier revision from the settings page o
 
 Protect branches that can deploy. Review workflow changes and only use trusted runners. Jobs receive plaintext and can send it elsewhere, even when logs mask it. Revocation stops future reads. Rotate an exposed value at its source.
 
-The server can decrypt values. Anyone who has both the database and the site key can do the same. Names, rules, Git content and issue text are outside this encryption. A job whose values cannot be decrypted fails. Deleting an environment is refused while deploys wait for approval.
+The server can decrypt values. Anyone who has both the database and the site key can do the same. Names, rules, Git content and issue text are outside this encryption. A job whose values cannot be decrypted fails. Deleting an environment is refused while jobs that deploy to it have not started.
 
 ## Upgrading an existing site
 

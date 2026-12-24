@@ -49,6 +49,10 @@
 				{{end}}
 			</div>
 
+			{{if .Runner.SharesCacheBetweenBranches}}
+			<div class="ui warning message tw-block">{{ctx.Locale.Tr "actions.runners.version_shares_cache"}}</div>
+			{{end}}
+
 			<div class="divider"></div>
 
 			<div class="field">

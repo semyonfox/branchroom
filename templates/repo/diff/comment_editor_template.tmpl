@@ -1,0 +1,21 @@
+<template id="issue-comment-editor-template">
+	<form class="ui form comment">
+		<div class="field">
+		{{template "shared/combomarkdowneditor" (dict
+			"CustomInit" true
+			"MarkdownEditorContext" (ctx.MiscUtils.MarkdownEditorComment $.Repository)
+			"TextareaName" "content"
+			"DropzoneParentContainer" ".ui.form"
+		)}}
+		</div>
+		{{if .IsAttachmentEnabled}}
+			<div class="field">
+				{{template "repo/upload" dict "UploadOptions" $.UploadOptions}}
+			</div>
+		{{end}}
+		<div class="field flex-text-block tw-justify-end">
+			<button type="button" class="ui cancel button">{{ctx.Locale.Tr "repo.issues.cancel"}}</button>
+			<button type="submit" class="ui primary button">{{ctx.Locale.Tr "repo.issues.save"}}</button>
+		</div>
+	</form>
+</template>

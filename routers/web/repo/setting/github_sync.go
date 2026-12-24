@@ -29,10 +29,11 @@ func prepareGitHubSync(ctx *context.Context) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	ctx.Data["GitHubSyncModes"] = []string{string(repo_model.GitHubSyncFollow), string(repo_model.GitHubSyncCode), string(repo_model.GitHubSyncAll)}
+	ctx.Data["GitHubSyncModes"] = []string{string(repo_model.GitHubSyncWork), string(repo_model.GitHubSyncFollow), string(repo_model.GitHubSyncCode), string(repo_model.GitHubSyncAll)}
 	ctx.Data["GitHubSync"] = s
 	ctx.Data["Connected"] = s.Connected()
 	ctx.Data["WebhookURL"] = setting.AppURL + "api/github/" + url.PathEscape(repo.OwnerName) + "/" + url.PathEscape(repo.Name)
+	ctx.Data["CanSwitch"] = s != nil && (s.Mode.OwnsMerges() || !s.Connected() && !repo.IsMirror)
 	if s.Connected() {
 		refs, err := repo_model.FindGitHubSyncRefs(ctx, repo.ID)
 		if err != nil {
@@ -69,7 +70,7 @@ func GitHubSync(ctx *context.Context) {
 
 func parseGitHubSyncMode(value string) (repo_model.GitHubSyncMode, bool) {
 	switch mode := repo_model.GitHubSyncMode(value); mode {
-	case repo_model.GitHubSyncFollow, repo_model.GitHubSyncCode, repo_model.GitHubSyncAll:
+	case repo_model.GitHubSyncWork, repo_model.GitHubSyncFollow, repo_model.GitHubSyncCode, repo_model.GitHubSyncAll:
 		return mode, true
 	}
 	return "", false
@@ -77,7 +78,10 @@ func parseGitHubSyncMode(value string) (repo_model.GitHubSyncMode, bool) {
 
 // gitHubSyncError shows what the person can act on, the service never puts the token in an error
 func gitHubSyncError(ctx *context.Context, err error) {
+	msg, translated := util.ErrorTranslateHTML(err, ctx.Locale)
 	switch {
+	case translated:
+		ctx.Flash.Error(msg)
 	case errors.Is(err, util.ErrInvalidArgument), errors.Is(err, util.ErrPermissionDenied),
 		errors.Is(err, githubsync.ErrTokenRejected), errors.Is(err, githubsync.ErrNotFound), errors.Is(err, githubsync.ErrForbidden):
 		ctx.Flash.Error(ctx.Tr("repo.settings.github_sync.failed", err.Error()))
@@ -85,7 +89,7 @@ func gitHubSyncError(ctx *context.Context, err error) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	ctx.Redirect(ctx.Repo.RepoLink + "/settings/github_sync")
+	ctx.Redirect(ctx.Link)
 }
 
 func GitHubSyncPost(ctx *context.Context) {

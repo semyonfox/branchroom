@@ -18,6 +18,8 @@ Keep in sync with getIssueIcon/getIssueColorClass in JS
 	{{- end -}}
 {{- else if $issue.IsClosed -}}
 	{{- $icon = "octicon-issue-closed" -}}{{- $color = "red" -}}{{- $iconClass = "tw-text-red" -}}{{- $text = "repo.issues.closed_title" -}}
+{{- else if $issue.Question -}}
+	{{- $icon = "octicon-question" -}}
 {{- end -}}
 {{- if .AsLabel -}}
 	<span class="ui {{$color}} label issue-state-label">{{svg $icon}} {{ctx.Locale.Tr $text}}</span>

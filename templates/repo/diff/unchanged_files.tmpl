@@ -1,0 +1,17 @@
+{{if or .UnchangedFileThreads .CanCommentOnUnchangedFile}}
+	<section class="tw-mt-4" aria-labelledby="unchanged-files-title">
+		<div class="flex-left-right">
+			<h4 class="tw-m-0" id="unchanged-files-title">{{ctx.Locale.Tr "repo.pulls.unchanged_file.title"}}</h4>
+			{{if .CanCommentOnUnchangedFile}}
+				<a class="ui tiny basic button" href="{{.Issue.Link}}/files/unchanged">{{svg "octicon-comment"}} {{ctx.Locale.Tr "repo.pulls.unchanged_file.add"}}</a>
+			{{end}}
+		</div>
+		{{range .UnchangedFileThreads}}
+			<div class="ui segment">
+				<a class="tw-font-mono tw-break-anywhere" href="{{$.Issue.Link}}/files/unchanged?path={{QueryEscape .Path}}">{{.Path}}</a>
+				<span class="tw-text-text-light">{{ctx.Locale.Tr "repo.pulls.unchanged_file.line" .Line}}</span>
+				{{template "repo/diff/conversation" dict "comments" .Comments}}
+			</div>
+		{{end}}
+	</section>
+{{end}}

@@ -254,7 +254,12 @@ func CreateTaskForRunner(ctx context.Context, runner *ActionRunner) (task *Actio
 			Or(builder.In("repo_id", builder.Select("repo_id").From("action_runner_access").
 				Where(builder.Eq{"group_id": runner.GroupID})))
 	}
-	groupCond := runsOnGroupCond.And(accessCond)
+	groupCond := runsOnGroupCond.And(accessCond).And(noOtherGroupRequiredCond(runner.GroupID))
+	privateCond, err := PrivateAreaRunnerCond(ctx, runner)
+	if err != nil {
+		return nil, nil, err
+	}
+	groupCond = groupCond.And(privateCond)
 
 	// TODO: a more efficient way to filter labels
 	log.Trace("runner labels: %v", runner.AgentLabels)
@@ -425,8 +430,14 @@ func claimJobForRunner(ctx context.Context, runner *ActionRunner, job *ActionRun
 
 // runnerStillServes is a plain read, the same conditions in the claim UPDATE would make MySQL lock the rows they read until commit
 func runnerStillServes(ctx context.Context, runner *ActionRunner, job *ActionRunJob) (bool, error) {
+	if job.Run.Repo.IsPrivateArea() && runner.OwnerID != job.Run.Repo.OwnerID {
+		return false, nil
+	}
 	if runner.OwnerID != 0 && runner.OwnerID != job.Run.Repo.OwnerID {
 		return false, nil
+	}
+	if groupID, err := RequiredRunnerGroupID(ctx, job.RepoID); err != nil || groupID != 0 && groupID != runner.GroupID {
+		return false, err
 	}
 	cond := builder.And(builder.Eq{"id": runner.ID, "group_id": runner.GroupID, "is_disabled": false})
 	if runner.GroupID != 0 {

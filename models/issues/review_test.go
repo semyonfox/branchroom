@@ -4,6 +4,7 @@
 package issues_test
 
 import (
+	"slices"
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
@@ -14,6 +15,7 @@ import (
 	"gitea.dev/models/organization"
 	"gitea.dev/models/perm"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/setting"
@@ -523,4 +525,42 @@ func TestTeamReviewRequestOfficial(t *testing.T) {
 	assert.NoError(t, db.Insert(t.Context(), &git_model.ProtectedBranch{RepoID: issue.RepoID, RuleName: "master", EnableApprovalsWhitelist: true}))
 	assert.NoError(t, issues_model.RecalculateReviewsOfficial(t.Context(), issue))
 	assert.False(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Review{ID: comment.ReviewID}).Official)
+}
+
+func TestTeamReviewRequestAfterApproval(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+	issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 12})
+	require.NoError(t, issue.LoadRepo(ctx))
+	issue.PosterID = 1 // nobody is asked to review their own pull request
+	_, err := db.GetEngine(ctx).ID(issue.ID).Cols("poster_id").Update(issue)
+	require.NoError(t, err)
+	require.NoError(t, issue.LoadPoster(ctx))
+	team := unittest.AssertExistsAndLoadBean(t, &organization.Team{ID: 2})
+	first, second := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2}), unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
+	asked := func(user *user_model.User) bool {
+		t.Helper()
+		found, _, err := issues_model.IssueIDs(ctx, &issues_model.IssuesOptions{ReviewRequestedID: user.ID})
+		require.NoError(t, err)
+		return slices.Contains(found, issue.ID)
+	}
+	for _, keep := range []bool{false, true} {
+		pulls := issue.Repo.MustGetUnit(ctx, unit.TypePullRequests)
+		pulls.PullRequestsConfig().KeepTeamReviewRequests = keep
+		require.NoError(t, repo_model.UpdateRepoUnitConfig(ctx, pulls))
+		_, err := db.GetEngine(ctx).Where("issue_id = ?", issue.ID).Delete(new(issues_model.Review))
+		require.NoError(t, err)
+		_, err = issues_model.AddTeamReviewRequest(ctx, issue, team, issue.Poster, false)
+		require.NoError(t, err)
+		assert.True(t, asked(first))
+		assert.True(t, asked(second))
+
+		_, _, err = issues_model.SubmitReview(ctx, first, issue, issues_model.ReviewTypeApprove, "", "", false, nil)
+		require.NoError(t, err)
+		assert.False(t, asked(first))
+		assert.Equal(t, keep, asked(second))
+		open, err := issues_model.FindOpenReviewRequests(ctx, issue.ID)
+		require.NoError(t, err)
+		assert.Empty(t, open, "one answer is enough for the merge rules")
+	}
 }

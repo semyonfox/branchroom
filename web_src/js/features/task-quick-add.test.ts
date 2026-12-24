@@ -1,4 +1,3 @@
-import {expect, test} from 'vitest';
 import {parseQuickAddInput} from './task-quick-add.ts';
 import {initTaskManagement} from './task-shortcuts.ts';
 

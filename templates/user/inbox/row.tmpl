@@ -1,0 +1,26 @@
+{{$item := .Item}}{{$view := .View}}
+<article class="forge-inbox-row" tabindex="-1">
+	{{if $item.ID}}
+		<label class="forge-inbox-select"><input type="checkbox" name="items" value="{{$item.ID}}" aria-label="{{ctx.Locale.Tr "inbox.select" $item.Title}}"></label>
+	{{else}}
+		<span class="forge-inbox-select">{{if eq $item.Kind "deployment"}}{{svg "octicon-rocket"}}{{else if eq $item.Kind "run"}}{{svg "octicon-x-circle"}}{{else}}{{svg "octicon-repo"}}{{end}}</span>
+	{{end}}
+	<div class="forge-inbox-content">
+		<a class="forge-inbox-title" href="{{$item.HTMLURL}}">{{$item.Title}}</a>
+		{{if $item.Reason}}<div class="forge-inbox-why">{{$item.Reason}}</div>{{end}}
+		<div class="forge-inbox-meta">
+			{{- template "repo/issue/priority_badge" $item.Priority -}}
+			{{if $item.SubIssues}}<span class="task-sub-pill">{{svg "octicon-checklist" 12}} {{$item.SubIssues.Completed}}/{{$item.SubIssues.Total}}</span>{{end}}
+			<span>{{$item.Repo}}{{if $item.Index}} #{{$item.Index}}{{end}} · {{ctx.Locale.Tr (printf "inbox.kind_%s" $item.Kind)}}</span>
+			{{if $item.Size}}<span class="ui basic label">{{$item.Size}}</span>{{end}}
+			{{if $item.Agent}}
+				{{template "shared/agent_label" (dict "Agent" $item.Agent.Name "TaskURL" $item.Agent.TaskURL "Model" $item.Agent.Model "Harness" $item.Agent.Harness "Sponsor" $item.Agent.Sponsor)}}
+			{{else if $item.Trust}}
+				<span>{{template "user/inbox/trust" $item.Trust}}</span>
+			{{end}}
+			{{if and $item.Checks (ne $item.Checks "none")}}<span>{{ctx.Locale.Tr "inbox.checks"}}: {{ctx.Locale.Tr (printf "inbox.checks_%s" $item.Checks)}}</span>{{end}}
+			{{DateUtils.TimeSince $item.UpdatedAt}}
+		</div>
+	</div>
+	<a class="ui small basic button forge-inbox-primary" href="{{if and $item.ID (StringUtils.HasPrefix $item.Action.URL $item.HTMLURL)}}{{AppSubUrl}}/inbox/next?view={{$view}}&to={{$item.ID}}{{else}}{{$item.Action.URL}}{{end}}" data-palette-action="{{$item.Action.Label}} {{$item.Title}}" data-palette-key="enter">{{$item.Action.Label}}</a>
+</article>

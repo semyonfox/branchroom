@@ -59,6 +59,8 @@ const (
 	AccessTokenScopeNone       AccessTokenScope = "no-token-scope" // no token permission scopes, so no API permissions
 	AccessTokenScopePublicOnly AccessTokenScope = "public-only"    // limited to public orgs/repos
 
+	AccessTokenScopeProposeOnly AccessTokenScope = "propose-only" // limited to opening and updating its own pull requests
+
 	AccessTokenScopeReadActivityPub  AccessTokenScope = "read:activitypub"
 	AccessTokenScopeWriteActivityPub AccessTokenScope = "write:activitypub"
 
@@ -133,6 +135,8 @@ const (
 	accessTokenScopeReadCommitStatusBits  accessTokenScopeBitmap = 1 << iota
 	accessTokenScopeWriteCommitStatusBits accessTokenScopeBitmap = 1<<iota | accessTokenScopeReadCommitStatusBits
 
+	accessTokenScopeProposeOnlyBits accessTokenScopeBitmap = 1 << iota
+
 	// The current implementation only supports up to 64 token scopes.
 	// If we need to support > 64 scopes,
 	// refactoring the whole implementation in this file (and only this file) is needed.
@@ -142,6 +146,7 @@ const (
 // The order is important: parent scope must precede child scopes.
 var allAccessTokenScopes = []AccessTokenScope{
 	AccessTokenScopePublicOnly,
+	AccessTokenScopeProposeOnly,
 	AccessTokenScopeWriteActivityPub, AccessTokenScopeReadActivityPub,
 	AccessTokenScopeWriteAdmin, AccessTokenScopeReadAdmin,
 	AccessTokenScopeWriteMisc, AccessTokenScopeReadMisc,
@@ -159,6 +164,7 @@ var allAccessTokenScopeBits = map[AccessTokenScope]accessTokenScopeBitmap{
 	AccessTokenScopeAll:               accessTokenScopeAllBits,
 	AccessTokenScopeNone:              0,
 	AccessTokenScopePublicOnly:        accessTokenScopePublicOnlyBits,
+	AccessTokenScopeProposeOnly:       accessTokenScopeProposeOnlyBits,
 	AccessTokenScopeReadActivityPub:   accessTokenScopeReadActivityPubBits,
 	AccessTokenScopeWriteActivityPub:  accessTokenScopeWriteActivityPubBits,
 	AccessTokenScopeReadAdmin:         accessTokenScopeReadAdminBits,
@@ -315,7 +321,7 @@ func (s AccessTokenScope) CanCreateChildScope(child AccessTokenScope) (bool, err
 	scopes := make([]AccessTokenScope, 0, len(requested))
 	for _, sc := range requested {
 		childScope := AccessTokenScope(sc)
-		if childScope == AccessTokenScopePublicOnly {
+		if childScope == AccessTokenScopePublicOnly || childScope == AccessTokenScopeProposeOnly {
 			continue
 		}
 		scopes = append(scopes, childScope)

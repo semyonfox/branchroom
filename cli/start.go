@@ -108,14 +108,18 @@ func taskBranchName(index int64, title, issueType string) string {
 	return fmt.Sprintf("%s/%d-%s", prefix, index, slug)
 }
 
-// isTaskBranchFor matches TaskBranchIndex in models/issues/task_branch.go
-func isTaskBranchFor(branch string, index int64) bool {
+// taskBranchIssue matches TaskBranchIndex in models/issues/task_branch.go, 0 means the branch names no issue
+func taskBranchIssue(branch string) int64 {
 	prefix, rest, ok := strings.Cut(branch, "/")
 	if !ok || !slices.Contains(taskBranchPrefixes, strings.ToLower(prefix)) {
-		return false
+		return 0
 	}
 	number, _, _ := strings.Cut(rest, "-")
-	return number == strconv.FormatInt(index, 10)
+	index, err := strconv.ParseInt(number, 10, 64)
+	if err != nil || index < 1 || strconv.FormatInt(index, 10) != number {
+		return 0
+	}
+	return index
 }
 
 func startCommand() *cli.Command {
@@ -161,13 +165,9 @@ func startCommand() *cli.Command {
 
 			base := cmd.String("base")
 			if base == "" {
-				var r struct {
-					DefaultBranch string `json:"default_branch"`
+				if base, err = defaultBranch(ctx, c, repo); err != nil {
+					return err
 				}
-				if err := c.get(ctx, repo.path(""), &r); err != nil {
-					return describe(err, "repository "+repo.String())
-				}
-				base = r.DefaultBranch
 			}
 			if err := gitInteractive(ctx, "fetch", repo.Remote, base); err != nil {
 				return err
@@ -186,7 +186,7 @@ func startCommand() *cli.Command {
 func existingTaskBranch(ctx context.Context, remoteName string, index int64) string {
 	if out, err := git(ctx, "for-each-ref", "--format=%(refname:short)", "refs/heads/"); err == nil {
 		for b := range strings.SplitSeq(out, "\n") {
-			if isTaskBranchFor(b, index) {
+			if taskBranchIssue(b) == index {
 				return b
 			}
 		}
@@ -194,7 +194,7 @@ func existingTaskBranch(ctx context.Context, remoteName string, index int64) str
 	if out, err := git(ctx, "ls-remote", "--heads", remoteName); err == nil {
 		for line := range strings.SplitSeq(out, "\n") {
 			_, ref, _ := strings.Cut(line, "\t")
-			if b, ok := strings.CutPrefix(ref, "refs/heads/"); ok && isTaskBranchFor(b, index) {
+			if b, ok := strings.CutPrefix(ref, "refs/heads/"); ok && taskBranchIssue(b) == index {
 				return b
 			}
 		}

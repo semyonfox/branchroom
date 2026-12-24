@@ -132,6 +132,10 @@ commit, and can saturate a server with `git` processes. Cearta serves a
 
 ## Monitoring
 
+- **Site administration > Health and limits** shows the database, disks, queues, runners, waiting jobs, scheduled
+  tasks, GitHub sync, mirrors, company sign-in, the last backup and the last restore test, each with the next action.
+  The page refreshes itself, and a part that breaks shows within a minute. Under it are the limits that make the
+  site refuse or delete something.
 - The `branchroom_integrity` cron task runs at start and every six hours. A failure
   becomes a system notice under Site administration. It verifies every audit chain,
   that each workspace has its store and a verified receive hook, and that no store
@@ -145,7 +149,33 @@ commit, and can saturate a server with `git` processes. Cearta serves a
   either would destroy restricted source or evidence. A broken audit chain means rows
   were changed outside Gitea and should be investigated as an incident.
 
+## SQLite journal mode
+
+A new site on a local disk uses SQLite's write-ahead log (`[database] SQLITE_JOURNAL_MODE = WAL`), so pages do not
+wait while something is saved. An existing site keeps its mode until you set it.
+
+- Never use `WAL` when the database is on NFS, SMB or another network mount, it can corrupt the database. The
+  installer picks `DELETE` there, and the health page warns about it.
+- The mode stays with the database file. To go back, set `DELETE` and restart, removing the line is not enough.
+- With `WAL`, recent changes live in `gitea.db-wal`. Never copy `gitea.db` alone while the site runs, use `gitea dump`.
+
+`go run ./contrib/branchroom/sqlite-journal-bench -dir DIR` compares both modes on your own disk. On a workstation NVMe
+disk with 8 readers and 2 writers, `WAL` served about 29,500 reads a second against 4,600 with `DELETE`, and the slowest
+1% of reads took 2 ms against 54 ms.
+
 ## Backup
+
+`contrib/branchroom/backup.sh` runs `gitea dump`, tests the archive and records the result for the health page. Run
+it every day as the service account:
+
+```sh
+GITEA=/usr/local/bin/gitea CONFIG=/etc/gitea/app.ini STATUS_DIR=/var/lib/gitea/data/ops-status \
+  contrib/branchroom/backup.sh /backups --branchroom-stores
+```
+
+`STATUS_DIR` is `ops-status` inside `APP_DATA_PATH`. Leave `--branchroom-stores` out only on a site without private
+workspaces. The archive holds every repository and `app.ini`, so encrypt it before it leaves the host. The script does
+not delete old archives. Another backup tool can report with `ops-status.sh STATUS_DIR backup ok "message"`.
 
 `gitea dump` leaves the restricted root out unless you add `--branchroom-stores`. With
 it, the archive holds restricted source, so keep it at least as protected as that source.
@@ -158,6 +188,24 @@ it, the archive holds restricted source, so keep it at least as protected as tha
 3. Back up `custom/conf/app.ini` separately. It holds secrets. If you use
    `SECRET_KEY_URI`, also preserve the exact key it points to. Keep that key
    separate from the database backup and restrict access to both.
+
+## Test a restore
+
+A backup counts once it has been restored. `restore-check.sh` unpacks an archive into its own scratch directory, starts
+a separate site from it on `127.0.0.1` and checks the database, every repository, attachment and LFS file, clones over
+HTTP, private workspaces, and that `SECRET_KEY` opens the stored secrets. Then it removes the scratch directory.
+
+```sh
+GITEA=./gitea STATUS_DIR=./status contrib/branchroom/restore-check.sh /backups/cearta-20261224T030000Z.zip
+```
+
+Run it every month, best on another machine, and copy `status/restore.json` to the site's `ops-status` directory. It
+needs free space for the unpacked archive, `sqlite3` and a dump for SQLite. On PostgreSQL or MySQL, make one with
+`--database sqlite3`, which tests the data but not the restore into your own database server. If `SECRET_KEY` is not in
+`app.ini`, pass it with `KEY_FILE`.
+
+The scratch site sends no mail, webhooks or mirror pushes. On Linux it also gets its own network without a way out,
+where the system allows that.
 
 ## Restore
 
@@ -180,6 +228,10 @@ deleting the original, restoring to different paths and pushing again afterwards
 or changing the backup procedure.
 
 ## Upgrade
+
+Before merging Gitea's newest code, `contrib/branchroom/trial-merge.sh` lists the files that would clash and the new
+database migrations. It changes nothing. The **Cearta trial merge** workflow runs it every Monday. With `STATUS_DIR` set,
+the result also shows on the health page.
 
 1. Back up as above.
 2. Replace the binary at the same path and restart. Migrations run on start.
@@ -324,7 +376,7 @@ Push protection checks new commit content in Git pushes to branches, tags,
 AGit and other commit refs, including restricted workspace pushes. It also checks
 web and API file commits, PR merges and branch updates, merge queue landing and
 tags created in Cearta. Merge commits are checked for lines added relative
-to every parent. A match names the file and commit and shows a redacted prefix.
+to every parent. A match names the file, line and commit and shows a redacted prefix.
 
 The scan excludes history already on ordinary branches or tags or reachable
 from the previous tips of the refs being updated. It also excludes commit and
@@ -337,11 +389,23 @@ receives a push mirror applies its own policy.
 An ordinary hook batch of up to 500 refs, a restricted receive or a direct tag
 creation is rejected if its scan exceeds 32 MiB or 30 seconds of wall-clock
 time. Host load affects how much fits in 30 seconds. When
-`ALLOW_BYPASS` is enabled, a pusher can review the commits and retry with
-`git push -o secret_scanning.allow=true` to override a match or incomplete scan.
-The override requires a notice under Site Administration, System Notices, with
-the pusher, repository, refs and the reason or redacted matches. Set
-`ALLOW_BYPASS = false` to disable the override.
+`ALLOW_BYPASS` is enabled, a person can review the commits and retry with a
+reason to override a false alarm or an incomplete scan:
+
+```sh
+git push -o secret_scanning.allow="this key only exists in a test"
+```
+
+`secret_scanning.allow=true` is refused because it gives no reason. The override
+leaves a notice under Site Administration, System Notices, with the pusher,
+repository, refs, redacted matches and reason. Set `ALLOW_BYPASS = false` to
+disable it.
+
+Bot accounts and tokens with an agent identity can't override a match. The agent
+has to remove the secret or ask a person to push the commits. Once they are on a
+branch, the agent can carry on from them. An agent that pushes with a person's
+own password, SSH key or ordinary token can't be told apart from that person, so
+give each agent its own token.
 
 For a timeout, retry when the host is less busy. Split large pushes into
 smaller batches of commits where possible. If one commit adds over 32 MiB of
@@ -387,10 +451,12 @@ tokens issued by this server.
 When creating a token in account settings or through the API, optionally supply
 an agent name, an HTTP or HTTPS task URL and a sponsor. API clients send
 `agent_identity` with `agent`, `task_url` and `sponsor`. For personal tokens, the
-sponsor is the token owner. A site-admin-created bot account must name an active
-individual user as its sponsor. Token permissions and
-repository restrictions still apply.
-Agent tokens cannot create access tokens, add SSH keys to an account or act as another user with `sudo`.
+sponsor is the token owner. Every new token of a bot account must name its agent and an
+active person as its sponsor. The token list marks older ones without a responsible person.
+On the command line, use `--agent` and `--responsible` with `gitea admin user generate-access-token`.
+Token permissions and repository restrictions still apply.
+Agent tokens cannot create access tokens, SSH keys, GPG keys, deploy keys, deploy tokens or OAuth
+applications, or act as another user with `sudo`.
 No token can create a token that expires later than itself. A token created
 without an expiry by an expiring token expires at the same time.
 
@@ -401,11 +467,50 @@ attribution. Actions made with a password, SSH key or ordinary token have no age
 marker. Commit trailers do not supply this evidence.
 
 Accepted Git pushes made with an agent token record the ref, old and new object
-IDs, token ID, agent and task. The commit page and PR commits list show receipts
-for pushed tips. Ordinary repository receipts are stored separately from the
+IDs, token ID, agent and task. The commit page and commit lists mark every commit the push
+brought with its agent, model, harness and responsible person. The first agent push of a commit
+counts. Pushes over SSH carry no token, so they have no marker. Ordinary repository receipts are stored separately from the
 Cearta audit chain. Restricted workspace pushes include identity with their
 existing receive outcome evidence. A rejected or unconfirmed restricted push is
 not evidence that Git accepted the refs.
+
+### Propose-only tokens
+
+Choose **Propose changes only** when you create a token for an agent that should never land
+its own work. The token covers one repository, needs an end date and an agent, and can only:
+
+- read the repository
+- open and update pull requests by pushing to `refs/for/<branch>/<topic>`
+- edit the pull requests it opened, and comment
+
+Everything else returns `403 Forbidden`, including merging, auto-merge, the merge queue, settings,
+secrets and starting workflows. The same limits apply through MCP. API clients send the scope
+`propose-only`.
+
+## When someone leaves
+
+Open **Site administration > User accounts**, choose the person, then **Leaving**. The page
+counts what the account still has. **End all access** stops sign-in and ends sessions, access
+tokens, SSH keys, passkeys, applications, private area grants including future ones, scheduled and
+queued merges, environment tokens, shared repositories and organisation membership. It keeps the
+account, its repositories and its history.
+
+If something can't be ended, the page says what, and you can press the button again. The last owner
+of an organisation stays until someone else owns it. The page also lists what is left for you to do,
+such as changing secrets the person has read and moving agents they were responsible for.
+
+## Who can see a repository, and why
+
+Repository administrators can open **Settings > Collaborators** and choose **Why?** next to a
+person, or **Who can see this, and why** for any username. The page shows what the person can do and
+what gives it to them, such as a team or a public repository.
+
+## Audit log
+
+The site audit log also records sign-ins, failed passwords (at most one entry per account and
+minute), public access changes, environment changes and approvals, agent connections and runs,
+merge queue and auto-merge changes, and leaving. Entries name environment values but never contain
+them. If the database refuses an entry, the server log says so and the action still happens.
 
 ## PR factory labels
 

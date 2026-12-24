@@ -284,3 +284,61 @@ func testGetDoerRepoPermission(t *testing.T) {
 		assert.NotEqual(t, RepoUserPermissionCacheKey(repo1.ID, regularUser), RepoUserPermissionCacheKey(repo1.ID, &publicOnlyUser))
 	})
 }
+
+func TestExplainUserRepoPermission(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+
+	const visitor = 0
+	explain := func(t *testing.T, userID, repoID int64) *AccessExplanation {
+		var user *user_model.User
+		if userID != visitor {
+			user = unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: userID})
+		}
+		explained, err := ExplainUserRepoPermission(t.Context(), unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: repoID}), user)
+		require.NoError(t, err)
+		return explained
+	}
+
+	// the fixed set of people the explanation has to get right, every reason that applies is listed
+	for _, tc := range []struct {
+		person         string
+		userID, repoID int64
+		mode           perm_model.AccessMode
+		reasons        []AccessReason
+		cannotSignIn   bool
+	}{
+		{"visitor who is not signed in", visitor, 4, perm_model.AccessModeRead, []AccessReason{{Kind: ReasonPublic, Mode: perm_model.AccessModeRead}}, false},
+		{"signed-in stranger", 8, 4, perm_model.AccessModeRead, []AccessReason{{Kind: ReasonPublic, Mode: perm_model.AccessModeRead}}, false},
+		{"stranger to a private repository", 8, 2, perm_model.AccessModeNone, []AccessReason{{Kind: ReasonNotGiven}}, false},
+		{"restricted account", 29, 38, perm_model.AccessModeNone, []AccessReason{{Kind: ReasonOwnerHidden}}, false},
+		{"site administrator", 1, 2, perm_model.AccessModeOwner, []AccessReason{{Kind: ReasonSiteAdmin, Mode: perm_model.AccessModeOwner}}, false},
+		{"repository owner", 2, 2, perm_model.AccessModeOwner, []AccessReason{{Kind: ReasonOwner, Mode: perm_model.AccessModeOwner}}, false},
+		{"organisation owner", 18, 24, perm_model.AccessModeOwner, []AccessReason{{Kind: ReasonOwnerTeam, Mode: perm_model.AccessModeOwner, TeamName: "Owners"}}, false},
+		{"team member", 4, 3, perm_model.AccessModeWrite, []AccessReason{{Kind: ReasonTeam, Mode: perm_model.AccessModeWrite, TeamName: "team1"}}, false},
+		{"organisation member whose teams don't have the repository", 28, 3, perm_model.AccessModeNone, []AccessReason{{Kind: ReasonNotGiven}}, false},
+		{"collaborator", 4, 4, perm_model.AccessModeWrite, []AccessReason{{Kind: ReasonCollaborator, Mode: perm_model.AccessModeWrite}, {Kind: ReasonPublic, Mode: perm_model.AccessModeRead}}, false},
+		{"account that can't sign in", 37, 4, perm_model.AccessModeRead, []AccessReason{{Kind: ReasonPublic, Mode: perm_model.AccessModeRead}}, true},
+	} {
+		t.Run(tc.person, func(t *testing.T) {
+			explained := explain(t, tc.userID, tc.repoID)
+			assert.Equal(t, tc.mode, explained.Mode)
+			assert.Equal(t, tc.reasons, explained.Reasons)
+			assert.Equal(t, tc.cannotSignIn, explained.CannotSignIn)
+			assert.Equal(t, tc.mode > perm_model.AccessModeNone, len(explained.Units) > 0)
+		})
+	}
+
+	t.Run("a unit open to everyone", func(t *testing.T) {
+		_, err := db.GetEngine(t.Context()).Where("repo_id = 2 AND type = ?", unit.TypeCode).Cols("everyone_access_mode").Update(&repo_model.RepoUnit{EveryoneAccessMode: perm_model.AccessModeRead})
+		require.NoError(t, err)
+		explained := explain(t, 8, 2)
+		assert.Equal(t, []AccessReason{{Kind: ReasonPublicUnit, Mode: perm_model.AccessModeRead}}, explained.Reasons)
+		require.Len(t, explained.Units, 1)
+		assert.Equal(t, unit.TypeCode, explained.Units[0].Unit.Type)
+	})
+
+	t.Run("a leftover access record is not explained away", func(t *testing.T) {
+		require.NoError(t, db.Insert(t.Context(), &Access{UserID: 8, RepoID: 3, Mode: perm_model.AccessModeWrite}))
+		assert.Equal(t, []AccessReason{{Kind: ReasonUnknown, Mode: perm_model.AccessModeWrite}}, explain(t, 8, 3).Reasons)
+	})
+}

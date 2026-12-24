@@ -1,0 +1,124 @@
+// Copyright 2026 The Gitea Authors. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+package integration
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"gitea.dev/cli/stack"
+	auth_model "gitea.dev/models/auth"
+	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unittest"
+	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/git/gitcmd"
+	"gitea.dev/modules/json"
+	"gitea.dev/modules/queue"
+	repo_service "gitea.dev/services/repository"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+type stackAPI struct{ base, token string }
+
+func (a stackAPI) Request(ctx context.Context, method, path string, in, out any) (int, error) {
+	body, err := json.Marshal(in)
+	if err != nil {
+		return 0, err
+	}
+	req, err := http.NewRequestWithContext(ctx, method, a.base+"api/v1"+path, strings.NewReader(string(body)))
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Authorization", "token "+a.token)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return 0, err
+	}
+	if resp.StatusCode >= 300 {
+		return 0, stackAPIError{resp.StatusCode, string(data)}
+	}
+	if out != nil && len(data) > 0 {
+		err = json.Unmarshal(data, out)
+	}
+	return resp.StatusCode, err
+}
+
+type stackAPIError struct {
+	status int
+	body   string
+}
+
+func (e stackAPIError) Error() string   { return e.body }
+func (e stackAPIError) HTTPStatus() int { return e.status }
+
+// TestStackMergeBottomUp lands three stacked pull requests one by one with the real client. After each merge the
+// layers above must hold their own commit only, whatever the style made of the merged one.
+func TestStackMergeBottomUp(t *testing.T) {
+	for _, style := range []repo_model.MergeStyle{repo_model.MergeStyleMerge, repo_model.MergeStyleSquash, repo_model.MergeStyleRebase} {
+		onGiteaRun(t, func(t *testing.T, u *url.URL) {
+			owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+			token := getUserToken(t, owner.Name, auth_model.AccessTokenScopeWriteRepository)
+			repo, err := repo_service.CreateRepository(t.Context(), owner, owner, repo_service.CreateRepoOptions{Name: "stack-" + string(style), DefaultBranch: "main", AutoInit: true, Readme: "Default"})
+			require.NoError(t, err)
+			remote := *u
+			remote.User = url.UserPassword(owner.Name, token)
+			remote.Path = repo.FullName() + ".git"
+
+			dir := t.TempDir()
+			git := func(args ...string) string {
+				t.Helper()
+				out, stderr, err := gitcmd.NewCommand().AddArguments(gitcmd.ToTrustedCmdArgs(args)...).WithDir(dir).RunStdString(t.Context())
+				require.NoError(t, err, stderr)
+				return strings.TrimSpace(out)
+			}
+			git("clone", remote.String(), ".")
+			git("config", "user.name", "Stack")
+			git("config", "user.email", "stack@example.com")
+			layers := []string{"one", "two", "three"}
+			for _, name := range layers {
+				git("switch", "-c", name)
+				require.NoError(t, os.WriteFile(dir+"/"+name+".txt", []byte(name+"\n"), 0o600))
+				git("add", ".")
+				git("commit", "-m", "add "+name)
+			}
+
+			t.Chdir(dir)
+			run := func(args ...string) {
+				t.Helper()
+				cmd := stack.Command(func(context.Context) (stack.API, error) { return stackAPI{u.String(), token}, nil })
+				require.NoError(t, cmd.Run(t.Context(), append([]string{"stack"}, args...)), args)
+			}
+			run("submit")
+			for i, name := range layers {
+				require.NoError(t, queue.GetManager().FlushAll(t.Context(), 10*time.Second)) // the conflict check decides whether it can merge
+				run("merge", "--style", string(style))
+				run("sync")
+				git("fetch", "origin")
+				assert.Equal(t, name, git("show", "origin/main:"+name+".txt"))
+				below := "origin/main"
+				for _, above := range layers[i+1:] {
+					assert.Equal(t, "add "+above, git("log", "--format=%s", below+"..origin/"+above), "%s after merging %s", above, name)
+					below = "origin/" + above
+				}
+			}
+			for _, name := range layers {
+				assert.Equal(t, 1, strings.Count(git("log", "--no-merges", "--format=%s", "origin/main")+"\n", "add "+name), "%s landed once", name)
+			}
+		})
+	}
+}

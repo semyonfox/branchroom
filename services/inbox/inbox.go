@@ -5,7 +5,6 @@ package inbox
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -13,7 +12,6 @@ import (
 	activities_model "gitea.dev/models/activities"
 	branchroom_model "gitea.dev/models/branchroom"
 	"gitea.dev/models/db"
-	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
@@ -22,7 +20,7 @@ import (
 	"gitea.dev/modules/httplib"
 	"gitea.dev/modules/optional"
 	api "gitea.dev/modules/structs"
-	"gitea.dev/modules/util"
+	"gitea.dev/modules/translation"
 	pull_service "gitea.dev/services/pull"
 
 	"xorm.io/builder"
@@ -36,13 +34,24 @@ const (
 // Get returns recent attention items. Counts describe returned items. Each group scans
 // at most 100 candidates, with readiness evaluated only for those candidate PRs.
 func Get(ctx context.Context, doer *user_model.User) (*api.Inbox, error) {
-	return get(ctx, doer, []string{"decision", "blocked", "agents", "mentions"})
+	return get(ctx, translation.NewLocale("en-US"), doer, "decision", "blocked", "agents", "mentions")
 }
 
-func get(ctx context.Context, doer *user_model.User, kinds []string) (*api.Inbox, error) {
+func get(ctx context.Context, locale translation.Locale, doer *user_model.User, kinds ...string) (*api.Inbox, error) {
 	result := &api.Inbox{}
 	permissions := map[int64]access_model.Permission{}
 	readiness := map[int64]*pull_service.Readiness{}
+	loadReadiness := func(issue *issues_model.Issue) (*pull_service.Readiness, error) {
+		r, ok := readiness[issue.ID]
+		if ok {
+			return r, nil
+		}
+		r, err := getReadiness(ctx, issue)
+		if err == nil {
+			readiness[issue.ID] = r
+		}
+		return r, err
+	}
 	since := time.Now().Add(-7 * 24 * time.Hour).Unix()
 	for _, kind := range kinds {
 		group := api.InboxGroup{Kind: kind, Items: []api.InboxItem{}}
@@ -56,22 +65,27 @@ func get(ctx context.Context, doer *user_model.User, kinds []string) (*api.Inbox
 			cond = activeState(doer.ID, kind)
 		case "decision":
 			teams := builder.Select("team_id").From("team_user").Where(builder.Eq{"uid": doer.ID})
-			cond = builder.In("issue.id", builder.Select("issue_id").From("review").Where(builder.Eq{"type": issues_model.ReviewTypeRequest}.And(builder.Or(builder.Eq{"reviewer_id": doer.ID}, builder.In("reviewer_team_id", teams)))))
-		case "blocked":
+			cond = builder.In("issue.id", builder.Select("issue_id").From("review").Where(builder.Eq{"type": issues_model.ReviewTypeRequest}.And(builder.Or(builder.Eq{"reviewer_id": doer.ID}, builder.In("reviewer_team_id", teams).And(builder.Expr(issues_model.NotAnsweredBySelf, doer.ID, false, false))))))
+		case "blocked", "yourturn", "waiting":
 			cond = builder.Eq{"issue.poster_id": doer.ID}
+		case "assigned":
+			cond = builder.In("issue.id", builder.Select("issue_id").From("issue_assignees").Where(builder.Eq{"assignee_id": doer.ID}))
 		case "agents":
 			cond = agentCandidates(since)
 		case "mentions":
 			cond = builder.In("issue.id", builder.Select("issue_id").From("notification").Where(builder.Eq{"user_id": doer.ID, "status": activities_model.NotificationStatusUnread})).And(builder.In("issue.id", builder.Select("issue_id").From("issue_user").Where(builder.Eq{"uid": doer.ID, "is_mentioned": true})))
 		}
 		opts := &issues_model.IssuesOptions{RepoCond: repo_model.SearchRepositoryCondition(repo_model.SearchRepoOptions{Actor: doer, Private: true, Collaborate: optional.None[bool]()}), SortType: "recentupdate", Paginator: &db.ListOptions{Page: 1, PageSize: candidateLimit}}
-		if kind == "decision" || kind == "blocked" {
+		if kind == "decision" || kind == "blocked" || kind == "yourturn" || kind == "waiting" {
 			opts.IsPull = optional.Some(true)
 			opts.IsClosed = optional.Some(false)
 			cond = cond.And(builder.In("issue.id", builder.Select("issue_id").From("pull_request").Where(builder.Eq{"has_merged": false})))
 		}
-		if kind == "triage" || kind == "yours" {
+		if kind == "triage" || kind == "yours" || kind == "assigned" {
 			opts.IsClosed = optional.Some(false)
+		}
+		if kind == "yourturn" || kind == "waiting" || kind == "assigned" {
+			opts.IsArchived = optional.Some(false)
 		}
 		if kind != "done" && kind != "snoozed" {
 			cond = cond.And(builder.NotIn("issue.id", stateIDs(doer.ID, "")))
@@ -108,7 +122,7 @@ func get(ctx context.Context, doer *user_model.User, kinds []string) (*api.Inbox
 			}
 		}
 		issues = visible
-		agents, err := loadAgents(ctx, ids, since)
+		agents, err := loadAgents(ctx, locale, ids, since)
 		if err != nil {
 			return nil, fmt.Errorf("get: %w", err)
 		}
@@ -122,24 +136,32 @@ func get(ctx context.Context, doer *user_model.User, kinds []string) (*api.Inbox
 		if err != nil {
 			return nil, fmt.Errorf("get: %w", err)
 		}
+		var snoozedUntil map[int64]string
+		if kind == "snoozed" {
+			if snoozedUntil, err = loadSnoozedUntil(ctx, doer.ID, ids); err != nil {
+				return nil, fmt.Errorf("get: %w", err)
+			}
+		}
 		reviewed := map[int64]bool{}
 		agentReviews := map[int64]string{}
 		if kind == "decision" {
 			headCond := builder.NewCond()
 			for _, issue := range issues {
-				r, err := pull_service.GetReadiness(ctx, issue.PullRequest)
-				if errors.Is(err, util.ErrNotExist) {
-					continue // a pull request whose head ref is gone has no readiness, and must not take the inbox down
-				}
+				r, err := loadReadiness(issue)
 				if err != nil {
 					return nil, fmt.Errorf("get: %w", err)
 				}
-				readiness[issue.ID] = r
+				if r == nil {
+					continue
+				}
 				headCond = headCond.Or(builder.Eq{"issue_id": issue.ID, "commit_id": r.HeadSHA})
 			}
 			if headCond.IsValid() {
 				var reviewedIDs []int64
-				err := db.GetEngine(ctx).Table("review").Distinct("issue_id").Where(headCond).And(builder.Eq{"reviewer_id": doer.ID, "dismissed": false}).In("type", issues_model.ReviewTypeApprove, issues_model.ReviewTypeReject, issues_model.ReviewTypeComment).And(humanReview()).Find(&reviewedIDs)
+				err := db.GetEngine(ctx).Table("review").Distinct("issue_id").Where(headCond).And(builder.Eq{"reviewer_id": doer.ID, "dismissed": false}).In("type", issues_model.ReviewTypeApprove, issues_model.ReviewTypeReject, issues_model.ReviewTypeComment).And(humanReview()).
+					// asking again on the same commit puts it back
+					And("NOT EXISTS (SELECT 1 FROM review again WHERE again.issue_id = review.issue_id AND again.reviewer_id = review.reviewer_id AND again.type = ? AND again.id > review.id)", issues_model.ReviewTypeRequest).
+					Find(&reviewedIDs)
 				if err != nil {
 					return nil, fmt.Errorf("get: %w", err)
 				}
@@ -161,7 +183,7 @@ func get(ctx context.Context, doer *user_model.User, kinds []string) (*api.Inbox
 					return nil, fmt.Errorf("get: %w", err)
 				}
 				for _, row := range rows {
-					agentReviews[row.IssueID] = "Your agent " + agentEvent(&branchroom_model.AgentAction{Agent: row.Agent, Kind: "review"}, row.Type) + ", your review is still requested."
+					agentReviews[row.IssueID] = locale.TrString("inbox.reason.agent_reviewed", agentEvent(locale, &branchroom_model.AgentAction{Agent: row.Agent, Kind: "review"}, row.Type))
 				}
 			}
 		}
@@ -173,19 +195,14 @@ func get(ctx context.Context, doer *user_model.User, kinds []string) (*api.Inbox
 			if issue.IsPull {
 				item.Kind = "pull"
 			}
-			item.Action = api.InboxAction{Label: "Read", URL: item.HTMLURL}
+			item.Action = api.InboxAction{Label: locale.TrString("inbox.action.read"), URL: item.HTMLURL}
 			if agent := agents[issue.ID].author; agent != nil {
 				item.Agent = &api.InboxAgent{Name: agent.Agent, TaskURL: agent.TaskURL, Sponsor: agent.Sponsor, Model: agent.Model, Harness: agent.Harness}
 			}
 			var r *pull_service.Readiness
 			if issue.IsPull && !issue.IsClosed && !issue.PullRequest.HasMerged && kind != "mentions" && kind != "done" && kind != "snoozed" {
-				r = readiness[issue.ID]
-				if r == nil {
-					r, err = pull_service.GetReadiness(ctx, issue.PullRequest)
-					if err != nil && !errors.Is(err, util.ErrNotExist) {
-						return nil, fmt.Errorf("get: %w", err)
-					}
-					readiness[issue.ID] = r
+				if r, err = loadReadiness(issue); err != nil {
+					return nil, fmt.Errorf("get: %w", err)
 				}
 			}
 			if r != nil {
@@ -201,42 +218,67 @@ func get(ctx context.Context, doer *user_model.User, kinds []string) (*api.Inbox
 			}
 			switch kind {
 			case "triage":
-				item.Reason, err = triageReason(ctx, issue.ID)
+				item.Reason, err = triageReason(ctx, locale, issue.ID)
 				if err != nil {
 					return nil, fmt.Errorf("get: %w", err)
 				}
 				if issue.IsPull {
-					item.Action = api.InboxAction{Label: "Review", URL: item.HTMLURL + "/files"}
+					item.Action = api.InboxAction{Label: locale.TrString("inbox.action.review"), URL: item.HTMLURL + "/files"}
 				}
 			case "decision":
 				if reviewed[issue.ID] || issue.PosterID == doer.ID {
 					continue
 				}
-				item.Reason = "Your review is requested."
+				item.Reason = locale.TrString("inbox.reason.review_requested")
 				if reason := agentReviews[issue.ID]; reason != "" {
 					item.Reason = reason
 				}
-				item.Action = api.InboxAction{Label: "Review", URL: item.HTMLURL + "/files"}
+				item.Action = api.InboxAction{Label: locale.TrString("inbox.action.review"), URL: item.HTMLURL + "/files"}
 			case "blocked":
 				if r == nil {
 					continue
 				}
-				git_model.CommitStatusesApplyDoerPermission(ctx, doer, r.Statuses)
-				item.Reason, item.Action = blockedReason(r, item.HTMLURL)
+				if item.Reason, item.Action, err = blockedReason(ctx, locale, doer, issue.PullRequest, r, item.HTMLURL); err != nil {
+					return nil, fmt.Errorf("get: %w", err)
+				}
 				if item.Reason == "" {
 					continue
 				}
+			case "yourturn", "waiting":
+				status, err := getPullStatus(ctx, locale, doer, permissions[issue.RepoID], issue, r, item.HTMLURL)
+				if err != nil {
+					return nil, fmt.Errorf("get: %w", err)
+				}
+				if status.Yours != (kind == "yourturn") {
+					continue
+				}
+				item.Reason, item.Action = status.Reason, status.Action
+			case "yours":
+				item.Reason = locale.TrString("inbox.reason.yours")
+			case "assigned":
+				item.Reason = locale.TrString("inbox.reason.assigned")
+			case "snoozed":
+				item.Reason = locale.TrString("inbox.reason.snoozed", snoozedUntil[issue.ID])
+			case "done":
+				item.Reason = locale.TrString("inbox.reason.done")
 			case "agents":
 				if agents[issue.ID].latest == nil {
 					continue
 				}
-				if r != nil && r.ChecksState.IsPending() {
-					item.Reason = "Checks queued or pending."
+				if r != nil {
+					line, err := pull_service.GetStatusLine(ctx, doer, issue.PullRequest, r)
+					if err != nil {
+						return nil, fmt.Errorf("get: %w", err)
+					}
+					item.Reason = line.Text(locale)
 				}
 			case "mentions":
-				item.Reason = "You were mentioned in an unread notification."
+				item.Reason = locale.TrString("inbox.reason.mentioned")
 			}
 			if activity := agents[issue.ID]; activity.latest != nil && (activity.latest.Kind != "issue" || kind == "agents") && (kind != "decision" || agentReviews[issue.ID] == "") {
+				if item.Reason != "" && !strings.HasSuffix(item.Reason, ".") {
+					item.Reason += "."
+				}
 				item.Reason = strings.TrimSpace(item.Reason + " " + activity.event + ".")
 			}
 			item.Action.URL = httplib.MakeAbsoluteURL(ctx, item.Action.URL)
@@ -249,82 +291,6 @@ func get(ctx context.Context, doer *user_model.User, kinds []string) (*api.Inbox
 		result.Groups = append(result.Groups, group)
 	}
 	return result, nil
-}
-
-func blockedReason(r *pull_service.Readiness, url string) (string, api.InboxAction) {
-	action := api.InboxAction{Label: "Read", URL: url}
-	var reasons []string
-	if r.ChecksState.IsFailure() {
-		var names []string
-		for _, status := range r.Deciding {
-			if status.State.IsFailure() || status.State.IsError() || status.State.IsWarning() {
-				names = append(names, status.Context)
-				if action.Label == "Read" && status.TargetURL != "" {
-					action = api.InboxAction{Label: "Open log", URL: status.TargetURL}
-				}
-			}
-		}
-		reason := "Checks failing"
-		if len(names) > 0 {
-			reason += ": " + shortList(names)
-		}
-		reasons = append(reasons, reason)
-	}
-	if r.ReviewDecision == issues_model.PullReviewChangesRequested {
-		reasons = append(reasons, "Changes requested")
-	}
-	for _, blocker := range r.Blockers {
-		if blocker == pull_service.BlockerChecksFailing || blocker == pull_service.BlockerChangesRequested {
-			continue
-		}
-		if blocker == pull_service.BlockerClosed {
-			continue
-		}
-		if blocker == pull_service.BlockerChecksPending && len(r.Deciding)+len(r.MissingChecks) > 0 {
-			reasons = append(reasons, pendingReasons(r)...)
-			continue
-		}
-		reasons = append(reasons, map[pull_service.ReadinessBlocker]string{
-			pull_service.BlockerDraft:          "PR is a draft",
-			pull_service.BlockerChecking:       "Mergeability is being checked",
-			pull_service.BlockerConflict:       "Merge conflict",
-			pull_service.BlockerChecksPending:  "Checks pending",
-			pull_service.BlockerApprovals:      "Approvals missing",
-			pull_service.BlockerReviewRequests: "Reviews pending",
-			pull_service.BlockerCodeOwners:     "Code owner reviews missing",
-			pull_service.BlockerOutdated:       "Branch is out of date",
-			pull_service.BlockerPathReviews:    "Required path reviews missing",
-			pull_service.BlockerProtectedFiles: "Protected files changed",
-			pull_service.BlockerDependencies:   "Dependencies still open",
-		}[blocker])
-	}
-	return strings.Join(reasons, ". "), action
-}
-
-// pendingReasons keeps checks that are under way apart from required ones that never reported, which may never start
-func pendingReasons(r *pull_service.Readiness) (reasons []string) {
-	var pending []string
-	for _, status := range r.Deciding {
-		if !status.State.IsSuccess() && !status.State.IsSkipped() {
-			pending = append(pending, status.Context)
-		}
-	}
-	if len(pending) > 0 {
-		reasons = append(reasons, "Checks pending: "+shortList(pending))
-	}
-	if len(r.MissingChecks) > 0 {
-		reasons = append(reasons, "No result yet from "+shortList(r.MissingChecks))
-	}
-	return reasons
-}
-
-// shortList keeps a build matrix from filling the inbox
-func shortList(names []string) string {
-	const limit = 3
-	if len(names) <= limit {
-		return strings.Join(names, ", ")
-	}
-	return fmt.Sprintf("%s and %d more", strings.Join(names[:limit], ", "), len(names)-limit)
 }
 
 func agentCandidates(since int64) builder.Cond {
@@ -348,7 +314,7 @@ func humanReview() builder.Cond {
 	return builder.NotIn("review.id", builder.Select("target_id").From("branchroom_agent_action").Where(builder.Eq{"kind": "review", "as_owner": false}))
 }
 
-func loadAgents(ctx context.Context, ids []int64, since int64) (map[int64]agentActivity, error) {
+func loadAgents(ctx context.Context, locale translation.Locale, ids []int64, since int64) (map[int64]agentActivity, error) {
 	result := map[int64]agentActivity{}
 	if len(ids) == 0 {
 		return result, nil
@@ -383,7 +349,7 @@ func loadAgents(ctx context.Context, ids []int64, since int64) (map[int64]agentA
 			}
 			if activity.latest == nil || activity.latest.ID < row.ID {
 				activity.latest = &action
-				activity.event = agentEvent(&action, row.Type)
+				activity.event = agentEvent(locale, &action, row.Type)
 			}
 			result[row.IssueID] = activity
 		}
@@ -391,32 +357,32 @@ func loadAgents(ctx context.Context, ids []int64, since int64) (map[int64]agentA
 	return result, nil
 }
 
-func agentEvent(action *branchroom_model.AgentAction, actionType int) string {
-	verb := "updated this item"
+func agentEvent(locale translation.Locale, action *branchroom_model.AgentAction, actionType int) string {
+	event := "updated"
 	switch action.Kind {
 	case "issue":
-		verb = "opened this item"
+		event = "opened"
 	case "review":
 		switch issues_model.ReviewType(actionType) {
 		case issues_model.ReviewTypeApprove:
-			verb = "approved"
+			event = "approved"
 		case issues_model.ReviewTypeReject:
-			verb = "requested changes"
+			event = "requested_changes"
 		case issues_model.ReviewTypeComment:
-			verb = "commented"
+			event = "commented"
 		default:
-			verb = "started a review"
+			event = "started_review"
 		}
 	case "comment":
 		switch issues_model.CommentType(actionType) {
 		case issues_model.CommentTypeComment, issues_model.CommentTypeCode:
-			verb = "commented"
+			event = "commented"
 		// the review's own comment row lands after the review, so it names the event
 		case issues_model.CommentTypeReview:
-			verb = "reviewed"
+			event = "reviewed"
 		case issues_model.CommentTypeLabel:
-			verb = "updated labels"
+			event = "updated_labels"
 		}
 	}
-	return action.Agent + " " + verb
+	return locale.TrString("inbox.agent."+event, action.Agent)
 }

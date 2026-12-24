@@ -26,6 +26,10 @@ After the migration, the repository home and its settings link to a **Migration 
 - People with no linked account, and teams with no match.
 - Branch protection settings with no match.
 - Anything the token was not allowed to read.
+- Workflows that use the token of each run or name another system or processor.
+- LFS files over 100 MiB, which a proxy in front of this site may refuse.
+
+The report also counts issues, pull requests, comments, reviews and releases at the source and here, so you can see whether everything arrived. It is there even when **Settings** was not ticked.
 
 Dismiss the report when you are done.
 

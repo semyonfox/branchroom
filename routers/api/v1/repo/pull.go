@@ -918,6 +918,8 @@ func MergePullRequest(ctx *context.APIContext) {
 	//     "$ref": "#/responses/PullRequest"
 	//   "201":
 	//     description: Auto-merge scheduled or pull request added to the merge queue
+	//   "202":
+	//     "$ref": "#/responses/PullRequestMergeRequested"
 	//   "409":
 	//     description: Head or target changed, or a merge conflict occurred
 	//   default:
@@ -931,6 +933,10 @@ func MergePullRequest(ctx *context.APIContext) {
 	}
 	if form.ExpectedBase != "" && form.ExpectedBase != pr.BaseBranch {
 		ctx.APIErrorAuto(pull_service.ErrTargetChanged)
+		return
+	}
+
+	if mergeOnGitHub(ctx, pr, form) {
 		return
 	}
 

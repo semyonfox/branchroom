@@ -343,6 +343,18 @@ func TestDownloadReleaseAttachment(t *testing.T) {
 	// GitHub's stable link to the latest release's asset
 	session.MakeRequest(t, NewRequest(t, "GET", repo.Link()+"/releases/latest/download/README.md"), http.StatusOK)
 	session.MakeRequest(t, NewRequest(t, "GET", repo.Link()+"/releases/latest/download/missing.txt"), http.StatusNotFound)
+
+	// checksums are only offered for files whose hash was recorded
+	sums := repo.Link() + "/releases/download/v1.1/SHA256SUMS"
+	session.MakeRequest(t, NewRequest(t, "GET", sums), http.StatusNotFound)
+	release := unittest.AssertExistsAndLoadBean(t, &repo_model.Release{RepoID: repo.ID, TagName: "v1.1"})
+	hash := strings.Repeat("a", 64)
+	require.NoError(t, db.Insert(t.Context(), &repo_model.Attachment{UUID: uuid.NewString(), RepoID: repo.ID, ReleaseID: release.ID, Name: "app.tar.gz", HashSHA256: hash}))
+	assert.Equal(t, hash+"  app.tar.gz\n", session.MakeRequest(t, NewRequest(t, "GET", sums), http.StatusOK).Body.String())
+	MakeRequest(t, NewRequest(t, "GET", sums), http.StatusNotFound)
+	page := session.MakeRequest(t, NewRequest(t, "GET", repo.Link()+"/releases/tag/v1.1"), http.StatusOK).Body.String()
+	assert.Contains(t, page, sums)
+	assert.Contains(t, page, "Files uploaded before checksums were recorded")
 }
 
 func TestEditReleaseAttachmentRejectsForbiddenRename(t *testing.T) {

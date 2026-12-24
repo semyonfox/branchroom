@@ -4,6 +4,7 @@
 package lfs
 
 import (
+	"cmp"
 	stdCtx "context"
 	"encoding/base64"
 	"errors"
@@ -190,7 +191,10 @@ func BatchHandler(ctx *context.Context) {
 		return
 	}
 
-	rc := getRequestContext(ctx)
+	rc := privateUpload(ctx, getRequestContext(ctx), &br)
+	if rc == nil {
+		return
+	}
 
 	accessMode := util.Iif(isUpload, perm_model.AccessModeWrite, perm_model.AccessModeRead)
 	repository := getAuthenticatedRepository(ctx, rc, false, accessMode, auth_model.GetScopeLevelFromAccessMode(accessMode))
@@ -214,6 +218,13 @@ func BatchHandler(ctx *context.Context) {
 	metasByOid, err := git_model.GetLFSMetaObjectsByOids(ctx, repository.ID, oids)
 	if err != nil {
 		log.Error("Unable to get LFS MetaObjects for %s/%s. Error: %v", rc.User, rc.Repo, err)
+		writeStatus(ctx, http.StatusInternalServerError)
+		return
+	}
+
+	privateContexts, err := privateDownloads(ctx, repository, &br, metasByOid)
+	if err != nil {
+		log.Error("BatchHandler: private objects of %-v: %v", repository, err)
 		writeStatus(ctx, http.StatusInternalServerError)
 		return
 	}
@@ -268,7 +279,7 @@ func BatchHandler(ctx *context.Context) {
 				}
 			}
 
-			responseObject = buildObjectResponse(rc, p, true, false, err)
+			responseObject = buildObjectResponse(cmp.Or(privateContexts[p.Oid], rc), p, true, false, err)
 		}
 		responseObjects = append(responseObjects, responseObject)
 	}

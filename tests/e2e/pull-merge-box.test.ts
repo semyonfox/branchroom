@@ -82,3 +82,41 @@ test('branch deleted by a merge can be restored from the timeline', async ({page
   await expect(page.getByText('Branch "feat" has been restored.')).toBeVisible();
   await assertNoJsError(page);
 });
+
+test('conflicts can be resolved in the browser with the keyboard', async ({page, request}) => {
+  const repo = `e2e-conflicts-${randomString(8)}`;
+  await apiCreateRepo(request, {name: repo});
+  const lines = (first: string, last: string) => `${first}\n1\n2\n3\n4\n5\n6\n${last}\n`;
+  await apiCreateFiles(request, owner, repo, [{path: 'plan.md', content: lines('feature start', 'feature end')}], {branch: 'main', newBranch: 'feature'});
+  await apiCreateFiles(request, owner, repo, [{path: 'plan.md', content: lines('main start', 'main end')}]);
+  const [index] = await Promise.all([apiCreatePR(request, owner, repo, 'feature', 'main', 'conflicting plan'), login(page)]);
+
+  await page.setViewportSize({width: 390, height: 800});
+  await page.goto(`/${owner}/${repo}/pulls/${index}`);
+  await page.getByRole('link', {name: 'Resolve in the browser'}).click();
+  const status = page.getByRole('status').filter({hasText: 'left'});
+  await expect(status).toHaveText('2 conflicts left');
+  await expect(page.getByRole('button', {name: 'Commit merge'})).toBeDisabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+  await page.getByRole('button', {name: 'Next conflict'}).press('Enter');
+  const first = page.getByRole('group', {name: 'Conflict 1'});
+  await expect(first.getByRole('button', {name: 'Keep feature'})).toBeFocused();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter'); // keep main
+  await expect(page.getByRole('group', {name: 'Conflict 2'}).getByRole('button', {name: 'Keep feature'})).toBeFocused();
+  await page.getByRole('button', {name: 'Undo in plan.md'}).click();
+  await expect(status).toHaveText('2 conflicts left');
+  await first.getByRole('button', {name: 'Keep main'}).press('Enter');
+  await page.getByRole('group', {name: 'Conflict 2'}).getByRole('button', {name: 'Keep both'}).press('Enter');
+  await expect(page.getByRole('button', {name: 'Commit merge'})).toBeFocused();
+  await page.getByText('3', {exact: true}).last().click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' edited');
+  await page.getByRole('button', {name: 'Commit merge'}).press('Enter');
+
+  await expect(page.getByText('Conflicts resolved.')).toBeVisible();
+  const content = await request.get(`/api/v1/repos/${owner}/${repo}/raw/plan.md?ref=feature`, {headers: apiHeaders()});
+  expect(await content.text()).toBe('main start\n1\n2\n3 edited\n4\n5\n6\nfeature end\nmain end\n');
+  await assertNoJsError(page);
+});

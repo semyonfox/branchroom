@@ -8,7 +8,6 @@ import (
 
 	"gitea.dev/models/db"
 	"gitea.dev/modules/timeutil"
-	"gitea.dev/modules/util"
 
 	"xorm.io/builder"
 )
@@ -19,12 +18,17 @@ type GitHubSyncMode string
 const (
 	GitHubSyncOff    GitHubSyncMode = ""
 	GitHubSyncFollow GitHubSyncMode = "follow" // everything comes from GitHub, nothing is written there
+	GitHubSyncWork   GitHubSyncMode = "work"   // like follow, and people act on GitHub from here as themselves
 	GitHubSyncCode   GitHubSyncMode = "code"   // branches and tags both ways, discussions from GitHub
 	GitHubSyncAll    GitHubSyncMode = "all"    // branches, tags and discussions both ways
 )
 
-func (m GitHubSyncMode) WritesCode() bool        { return m == GitHubSyncCode || m == GitHubSyncAll }
-func (m GitHubSyncMode) WritesDiscussions() bool { return m == GitHubSyncAll }
+func (m GitHubSyncMode) WritesCode() bool { return m == GitHubSyncCode || m == GitHubSyncAll }
+
+func (m GitHubSyncMode) WritesDiscussions() bool { return m == GitHubSyncWork || m == GitHubSyncAll }
+
+// OwnsMerges says whether pull requests are only ever merged on GitHub
+func (m GitHubSyncMode) OwnsMerges() bool { return m != GitHubSyncOff && m != GitHubSyncAll }
 
 // GitHubSync links a repository to one GitHub repository. The row outlives a disconnect so a reconnect
 // to the same GitHub repository keeps its item map and does not import everything again.
@@ -44,7 +48,9 @@ type GitHubSync struct {
 	LastSyncUnix  timeutil.TimeStamp `xorm:"NOT NULL DEFAULT 0"`
 	LastError     string             `xorm:"TEXT"`
 	LastErrorUnix timeutil.TimeStamp `xorm:"NOT NULL DEFAULT 0"`
-	PausedUntil   timeutil.TimeStamp `xorm:"NOT NULL DEFAULT 0"` // GitHub's rate limit reset
+	PausedUntil   timeutil.TimeStamp `xorm:"NOT NULL DEFAULT 0"`     // GitHub's rate limit reset
+	ExportAfter   int64              `xorm:"NOT NULL DEFAULT 0"`     // the newest comment here when writing discussions to GitHub began, older ones stay here
+	Imported      bool               `xorm:"NOT NULL DEFAULT false"` // the whole history was read once, so what arrives now is news
 	CreatedUnix   timeutil.TimeStamp `xorm:"created"`
 	UpdatedUnix   timeutil.TimeStamp `xorm:"updated"`
 }
@@ -77,6 +83,7 @@ const (
 	GitHubItemComment = "comment"
 	GitHubItemReview  = "review"
 	GitHubItemCode    = "codecomment" // a review comment on a line, imported as a plain comment
+	GitHubItemRequest = "request"     // a review request made on GitHub, RemoteID is the reviewer's GitHub account
 )
 
 // GitHubSyncRef is the commit a branch or tag last had on both sides, and why it stopped if it did
@@ -130,20 +137,6 @@ func UpdateGitHubSyncCols(ctx context.Context, s *GitHubSync, cols ...string) er
 	return err
 }
 
-// ErrGitHubFollowed refuses local issues while GitHub is in charge of them, because GitHub's next number would collide
-var ErrGitHubFollowed = util.ErrorWrapTranslatable(util.ErrInvalidArgument, "repo.issues.github_followed")
-
-func CheckLocalIssueAllowed(ctx context.Context, repoID int64) error {
-	followed, err := db.Exist[GitHubSync](ctx, builder.Eq{"repo_id": repoID}.And(builder.In("mode", GitHubSyncFollow, GitHubSyncCode)))
-	if err != nil {
-		return err
-	}
-	if followed {
-		return ErrGitHubFollowed
-	}
-	return nil
-}
-
 func GetGitHubSyncItemByRemote(ctx context.Context, repoID int64, kind string, remoteID int64) (*GitHubSyncItem, error) {
 	item := new(GitHubSyncItem)
 	has, err := db.GetEngine(ctx).Where("repo_id = ? AND kind = ? AND remote_id = ?", repoID, kind, remoteID).Get(item)
@@ -168,6 +161,11 @@ func InsertGitHubSyncItem(ctx context.Context, item *GitHubSyncItem) error {
 
 func UpdateGitHubSyncItem(ctx context.Context, item *GitHubSyncItem) error {
 	_, err := db.GetEngine(ctx).ID(item.ID).Cols("remote_id", "hash", "remote_updated").Update(item)
+	return err
+}
+
+func DeleteGitHubSyncItem(ctx context.Context, item *GitHubSyncItem) error {
+	_, err := db.GetEngine(ctx).ID(item.ID).Delete(new(GitHubSyncItem))
 	return err
 }
 

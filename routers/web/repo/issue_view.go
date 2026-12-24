@@ -366,6 +366,7 @@ func ViewIssue(ctx *context.Context) {
 	prepareFuncs := []func(*context.Context, *issues_model.Issue){
 		prepareIssueViewContent,
 		prepareIssueViewCommentsAndSidebarParticipants,
+		prepareIssueViewQuestion,
 		prepareIssueViewSidebarWatch,
 		prepareIssueViewSidebarTimeTracker,
 		prepareIssueViewSidebarDependency,
@@ -924,6 +925,9 @@ func (prInfo *pullRequestViewInfo) prepareMergeBox(ctx *context.Context, issue *
 	}
 
 	ctx.Data["PullMergeBoxData"] = data
+	if prInfo.preparePreview(ctx, pull); ctx.Written() {
+		return
+	}
 	if issue.IsClosed {
 		prInfo.prepareMergeBoxDeleteBranch(ctx, canDelete)
 		if ctx.Written() {
@@ -996,6 +1000,9 @@ func (prInfo *pullRequestViewInfo) prepareMergeBox(ctx *context.Context, issue *
 		data.AutoMergeStyleName = trMergeStyleShortName(ctx.Locale, data.AutoMerge.MergeStyle)
 		data.CanCancelAutoMerge = ctx.IsSigned && (data.hasPermToMerge || ctx.Doer.ID == data.AutoMerge.DoerID || issue.IsPoster(ctx.Doer.ID))
 	}
+	if prInfo.prepareGitHubMergeBox(ctx, *prConfig) {
+		return
+	}
 	prInfo.prepareMergeBoxFormProps(ctx, prConfig, ctx.Repo.GitRepo)
 
 	autoMergeImminent := data.AutoMerge != nil && pull.IsStatusMergeable() && !data.hasOverridableBlockers && !data.hasOpenDependencies
@@ -1009,6 +1016,7 @@ func (prInfo *pullRequestViewInfo) prepareMergeBox(ctx *context.Context, issue *
 	}
 
 	prInfo.prepareMergeBoxSections(ctx)
+	prInfo.prepareMergeBoxConflicts(ctx)
 }
 
 func (prInfo *pullRequestViewInfo) preparePullUpdateActions(ctx *context.Context) {
@@ -1073,7 +1081,8 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxProtectedRules(ctx *context.Co
 	if issues_model.MergeBlockedByOfficialReviewRequests(ctx, pb, pull) {
 		reviewBlockers = append(reviewBlockers, ctx.Locale.Tr("repo.pulls.blocked_by_official_review_requests"))
 	}
-	if !issue_service.HasAllRequiredCodeownerReviews(ctx, pb, pull, headCommitID) {
+	missing := pull_service.MissingReviews{CodeOwners: !issue_service.HasAllRequiredCodeownerReviews(ctx, pb, pull, headCommitID)}
+	if missing.CodeOwners {
 		reviewBlockers = append(reviewBlockers, ctx.Locale.Tr("repo.pulls.blocked_by_codeowners"))
 	}
 	if !prInfo.IsPullRequestBroken && !pull.IsChecking() {
@@ -1082,7 +1091,7 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxProtectedRules(ctx *context.Co
 			ctx.ServerErrorAuto(err)
 			return
 		}
-		if !approved {
+		if missing.Paths = !approved; missing.Paths {
 			reviewBlockers = append(reviewBlockers, ctx.Locale.Tr("repo.pulls.blocked_by_path_reviews"))
 		}
 	}
@@ -1103,7 +1112,7 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxProtectedRules(ctx *context.Co
 		requiredKey1, requiredKeyN = "repo.pulls.approvals_required_allowlist_1", "repo.pulls.approvals_required_allowlist_n"
 		grantedKey1, grantedKeyN = "repo.pulls.approvals_granted_allowlist_1", "repo.pulls.approvals_granted_allowlist_n"
 	}
-	if approvals < pb.RequiredApprovals {
+	if missing.Approvals = approvals < pb.RequiredApprovals; missing.Approvals {
 		reviewBlockers = append([]template.HTML{ctx.Locale.TrN(pb.RequiredApprovals, requiredKey1, requiredKeyN, pb.RequiredApprovals)}, reviewBlockers...)
 	}
 	review := &pullMergeBoxSection{StatusIcon: "octicon-check", StatusIconClass: "tw-bg-green", SectionTitle: ctx.Locale.Tr("repo.pulls.changes_approved"), SectionDetails: reviewBlockers}
@@ -1111,12 +1120,12 @@ func (prInfo *pullRequestViewInfo) prepareMergeBoxProtectedRules(ctx *context.Co
 		review.SectionDetails = append(review.SectionDetails, ctx.Locale.TrN(approvals, grantedKey1, grantedKeyN, approvals))
 	}
 	if len(reviewBlockers) > 0 {
-		data.reviewRequired = true
 		data.hasOverridableBlockers = true
 		review.StatusIcon, review.StatusIconClass = util.Iif(isBlockedByRejection, "octicon-file-diff", "octicon-x"), "tw-bg-red"
 		review.SectionTitle = ctx.Locale.Tr(util.Iif(isBlockedByRejection, "repo.issues.review.rejected", "repo.pulls.review_required"))
 	}
 	data.ReviewSection = review
+	prInfo.prepareMergeBoxApprovers(ctx, missing)
 }
 
 func prepareIssueViewContent(ctx *context.Context, issue *issues_model.Issue) {

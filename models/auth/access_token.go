@@ -72,6 +72,9 @@ func NewAccessToken(ctx context.Context, t *AccessToken) error {
 	if err := branchroom_model.ValidateAgentIdentity(t.AgentIdentity); err != nil {
 		return err
 	}
+	if err := t.PrepareProposeOnly(); err != nil {
+		return err
+	}
 	t.setNewTokenValue()
 	return db.WithTx(ctx, func(ctx context.Context) error {
 		if _, err := db.GetEngine(ctx).Insert(t); err != nil {

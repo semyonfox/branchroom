@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
@@ -25,6 +26,7 @@ import (
 	"gitea.dev/modules/queue"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
+	"gitea.dev/services/audit"
 	"gitea.dev/services/automergequeue"
 	"gitea.dev/services/mergequeue"
 	notify_service "gitea.dev/services/notify"
@@ -70,6 +72,9 @@ func populateRecentAutoMergeItems(ctx context.Context) {
 }
 
 func ScheduleAutoMerge(ctx context.Context, doer *user_model.User, pull *issues_model.PullRequest, style repo_model.MergeStyle, expectedHeadCommitID, message string, deleteBranchAfterMerge bool) error {
+	if err := repo_model.CheckLocalMergeAllowed(ctx, pull.BaseRepoID); err != nil {
+		return err
+	}
 	release, err := pull_service.LockPullTarget(ctx, pull)
 	if err != nil {
 		return err
@@ -90,6 +95,7 @@ func ScheduleAutoMerge(ctx context.Context, doer *user_model.User, pull *issues_
 	})
 	release()
 	if err == nil {
+		audit.RecordPullRequest(ctx, doer, audit_model.PullRequestAutoMergeSchedule, pull)
 		log.Trace("Pull request [%d] scheduled for auto merge with style [%s] and message [%s]", pull.ID, style, message)
 		pull_service.StartPullRequestCheckOnView(ctx, pull)
 		automergequeue.StartAutoMergeCheckByPullHead(ctx, pull)

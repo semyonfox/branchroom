@@ -773,7 +773,7 @@ func RenewRepositoryGrant(ctx context.Context, request RenewRepositoryGrantReque
 
 // RevokeAllDirectUserGrants lets a site administrator offboard one user.
 func RevokeAllDirectUserGrants(ctx context.Context, userID int64, actor Actor) error {
-	if !setting.Branchroom.Enabled || actor.Type != branchroom_model.ActorTypeUser {
+	if (!setting.Branchroom.Enabled && !setting.Branchroom.PrivateAreas) || actor.Type != branchroom_model.ActorTypeUser {
 		return util.NewNotExistErrorf("Cearta access does not exist")
 	}
 	admin, err := user_model.GetUserByID(ctx, actor.ID)

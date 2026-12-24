@@ -11,6 +11,7 @@ import (
 	"gitea.dev/models/organization"
 	"gitea.dev/models/perm"
 	"gitea.dev/models/unit"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/glob"
 	"gitea.dev/modules/optional"
@@ -18,39 +19,50 @@ import (
 )
 
 func HasRequiredPathReviews(ctx context.Context, pb *git_model.ProtectedBranch, pr *issues_model.PullRequest, headCommitID string) (bool, error) {
+	met, _, err := checkPathReviews(ctx, pb, pr, headCommitID)
+	return met, err
+}
+
+type pathReviewers struct {
+	users []*user_model.User
+	teams []*organization.Team
+}
+
+// checkPathReviews also returns who can meet the first unmet rule, if it is known
+func checkPathReviews(ctx context.Context, pb *git_model.ProtectedBranch, pr *issues_model.PullRequest, headCommitID string) (met bool, missing pathReviewers, _ error) {
 	rules, err := git_model.GetPathReviewerRules(ctx, pb.ID)
 	if err != nil || len(rules) == 0 {
-		return err == nil, err
+		return err == nil, missing, err
 	}
 	if err := pr.LoadIssue(ctx); err != nil {
-		return false, err
+		return false, missing, err
 	}
 	if err := pr.LoadBaseRepo(ctx); err != nil {
-		return false, err
+		return false, missing, err
 	}
 	repo, err := git.OpenRepositoryFromContext(ctx, pr.BaseRepo)
 	if err != nil {
-		return false, err
+		return false, missing, err
 	}
 	defer repo.Close()
 	base, err := repo.GetBranchCommit(ctx, pr.BaseBranch)
 	if err != nil {
-		return false, err
+		return false, missing, err
 	}
 	mergeBase, err := git.MergeBase(ctx, pr.BaseRepo, base.ID.String(), pr.GetGitHeadRefName())
 	if err != nil {
-		return false, err
+		return false, missing, err
 	}
 	paths, err := repo.GetFilesChangedBetween(ctx, mergeBase, pr.GetGitHeadRefName())
 	if err != nil {
-		return false, err
+		return false, missing, err
 	}
 	reviews, err := issues_model.FindLatestReviews(ctx, issues_model.FindReviewOptions{
 		Types:   []issues_model.ReviewType{issues_model.ReviewTypeApprove, issues_model.ReviewTypeReject, issues_model.ReviewTypeRequest},
 		IssueID: pr.IssueID, Dismissed: optional.Some(false), PersonsOwnOnly: true,
 	})
 	if err != nil {
-		return false, err
+		return false, missing, err
 	}
 	approvals := make(map[int64]bool)
 	for _, review := range reviews {
@@ -60,11 +72,11 @@ func HasRequiredPathReviews(ctx context.Context, pb *git_model.ProtectedBranch, 
 	}
 	for _, rule := range rules {
 		if err := git_model.ValidatePathReviewerRule(rule); err != nil {
-			return false, err
+			return false, missing, err
 		}
 		matcher, err := glob.Compile(rule.Pattern, '/')
 		if err != nil {
-			return false, err
+			return false, missing, err
 		}
 		var matched []string
 		for _, path := range paths {
@@ -78,39 +90,39 @@ func HasRequiredPathReviews(ctx context.Context, pb *git_model.ProtectedBranch, 
 		if !rule.CodeOwners {
 			team, err := organization.GetTeamByID(ctx, rule.TeamID)
 			if organization.IsErrTeamNotExist(err) {
-				return false, nil
+				return false, missing, nil
 			}
 			if err != nil {
-				return false, err
+				return false, missing, err
 			}
 			if team.OrgID != pr.BaseRepo.OwnerID || !organization.HasTeamRepo(ctx, team.OrgID, team.ID, pr.BaseRepoID) || team.UnitAccessMode(ctx, unit.TypeCode) < perm.AccessModeWrite {
-				return false, nil
+				return false, missing, nil
 			}
 			if err := team.LoadMembers(ctx); err != nil {
-				return false, err
+				return false, missing, err
 			}
 			eligible := make(map[int64]bool)
 			for _, member := range team.Members {
 				eligible[member.ID] = true
 			}
 			if countPathApprovals(approvals, eligible) < rule.RequiredApprovals {
-				return false, nil
+				return false, pathReviewers{teams: []*organization.Team{team}}, nil
 			}
 			continue
 		}
 		owners, warnings, err := issue_service.GetCodeOwnerRules(ctx, repo, base)
 		if err != nil {
-			return false, err
+			return false, missing, err
 		}
 		if len(warnings) > 0 {
-			return false, nil
+			return false, missing, nil
 		}
 		matching, warnings := issue_service.MatchCodeOwnerRules(owners, matched)
 		if len(warnings) > 0 {
-			return false, nil
+			return false, missing, nil
 		}
 		if len(matching) == 0 {
-			return false, nil
+			return false, missing, nil
 		}
 		for _, owner := range matching {
 			eligible := make(map[int64]bool)
@@ -119,18 +131,18 @@ func HasRequiredPathReviews(ctx context.Context, pb *git_model.ProtectedBranch, 
 			}
 			for _, team := range owner.Teams {
 				if err := team.LoadMembers(ctx); err != nil {
-					return false, err
+					return false, missing, err
 				}
 				for _, member := range team.Members {
 					eligible[member.ID] = true
 				}
 			}
 			if countPathApprovals(approvals, eligible) < rule.RequiredApprovals {
-				return false, nil
+				return false, pathReviewers{users: owner.Users, teams: owner.Teams}, nil
 			}
 		}
 	}
-	return true, nil
+	return true, missing, nil
 }
 
 func countPathApprovals(approvals, eligible map[int64]bool) int64 {

@@ -167,7 +167,13 @@ func FindRestrictedSources(ctx context.Context, target *repo_model.Repository, c
 // The head repository need not be a fork, so its pre-receive check cannot cover what a pull request copies into the base.
 // Admins of the repository holding the workspace may publish. Without a doer restricted work is refused unaudited.
 func CheckPullRequestHead(ctx context.Context, doer *user_model.User, base, head *repo_model.Repository, headBranch, headCommitID string) error {
-	if !setting.Branchroom.Enabled || base.ID == head.ID {
+	if base.ID == head.ID {
+		return nil
+	}
+	if err := checkPrivateCommits(ctx, doer, base, "", headCommitID, []string{filepath.Join(gitrepo.RepoLocalPath(head), "objects")}); err != nil {
+		return err
+	}
+	if !setting.Branchroom.Enabled {
 		return nil
 	}
 	sources, err := FindRestrictedSources(ctx, base, headCommitID, []string{filepath.Join(gitrepo.RepoLocalPath(head), "objects")})

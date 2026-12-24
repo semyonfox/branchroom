@@ -49,6 +49,8 @@ import (
 	mirror_service "gitea.dev/services/mirror"
 	"gitea.dev/services/oauth2_provider"
 	packages_spec "gitea.dev/services/packages/pkgspec"
+	"gitea.dev/services/preview"
+	"gitea.dev/services/privatearea"
 	pull_service "gitea.dev/services/pull"
 	release_service "gitea.dev/services/release"
 	repo_service "gitea.dev/services/repository"
@@ -167,6 +169,8 @@ func InitWebInstalled(ctx context.Context) {
 
 	mustInitCtx(ctx, actions_service.Init)
 	mustInit(mergequeue.Init)
+	preview.Init()
+	mustInit(privatearea.Init)
 
 	mustInit(repo_service.InitLicenseClassifier)
 

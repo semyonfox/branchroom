@@ -1,3 +1,4 @@
+import {html} from '../utils/html.ts';
 import {GET} from '../modules/fetch.ts';
 
 const PRIORITY_LABELS = ['none', 'low', 'medium', 'high', 'urgent'];
@@ -108,7 +109,7 @@ const peekCache = new Map<string, {ts: number; data: PeekData}>();
 const PEEK_CACHE_TTL_MS = 10_000;
 
 export function peekDialogOpen(): boolean {
-  const peek = document.getElementById('task-peek-dialog');
+  const peek = document.querySelector('#task-peek-dialog');
   return peek instanceof HTMLDialogElement && peek.open;
 }
 
@@ -122,7 +123,7 @@ function ensurePeekDialog(): HTMLDialogElement {
   dialog.id = 'task-peek-dialog';
   dialog.className = 'task-modal-dialog task-peek-dialog';
   dialog.setAttribute('aria-labelledby', 'task-peek-title');
-  dialog.innerHTML = `
+  dialog.innerHTML = html`
     <div class="task-modal-header">
       <div class="flex-text-inline tw-min-w-0">
         <strong id="task-peek-title" class="js-peek-title gt-ellipsis"></strong>
@@ -226,7 +227,7 @@ function renderPeek(data: PeekData, peekURL: string) {
   }
   if (metaEl.childElementCount === 0) metaEl.textContent = 'No metadata set.';
 
-  bodyEl.innerHTML = data.bodyHTML || '<p class="tw-text-text-light">No description.</p>';
+  bodyEl.innerHTML = data.bodyHTML || html`<p class="tw-text-text-light">No description.</p>`;
   subsEl.textContent = '';
   if (data.subIssues.length > 0) {
     const heading = document.createElement('div');

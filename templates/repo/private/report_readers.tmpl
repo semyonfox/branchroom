@@ -1,0 +1,18 @@
+<h2 class="ui top attached header">{{ctx.Locale.Tr "repo.private.reports"}}</h2>
+<div class="ui attached segment">
+	<p>{{ctx.Locale.Tr "repo.private.readers_desc"}}</p>
+	{{range .ReportReaders}}
+		<form class="flex-text-block tw-mb-2" action="{{$.RepoLink}}/-/private/readers/remove" method="post">
+			{{template "shared/user/name" .}}
+			<input type="hidden" name="people" value="{{.Name}}">
+			<button class="ui red tiny button" aria-label="{{ctx.Locale.Tr "repo.private.remove_person" .Name}}">{{ctx.Locale.Tr "remove"}}</button>
+		</form>
+	{{end}}
+	<form class="ui form" action="{{.RepoLink}}/-/private/readers" method="post">
+		<div class="required field">
+			<label>{{ctx.Locale.Tr "repo.private.people_field"}}</label>
+			<input name="people" required maxlength="1000" autocomplete="off">
+		</div>
+		<button class="ui small button">{{ctx.Locale.Tr "repo.private.add_reader"}}</button>
+	</form>
+</div>

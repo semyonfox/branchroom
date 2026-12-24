@@ -171,6 +171,10 @@ func newWebAuthMiddleware() *AuthMiddleware {
 			ctx.HTTPError(http.StatusForbidden)
 			return
 		}
+		if user_model.IsProposeOnlyDoer(ar.Doer) && !proposeOnlyWebRequestAllowed(ctx.Req) {
+			ctx.HTTPError(http.StatusForbidden)
+			return
+		}
 		ctx.Doer = ar.Doer
 		ctx.IsSigned = ar.Doer != nil
 		ctx.IsBasicAuth = ar.IsBasicAuth
@@ -262,6 +266,7 @@ func ctxDataSet(data reqctx.ContextData) func(ctx *context.Context) {
 func repoSettingsCtxData(ctx *context.Context) {
 	ctx.Data.MergeFrom(reqctx.ContextData{"PageIsRepoSettings": true, "LFSStartServer": setting.LFS.StartServer})
 	ctx.Data["EnableBranchroom"] = setting.Branchroom.Enabled
+	ctx.Data["EnablePrivateAreas"] = setting.Branchroom.PrivateAreas
 	ctx.Data["PrivateOnly"] = setting.Repository.PrivateOnly
 	ctx.Data["GitHubSyncEnabled"] = setting.Mirror.Enabled
 	hasReport, err := repo_model.HasMigrationReport(ctx, ctx.Repo.Repository)
@@ -530,6 +535,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware, limiter *common.R
 			m.Combo("").Get(shared_actions.RunnerGroups).Post(shared_actions.RunnerGroupCreate)
 			m.Combo("/{groupid}").Get(shared_actions.RunnerGroupEdit).Post(shared_actions.RunnerGroupEditPost)
 			m.Post("/{groupid}/delete", shared_actions.RunnerGroupDelete)
+			m.Post("/{groupid}/required", shared_actions.RunnerGroupRequiredPost)
 			m.Post("/{groupid}/reset_registration_token", shared_actions.RunnerGroupResetRegistrationToken)
 		})
 	}
@@ -601,6 +607,11 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware, limiter *common.R
 	}, reqSignIn)
 
 	m.Get("/pulls", reqSignIn, user.Pulls)
+	m.Group("/planning", func() {
+		m.Get("", repo.Planning)
+		m.Post("/views", repo.CreatePlanningView)
+		m.Post("/views/{id}/delete", repo.DeletePlanningView)
+	}, reqSignIn)
 	m.Get("/milestones", reqSignIn, reqMilestonesDashboardPageEnabled, user.Milestones)
 
 	// ***** START: User *****
@@ -608,6 +619,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware, limiter *common.R
 	m.Get("/user/login", auth.SignIn)
 	m.Group("/user", func() {
 		m.Post("/login", web.Bind[*forms.SignInForm](), auth.SignInPost)
+		m.Post("/oauth2", auth.SignInOAuthPost)
 		m.Get("/sign_up", auth.SignUp)
 		m.Post("/sign_up", web.Bind[*forms.RegisterForm](), auth.SignUpPost)
 		m.Get("/link_account", auth.LinkAccount)
@@ -718,6 +730,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware, limiter *common.R
 			m.Get("/list", user_setting.SavedRepliesList)
 			m.Post("/delete", user_setting.SavedRepliesDelete)
 		})
+		m.Combo("/github").Get(user_setting.GitHubAccount).Post(user_setting.GitHubAccountPost)
 		m.Combo("/keys").Get(user_setting.Keys).
 			Post(web.Bind[*forms.AddKeyForm](), user_setting.KeysPost)
 		m.Post("/keys/delete", user_setting.DeleteKey)
@@ -798,6 +811,10 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware, limiter *common.R
 
 		m.Get("/self_check", admin.SelfCheck)
 		m.Post("/self_check", admin.SelfCheckPost)
+		m.Get("/health", admin.Health)
+		m.Get("/health/rows", admin.HealthRows)
+		m.Get("/setup", admin.Setup)
+		m.Post("/setup/skip", admin.SetupSkip)
 
 		m.Group("/config", func() {
 			m.Get("", admin.Config)
@@ -829,6 +846,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware, limiter *common.R
 			m.Combo("/new").Get(admin.NewUser).Post(admin.NewUserPost)
 			m.Get("/{userid}", admin.ViewUser)
 			m.Post("/{userid}/branchroom/revoke", admin.RevokeBranchroomAccess)
+			m.Combo("/{userid}/leaving").Get(admin.UserLeaving).Post(admin.UserLeavingPost)
 			m.Combo("/{userid}/edit").Get(admin.EditUser).Post(admin.EditUserPost)
 			m.Post("/{userid}/impersonate", admin.ImpersonateUser)
 			m.Post("/{userid}/delete", admin.DeleteUser)
@@ -1202,6 +1220,8 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware, limiter *common.R
 	m.Get("/{username}/{reponame}/-/branchroom", skipGoGet, repo.BranchroomSourceHandoffHeaders,
 		context.RepoAssignment, reqUnitCodeReader, repo.BranchroomSourceHandoffs)
 
+	registerPrivateAreaRoutes(m, reqSignIn, reqUnitCodeReader)
+
 	m.Group("/{username}/{reponame}/-/branchroom/reviews", func() {
 		m.Get("", repo.BranchroomReviews)
 		m.Group("/workspaces/{workspaceKey}", func() {
@@ -1239,6 +1259,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware, limiter *common.R
 
 		m.Group("/collaboration", func() {
 			m.Combo("").Get(repo_setting.Collaboration).Post(repo_setting.CollaborationPost)
+			m.Get("/why", repo_setting.AccessWhy)
 			m.Post("/access_mode", repo_setting.ChangeCollaborationAccessMode)
 			m.Post("/delete", repo_setting.DeleteCollaboration)
 			m.Group("/team", func() {
@@ -1365,6 +1386,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware, limiter *common.R
 		}, actions.MustEnableActions)
 		m.Get("/audit_logs", repo_setting.ViewAuditLogs)
 		m.Combo("/github_sync").Get(repo_setting.GitHubSync).Post(repo_setting.GitHubSyncPost)
+		m.Combo("/github_sync/switch").Get(repo_setting.GitHubSwitch).Post(repo_setting.GitHubSwitchPost)
 		// the follow handler must be under "settings", otherwise this incomplete repo can't be accessed
 		m.Group("/migrate", func() {
 			m.Post("/retry", repo.MigrateRetryPost)
@@ -1451,9 +1473,12 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware, limiter *common.R
 		m.Get("/{index}", repo.ViewIssue) // also do pull-request redirection (".../issues/{PR-number}" -> ".../pulls/{PR-number}")
 		m.Get("/{index}/peek", repo.PeekIssue)
 	}, optSignIn, context.RepoAssignment, context.RequireUnitReader(unit.TypeIssues, unit.TypePullRequests, unit.TypeExternalTracker))
+	m.Get("/{username}/{reponame}/questions", optSignIn, context.RepoAssignment, reqUnitIssuesReader, repo.Questions)
 	// end "/{username}/{reponame}": issue list, issue view (pull-request redirection), external tracker
 
 	m.Group("/{username}/{reponame}", func() { // edit issues, pulls, labels, milestones, etc
+		m.Combo("/questions/new", reqUnitIssuesReader, context.RepoMustNotBeArchived(), repo.NewQuestionContext).Get(repo.NewIssue).
+			Post(web.Bind[*forms.CreateIssueForm](), repo.NewIssuePost)
 		m.Group("/issues", func() {
 			m.Group("/new", func() {
 				m.Combo("").Get(repo.NewIssue).
@@ -1466,7 +1491,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware, limiter *common.R
 			m.Post("/views/{id}/delete", repo.DeleteSavedViewWeb)
 			m.Combo("/fields").Get(repo.IssueFields).Post(repo.IssueFieldsPost)
 			m.Post("/fields/{id}/delete", repo.DeleteIssueFieldWeb)
-			m.Post("/table", context.RepoMustNotBeArchived(), repo.EditIssueTable)
+			m.Combo("/table").Get(repo.IssueTableChoices).Post(context.RepoMustNotBeArchived(), repo.EditIssueTable)
 		}, reqUnitIssuesReader)
 
 		addIssuesPullsUpdateRoutes := func() {
@@ -1484,6 +1509,8 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware, limiter *common.R
 				m.Post("/watch", repo.IssueWatch)
 				m.Post("/ref", repo.UpdateIssueRef)
 				m.Post("/pin", reqRepoAdmin, repo.IssuePinOrUnpin)
+				m.Post("/question", repo.ConvertQuestion)
+				m.Post("/answer", repo.MarkAnswer)
 				m.Post("/viewed-files", repo.UpdateViewedFiles)
 				m.Group("/dependency", func() {
 					m.Post("/add", repo.AddDependency)
@@ -1556,6 +1583,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware, limiter *common.R
 		}, reqUnitPullsReader)
 		m.Post("/pull/{index}/target_branch", reqUnitPullsReader, repo.UpdatePullRequestTarget)
 		m.Post("/pull/{index}/stack/rebase", reqUnitPullsReader, repo.RebasePullStack)
+		m.Post("/pull/{index}/stack/github", reqUnitPullsReader, repo.SendPullStackToGitHub)
 	}, reqSignIn, context.RepoAssignment, context.RepoMustNotBeArchived())
 	// end "/{username}/{reponame}": create or edit issues, pulls, labels, milestones
 
@@ -1792,14 +1820,19 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware, limiter *common.R
 			})
 			m.Post("/merge", context.RepoMustNotBeArchived(), web.Bind[*forms.MergePullRequestForm](), repo.MergePullRequest)
 			m.Post("/cancel_auto_merge", reqSignIn, context.RepoMustNotBeArchived(), repo.CancelAutoMergePullRequest)
+			m.Post("/preview/start", reqSignIn, reqRepoActionsWriter, context.RepoMustNotBeArchived(), repo.StartPreview)
+			m.Post("/preview/stop", reqSignIn, reqRepoActionsWriter, context.RepoMustNotBeArchived(), repo.StopPreview)
 			m.Post("/merge_queue/remove", reqSignIn, context.RepoMustNotBeArchived(), repo.RemoveFromMergeQueue)
 			m.Post("/merge_queue/jump", reqSignIn, reqRepoAdmin, context.RepoMustNotBeArchived(), repo.JumpMergeQueue)
 			m.Post("/update", repo.UpdatePullRequest)
+			m.Combo("/conflicts", reqSignIn, context.RepoMustNotBeArchived()).Get(repo.ViewPullConflicts).Post(repo.ResolvePullConflicts)
 			m.Post("/set_allow_maintainer_edit", web.Bind[*forms.UpdateAllowEditsForm](), repo.SetAllowEdits)
 			m.Post("/cleanup", context.RepoMustNotBeArchived(), repo.CleanUpPullRequest)
+			m.Post("/findings/{id}/{action:dismiss|reopen}", reqSignIn, context.RepoMustNotBeArchived(), reqRepoCodeWriter, repo.EditPullFinding)
 			m.Group("/files", func() {
 				m.Get("", repo.SetEditorconfigIfExists, repo.SetDiffViewStyle, repo.SetWhitespaceBehavior, repo.SetShowOutdatedComments, repo.ViewPullFilesForAllCommitsOfPr)
 				m.Get("/{shaFrom:[a-f0-9]{7,64}}..{shaTo:[a-f0-9]{7,64}}", repo.SetEditorconfigIfExists, repo.SetDiffViewStyle, repo.SetWhitespaceBehavior, repo.SetShowOutdatedComments, repo.ViewPullFilesForRange)
+				m.Get("/unchanged", reqSignIn, repo.SetEditorconfigIfExists, repo.SetWhitespaceBehavior, repo.SetShowOutdatedComments, repo.ViewPullUnchangedFile)
 				m.Group("/reviews", func() {
 					m.Get("/new_comment", repo.RenderNewCodeCommentForm)
 					m.Post("/comments", web.Bind[*forms.CodeCommentForm](), repo.SetShowOutdatedComments, repo.CreateCodeComment)

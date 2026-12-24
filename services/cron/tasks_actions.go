@@ -9,6 +9,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/setting"
 	actions_service "gitea.dev/services/actions"
+	"gitea.dev/services/preview"
 )
 
 func initActionsTasks() {
@@ -20,6 +21,7 @@ func initActionsTasks() {
 	registerCancelAbandonedJobs()
 	registerScheduleTasks()
 	registerMissingPullRuns()
+	registerRefreshPreviews()
 	registerActionsCleanup()
 	registerCleanupActionRuns()
 }
@@ -74,6 +76,16 @@ func registerMissingPullRuns() {
 		Schedule:   "@every 10m",
 	}, func(ctx context.Context, _ *user_model.User, _ *BaseConfig) error {
 		return actions_service.StartMissingPullRuns(ctx)
+	})
+}
+
+func registerRefreshPreviews() {
+	RegisterTaskFatal("refresh_previews", &BaseConfig{
+		Enabled:    true,
+		RunAtStart: true,
+		Schedule:   "@every 1m",
+	}, func(ctx context.Context, _ *user_model.User, _ *BaseConfig) error {
+		return preview.RefreshAll(ctx)
 	})
 }
 

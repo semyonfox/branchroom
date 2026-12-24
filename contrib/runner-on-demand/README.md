@@ -37,4 +37,5 @@ Run it under systemd or another supervisor to keep it running. Stopping it remov
 
 - Jobs run directly in the job container, so `services:`, `container:`, Docker actions and `docker` commands fail. Use the Docker runner from **Add a runner** for those.
 - Jobs share the machine's network.
+- There is no cache server, so `actions/cache` never finds anything. Don't add one with `cache.external_secret`, a job could read it and write to the caches of other repositories.
 - The reusable token stays valid until it is reset. Reset it on the runners page if the machine is lost.

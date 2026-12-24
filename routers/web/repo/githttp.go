@@ -233,7 +233,7 @@ func httpBase(ctx *context.Context, gitService string) *serviceHandler {
 	}
 
 	if !repoExist {
-		if isPull {
+		if isPull || owner.Name == repo_model.PrivateAreaOwner {
 			ctx.PlainText(http.StatusNotFound, "Repository not found")
 			return nil
 		}
@@ -415,6 +415,10 @@ func serviceRPC(ctx *context.Context, service string) {
 		}
 	}
 
+	if servePrivateRPC(ctx, h, reqBody) {
+		return
+	}
+
 	// a protocol v2 clone lists refs in its own request before fetching, so only the fetch counts as a read
 	body := bufio.NewReader(reqBody)
 	if head, _ := body.Peek(64); service == ServiceTypeReceivePack || !bytes.Contains(head, []byte("command=ls-refs")) {
@@ -483,7 +487,7 @@ func pktLineWriteFlush(w io.Writer) error {
 // ref: https://git-scm.com/docs/gitprotocol-http , https://git-scm.com/docs/gitprotocol-v2
 func GetInfoRefs(ctx *context.Context) {
 	h := httpBase(ctx, ctx.FormString("service")) // git http protocol: "?service=git-<service>"
-	if h == nil {
+	if h == nil || servePrivateInfoRefs(ctx, h) {
 		return
 	}
 

@@ -52,7 +52,7 @@ func ValidateAgentIdentity(identity *api.AgentIdentity) error {
 }
 
 func PrepareTokenIdentity(ctx context.Context, ownerID int64, identity *api.AgentIdentity) error {
-	if err := ValidateAgentIdentity(identity); err != nil || identity == nil {
+	if err := ValidateAgentIdentity(identity); err != nil {
 		return err
 	}
 	const (
@@ -71,6 +71,12 @@ func PrepareTokenIdentity(ctx context.Context, ownerID int64, identity *api.Agen
 		return fmt.Errorf("PrepareTokenIdentity: %w", err)
 	}
 	invalidSponsor := util.NewInvalidArgumentErrorf("responsible person must be an existing active user")
+	if identity == nil {
+		if has && owner.Type == botUserType {
+			return util.NewInvalidArgumentErrorf("a token for a bot account must name the agent and the person responsible for it")
+		}
+		return nil
+	}
 	if !has {
 		return invalidSponsor
 	}
@@ -95,10 +101,7 @@ func PrepareTokenIdentity(ctx context.Context, ownerID int64, identity *api.Agen
 }
 
 func InsertTokenIdentity(ctx context.Context, id, ownerID int64, identity *api.AgentIdentity) error {
-	if identity == nil {
-		return nil
-	}
-	if err := PrepareTokenIdentity(ctx, ownerID, identity); err != nil {
+	if err := PrepareTokenIdentity(ctx, ownerID, identity); err != nil || identity == nil {
 		return err
 	}
 	return db.Insert(ctx, &TokenIdentity{TokenID: id, Agent: identity.Agent, TaskURL: identity.TaskURL, Sponsor: identity.Sponsor, Model: identity.Model, Harness: identity.Harness, ApprovesAsOwner: identity.ApprovesAsOwner})
@@ -173,6 +176,15 @@ func GetAgentAction(ctx context.Context, kind string, targetID int64) (*api.Agen
 	return action.identity(), nil
 }
 
+// IsIssueOpenedBy reports whether the issue or pull request was opened with this agent credential
+func IsIssueOpenedBy(ctx context.Context, issueID int64, credential string) (bool, error) {
+	id, identity, err := CredentialIdentity(ctx, credential)
+	if err != nil || identity == nil {
+		return false, err
+	}
+	return db.GetEngine(ctx).Exist(&AgentAction{Kind: "issue", TargetID: issueID, TokenID: id})
+}
+
 func GetAgentActions(ctx context.Context, kind string, targetIDs []int64) (map[int64]*api.AgentIdentity, error) {
 	identities := make(map[int64]*api.AgentIdentity)
 	err := db.QueryAndProcessByChunk(targetIDs, func(chunk []int64) (out []*AgentAction, err error) {
@@ -202,39 +214,27 @@ type PushReceipt struct {
 
 func (PushReceipt) TableName() string { return "branchroom_push_receipt" }
 
-func RecordPushReceipt(ctx context.Context, credential string, repoID int64, ref, oldSHA, newSHA string) error {
+func (r *PushReceipt) Identity() *api.AgentIdentity {
+	return &api.AgentIdentity{Agent: r.Agent, TaskURL: r.TaskURL, Sponsor: r.Sponsor, Model: r.Model, Harness: r.Harness}
+}
+
+// RecordPushReceipt returns nil when the push was not made with an agent token
+func RecordPushReceipt(ctx context.Context, credential string, repoID int64, ref, oldSHA, newSHA string) (*PushReceipt, error) {
 	credential, _, _ = strings.Cut(credential, "|")
 	text, ok := strings.CutPrefix(credential, "access-token:")
 	if !ok {
-		return nil
+		return nil, nil //nolint:nilnil // not an agent push
 	}
 	id, err := strconv.ParseInt(text, 10, 64)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	identity, err := GetTokenIdentity(ctx, id)
 	if err != nil || identity == nil {
-		return err
+		return nil, err
 	}
-	return db.Insert(ctx, &PushReceipt{RepoID: repoID, Ref: ref, OldSHA: oldSHA, NewSHA: newSHA, TokenID: id, Agent: identity.Agent, TaskURL: identity.TaskURL, Sponsor: identity.Sponsor, Model: identity.Model, Harness: identity.Harness})
-}
-
-func GetPushReceipts(ctx context.Context, repoID int64, sha string) ([]*PushReceipt, error) {
-	var receipts []*PushReceipt
-	err := db.GetEngine(ctx).Where("repo_id = ? AND new_sha = ?", repoID, sha).OrderBy("id ASC").Find(&receipts)
-	return receipts, err
-}
-
-func GetPushReceiptsByCommits(ctx context.Context, repoID int64, shas []string) (map[string][]*PushReceipt, error) {
-	receipts := make(map[string][]*PushReceipt)
-	err := db.QueryAndProcessByChunk(shas, func(chunk []string) (out []*PushReceipt, err error) {
-		err = db.GetEngine(ctx).Where("repo_id = ?", repoID).In("new_sha", chunk).OrderBy("id ASC").Find(&out)
-		return out, err
-	}, func(r *PushReceipt) error {
-		receipts[r.NewSHA] = append(receipts[r.NewSHA], r)
-		return nil
-	})
-	return receipts, err
+	receipt := &PushReceipt{RepoID: repoID, Ref: ref, OldSHA: oldSHA, NewSHA: newSHA, TokenID: id, Agent: identity.Agent, TaskURL: identity.TaskURL, Sponsor: identity.Sponsor, Model: identity.Model, Harness: identity.Harness}
+	return receipt, db.Insert(ctx, receipt)
 }
 
 func init() {

@@ -229,6 +229,9 @@ func CheckPullMergeable(stdCtx context.Context, doer *user_model.User, perm *acc
 		if pr.HasMerged {
 			return ErrHasMerged
 		}
+		if err := repo_model.CheckLocalMergeAllowed(ctx, pr.BaseRepoID); err != nil {
+			return err
+		}
 
 		if err := pr.LoadIssue(ctx); err != nil {
 			log.Error("Unable to load issue[%d] for %-v: %v", pr.IssueID, pr, err)
@@ -253,13 +256,16 @@ func CheckPullMergeable(stdCtx context.Context, doer *user_model.User, perm *acc
 			return ErrIsWorkInProgress
 		}
 
-		if !pr.IsStatusMergeable() && (mergeCheckType != MergeCheckTypeAuto || !pr.IsFilesConflicted() && !pr.IsChecking()) { // auto merge waits out conflicts and checking
-			return ErrNotMergeableState
-		}
-
 		pb, err := git_model.GetFirstMatchProtectedBranchRule(ctx, pr.BaseRepoID, pr.BaseBranch)
 		if err != nil {
 			return err
+		}
+
+		if !pr.IsStatusMergeable() && (mergeCheckType != MergeCheckTypeAuto || !pr.IsFilesConflicted() && !pr.IsChecking()) { // auto merge waits out conflicts and checking
+			// every landing starts this check again for the others, and the queue finds conflicts itself
+			if !pr.IsChecking() || !MergesThroughQueue(ctx, pb, pr.BaseRepo, doer, forceMerge) {
+				return ErrNotMergeableState
+			}
 		}
 
 		if errProtection := CheckPullBranchProtections(ctx, pr, false); errProtection != nil {
@@ -469,6 +475,9 @@ func manuallyMergedByPushedCommit(ctx context.Context, pr *issues_model.PullRequ
 	if err := pr.LoadBaseRepo(ctx); err != nil {
 		log.Error("%-v LoadBaseRepo: %v", pr, err)
 		return false
+	}
+	if repo_model.CheckLocalMergeAllowed(ctx, pr.BaseRepoID) != nil {
+		return false // the import marks it with GitHub's commit and merger
 	}
 
 	if unit, err := pr.BaseRepo.GetUnit(ctx, unit.TypePullRequests); err == nil {

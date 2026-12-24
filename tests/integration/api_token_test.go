@@ -20,6 +20,7 @@ import (
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
+	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/queue"
 	repo_module "gitea.dev/modules/repository"
@@ -549,6 +550,10 @@ func TestAPITokenRepositoryBoundaries(t *testing.T) {
 			for _, method := range []string{"PUT", "DELETE"} {
 				MakeRequest(t, NewRequest(t, method, "/api/v1/teams/2/repos/org3/repo3").AddTokenAuth(teamToken.Token), http.StatusForbidden)
 			}
+			// only the profile of the owner, nothing below it and no other organisation
+			for path, status := range map[string]int{"org3": http.StatusOK, "org3/teams": http.StatusForbidden, "org3/repos": http.StatusForbidden, "org17": http.StatusNotFound} {
+				MakeRequest(t, NewRequest(t, "GET", "/api/v1/orgs/"+path).AddTokenAuth(teamToken.Token), status)
+			}
 		})
 
 		t.Run("sudo file commit", func(t *testing.T) {
@@ -648,4 +653,161 @@ func TestBranchroomAgentComment(t *testing.T) {
 	req = NewRequestWithJSON(t, "POST", "/api/v1/users/user2/tokens", &api.CreateAccessTokenOption{Name: "different-responsible", Scopes: []string{"all"}, AgentIdentity: identity}).AddBasicAuth("user2")
 	response := MakeRequest(t, req, http.StatusUnprocessableEntity)
 	assert.Contains(t, response.Body.String(), "responsible person must be the token owner")
+}
+
+func TestProposeOnlyToken(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, baseURL *url.URL) {
+		expiry := time.Now().UTC().Add(time.Hour)
+		create := func(t *testing.T, status int, change func(*api.CreateAccessTokenOption)) string {
+			opts := &api.CreateAccessTokenOption{
+				Name: "propose-" + t.Name(), Scopes: []string{"propose-only"}, ExpiresAt: &expiry, Repositories: []string{"user2/repo1"},
+				AgentIdentity: &api.AgentIdentity{Agent: "Proposer", Model: "Test model", Harness: "Test harness"},
+			}
+			change(opts)
+			resp := MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/users/user2/tokens", opts).AddBasicAuth("user2"), status)
+			return DecodeJSON(t, resp, &api.AccessToken{}).Token
+		}
+		t.Run("needs one repository, an end date and an agent", func(t *testing.T) {
+			for _, change := range []func(*api.CreateAccessTokenOption){
+				func(o *api.CreateAccessTokenOption) { o.Repositories = nil },
+				func(o *api.CreateAccessTokenOption) { o.Repositories = []string{"user2/repo1", "user2/repo2"} },
+				func(o *api.CreateAccessTokenOption) { o.ExpiresAt = nil },
+				func(o *api.CreateAccessTokenOption) { o.AgentIdentity = nil },
+			} {
+				create(t, http.StatusUnprocessableEntity, change)
+			}
+		})
+		token := create(t, http.StatusCreated, func(o *api.CreateAccessTokenOption) { o.Scopes = []string{"all", "propose-only"} })
+
+		dir := t.TempDir()
+		remote := baseURL.JoinPath("user2", "repo1.git")
+		remote.User = url.UserPassword("user2", token)
+		doGitClone(dir, remote)(t)
+		push := func(t *testing.T, u *url.URL, args ...string) (string, error) {
+			_, stderr, err := gitcmd.NewCommand("push").AddDynamicArguments(u.String()).AddArguments(gitcmd.ToTrustedCmdArgs(args)...).WithDir(dir).RunStdString(t.Context())
+			return stderr, err
+		}
+		var commits []string
+		commit := func(t *testing.T) {
+			commits = append(commits, commitBranchroomFakeEnvironment(t, dir, fmt.Sprintf("N=%d\n", len(commits)), "agent work"))
+		}
+		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+
+		for range 3 {
+			commit(t)
+		}
+		stderr, err := push(t, remote, "HEAD:refs/for/master/proposal")
+		require.NoError(t, err, stderr)
+		commit(t)
+		stderr, err = push(t, remote, "HEAD:refs/for/master/proposal")
+		require.NoError(t, err, stderr)
+		pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{BaseRepoID: 1, HeadBranch: "user2/proposal"})
+		headSHA, err := git.GetFullCommitID(t.Context(), repo, pr.GetGitHeadRefName())
+		require.NoError(t, err)
+		assert.Equal(t, commits[3], headSHA)
+
+		t.Run("marks every pushed commit", func(t *testing.T) {
+			page := MakeRequest(t, NewRequestf(t, "GET", "/user2/repo1/pulls/%d/commits", pr.Index), http.StatusOK).Body.String()
+			assert.Equal(t, 4, strings.Count(page, "Pushed by"))
+			for _, sha := range commits {
+				page := MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/commit/"+sha), http.StatusOK).Body.String()
+				for _, credit := range []string{"Pushed by", "Proposer", "Test model", "Test harness", "responsible: user2"} {
+					assert.Contains(t, page, credit)
+				}
+			}
+			page = MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/commits/branch/master"), http.StatusOK).Body.String()
+			assert.NotContains(t, page, "Pushed by")
+		})
+
+		t.Run("comments and edits its own pull request", func(t *testing.T) {
+			for _, index := range []int64{1, pr.Index} {
+				req := NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/user2/repo1/issues/%d/comments", index), api.CreateIssueCommentOption{Body: "done"}).AddTokenAuth(token)
+				MakeRequest(t, req, http.StatusCreated)
+			}
+			req := NewRequestWithJSON(t, "PATCH", fmt.Sprintf("/api/v1/repos/user2/repo1/pulls/%d", pr.Index), api.EditPullRequestOption{Title: "Better title"}).AddTokenAuth(token)
+			MakeRequest(t, req, http.StatusCreated)
+			req = NewRequestWithJSON(t, "PATCH", "/api/v1/repos/user2/repo1/pulls/3", api.EditPullRequestOption{Title: "Not mine"}).AddTokenAuth(token)
+			MakeRequest(t, req, http.StatusForbidden)
+		})
+
+		t.Run("pushes nothing but proposals", func(t *testing.T) {
+			commit(t)
+			person := baseURL.JoinPath("user2", "repo1.git")
+			person.User = url.UserPassword("user2", userPassword)
+			stderr, err := push(t, person, "HEAD:refs/for/master/person")
+			require.NoError(t, err, stderr)
+
+			wiki := baseURL.JoinPath("user2", "repo1.wiki.git")
+			wiki.User = remote.User
+			for _, tc := range []struct {
+				url  *url.URL
+				args []string
+			}{
+				{remote, []string{"HEAD:refs/heads/master"}},
+				{remote, []string{"HEAD:refs/heads/new-branch"}},
+				{remote, []string{"HEAD:refs/for/master/second", "HEAD:refs/heads/new-branch"}},
+				{remote, []string{"HEAD:refs/tags/new-tag"}},
+				{remote, []string{":refs/heads/branch2"}},
+				{remote, []string{"HEAD:refs/for/master/person"}},
+				{remote, []string{"-o", "secret_scanning.allow=true", "HEAD:refs/for/master/second"}},
+				{wiki, []string{"--force", "HEAD:refs/heads/master"}},
+			} {
+				_, err := push(t, tc.url, tc.args...)
+				assert.Error(t, err, "%v", tc.args)
+			}
+			unittest.AssertNotExistsBean(t, &issues_model.PullRequest{BaseRepoID: 1, HeadBranch: "user2/second"})
+			_, err = git.GetFullCommitID(t.Context(), repo, "refs/heads/new-branch")
+			assert.Error(t, err)
+			_, err = git.GetFullCommitID(t.Context(), repo, "refs/heads/branch2")
+			assert.NoError(t, err)
+		})
+
+		t.Run("no other write", func(t *testing.T) {
+			own := fmt.Sprintf("/pulls/%d", pr.Index)
+			for _, route := range []string{
+				"POST " + own + "/merge", "DELETE " + own + "/merge", "POST " + own + "/merge-queue", "DELETE " + own + "/merge-queue",
+				"POST " + own + "/update", "POST " + own + "/reviews", "POST " + own + "/requested_reviewers", "POST /pulls",
+				"PATCH ", "DELETE ", "PUT /actions/secrets/NAME", "POST /actions/variables/NAME", "POST /actions/workflows/ci.yml/dispatches",
+				"POST /keys", "POST /keys/tokens", "POST /hooks", "POST /branch_protections", "PUT /collaborators/user4", "POST /transfer",
+				"POST /contents/new.txt", "POST /branches", "POST /tags", "POST /releases", "POST /statuses/" + commits[0], "POST /issues", "POST /labels",
+				"PATCH /issues/comments/1", "DELETE /issues/comments/1",
+			} {
+				method, path, _ := strings.Cut(route, " ")
+				req := NewRequestWithJSON(t, method, "/api/v1/repos/user2/repo1"+path, map[string]any{}).AddTokenAuth(token)
+				resp := MakeRequest(t, req, NoExpectedStatus)
+				assert.Equal(t, http.StatusForbidden, resp.Code, route)
+				assert.Contains(t, resp.Body.String(), "propose-only", route)
+			}
+			MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo2").AddTokenAuth(token), http.StatusNotFound)
+			text, failed := callMCPTool(t, token, "merge", map[string]any{"owner": "user2", "repo": "repo1", "index": pr.Index, "head_sha": commits[3], "expected_base": "master", "when_checks_succeed": false, "delete_branch": false})
+			assert.True(t, failed)
+			assert.Contains(t, text, "propose-only")
+			text, failed = callMCPTool(t, token, "read_pr", map[string]any{"owner": "user2", "repo": "repo1", "index": pr.Index})
+			assert.False(t, failed, text)
+			pr = unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: pr.ID})
+			assert.False(t, pr.HasMerged)
+		})
+	})
+}
+
+func TestAgentTokenRefusals(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+
+	bot := &user_model.User{Name: "refused-bot", Email: "refused-bot@example.com", Type: user_model.UserTypeBot}
+	require.NoError(t, user_model.CreateUser(t.Context(), bot, &user_model.Meta{}))
+	createBotToken := func(identity *api.AgentIdentity, status int) {
+		opts := &api.CreateAccessTokenOption{Name: "bot", Scopes: []string{"all"}, AgentIdentity: identity}
+		MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/users/refused-bot/tokens", opts).AddBasicAuth("user1"), status)
+	}
+	createBotToken(nil, http.StatusUnprocessableEntity)
+	createBotToken(&api.AgentIdentity{Agent: "Helper"}, http.StatusUnprocessableEntity)
+	createBotToken(&api.AgentIdentity{Agent: "Helper", Sponsor: "user2"}, http.StatusCreated)
+
+	opts := &api.CreateAccessTokenOption{Name: "agent", Scopes: []string{"all"}, AgentIdentity: &api.AgentIdentity{Agent: "Helper"}}
+	token := DecodeJSON(t, MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/users/user2/tokens", opts).AddBasicAuth("user2"), http.StatusCreated), api.AccessToken{}).Token
+	for _, path := range []string{"/repos/user2/repo1/keys", "/repos/user2/repo1/keys/tokens", "/user/keys", "/user/gpg_keys", "/user/gpg_key_verify", "/user/applications/oauth2"} {
+		resp := MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1"+path, map[string]any{}).AddTokenAuth(token), http.StatusForbidden)
+		assert.Contains(t, resp.Body.String(), "agents can't", path)
+	}
+	MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/users/user2/tokens", map[string]any{}).AddBasicAuth("user2", token), http.StatusForbidden)
 }

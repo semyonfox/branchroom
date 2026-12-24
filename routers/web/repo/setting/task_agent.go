@@ -62,7 +62,7 @@ func DeleteTaskAgent(ctx *context.Context) {
 		ctx.NotFound()
 		return
 	}
-	if err := branchroom_model.DeleteTaskAgent(ctx, agent); err != nil {
+	if err := taskagent.Disconnect(ctx, ctx.Repo.Repository, ctx.Doer, agent); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}

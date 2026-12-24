@@ -28,6 +28,7 @@ type mergeInput struct {
 	Message           *string               `json:"message,omitempty"`
 	WhenChecksSucceed bool                  `json:"when_checks_succeed,omitempty"`
 	DeleteBranch      *bool                 `json:"delete_branch,omitempty"`
+	MergeBelow        bool                  `json:"merge_below,omitempty" jsonschema:"GitHub stacks: also merge the PRs below"`
 }
 
 func (c *client) merge(ctx context.Context, _ *mcp.CallToolRequest, a mergeInput) (*mcp.CallToolResult, any, error) {
@@ -40,23 +41,23 @@ func (c *client) merge(ctx context.Context, _ *mcp.CallToolRequest, a mergeInput
 		return result("", errors.New("head_sha must be a full commit hash"))
 	}
 	switch a.Style {
-	case "":
-		a.Style = repo_model.MergeStyleMerge
-	case repo_model.MergeStyleMerge, repo_model.MergeStyleRebase, repo_model.MergeStyleSquash,
+	case "", // REST picks the repository's default style
+		repo_model.MergeStyleMerge, repo_model.MergeStyleRebase, repo_model.MergeStyleSquash,
 		repo_model.MergeStyleRebaseMerge, repo_model.MergeStyleFastForwardOnly:
 	default:
 		return result("", fmt.Errorf("unsupported merge style %q", a.Style))
 	}
 
 	body, err := json.Marshal(struct {
-		Do                     repo_model.MergeStyle `json:"do"`
+		Do                     repo_model.MergeStyle `json:"do,omitempty"`
 		HeadCommitID           string                `json:"head_commit_id"`
 		ExpectedBase           string                `json:"expected_base,omitempty"`
 		MergeTitleField        string                `json:"merge_title_field,omitempty"`
 		MergeMessageField      *string               `json:"merge_message_field,omitempty"`
 		MergeWhenChecksSucceed bool                  `json:"merge_when_checks_succeed,omitempty"`
 		DeleteBranchAfterMerge *bool                 `json:"delete_branch_after_merge,omitempty"`
-	}{a.Style, headSHA, a.ExpectedBase, a.Title, a.Message, a.WhenChecksSucceed, a.DeleteBranch})
+		MergeBelow             bool                  `json:"merge_below,omitempty"`
+	}{a.Style, headSHA, a.ExpectedBase, a.Title, a.Message, a.WhenChecksSucceed, a.DeleteBranch, a.MergeBelow})
 	if err != nil {
 		return result("", err)
 	}
@@ -77,12 +78,15 @@ func (c *client) merge(ctx context.Context, _ *mcp.CallToolRequest, a mergeInput
 		MergeCommitSHA string                   `json:"merge_commit_sha,omitempty"`
 		Readiness      api.PullRequestReadiness `json:"readiness"`
 	}
-	if response.code == http.StatusCreated {
+	switch response.code {
+	case http.StatusAccepted:
+		bundle.State = "waiting_for_github"
+	case http.StatusCreated:
 		bundle.State = "queued"
 		if a.WhenChecksSucceed {
 			bundle.State = "scheduled"
 		}
-	} else {
+	default:
 		bundle.State = "merged"
 		var pr api.PullRequest
 		if err := json.Unmarshal([]byte(text), &pr); err != nil {

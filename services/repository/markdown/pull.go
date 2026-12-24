@@ -9,19 +9,24 @@ import (
 	"strings"
 
 	issues_model "gitea.dev/models/issues"
+	user_model "gitea.dev/models/user"
 	api "gitea.dev/modules/structs"
 	pull_service "gitea.dev/services/pull"
 )
 
-func Readiness(ctx context.Context, pr *issues_model.PullRequest) (string, error) {
+func Readiness(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest) (string, error) {
 	pull_service.StartPullRequestCheckOnView(ctx, pr)
 	r, err := pull_service.GetReadiness(ctx, pr)
 	if err != nil {
 		return "", err
 	}
+	line, err := pull_service.GetStatusLine(ctx, doer, pr, r)
+	if err != nil {
+		return "", err
+	}
 	var out strings.Builder
 	base := pr.Issue.HTMLURL(ctx)
-	fmt.Fprintf(&out, "# Readiness for [#%d](%s.md)\n\n", pr.Index, base)
+	fmt.Fprintf(&out, "# Readiness for [#%d](%s.md)\n\n%s\n\n", pr.Index, base, text(line.English()))
 	fmt.Fprintf(&out, "- Target branch: %s\n", text(pr.BaseBranch))
 	fmt.Fprintf(&out, "- Head SHA: %s\n- Ready: %t\n- Draft: %t\n", r.HeadSHA, len(r.Blockers) == 0, r.Draft)
 	if r.ChecksState != "" {

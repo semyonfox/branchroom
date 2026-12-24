@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -49,6 +51,7 @@ type readiness struct {
 	ChecksState    string   `json:"checks_state"`
 	Blockers       []string `json:"blockers"`
 	Ready          bool     `json:"ready"`
+	StatusLine     string   `json:"status_line"`
 	Checks         []struct {
 		Context   string `json:"context"`
 		Status    string `json:"status"`
@@ -68,14 +71,19 @@ var blockerText = map[string]string{
 	"review_requests_pending":    "requested reviewers have not reviewed yet",
 	"code_owner_reviews_missing": "code owners have not approved it",
 	"branch_outdated":            "the branch is behind {base}. Update it and push",
+	"path_reviews_missing":       "the reviewers required for some of the changed files have not approved it",
 	"protected_files_changed":    "it changes protected files",
 	"dependencies_open":          "issues or pull requests it depends on are still open",
+	"github_in_charge":           "GitHub is in charge of this repository. Merge it there",
+	"github_merge_pending":       "GitHub was asked to merge it and has not finished yet",
+	"github_not_ready":           "GitHub does not allow the merge yet. Open it there to see why",
+	"private_publish":            "private work is published, not merged. Use Publish on its page",
 }
 
 func describeBlocker(blocker string, number int64, base string) string {
 	text, ok := blockerText[blocker]
 	if !ok {
-		return blocker
+		return strings.ReplaceAll(blocker, "_", " ") + ". See the pull request page for details"
 	}
 	return strings.NewReplacer("{n}", strconv.FormatInt(number, 10), "{base}", base).Replace(text)
 }
@@ -88,10 +96,11 @@ func prCommand() *cli.Command {
 		Usage: "Create, review and merge pull requests",
 		Commands: []*cli.Command{
 			{
-				Name:  "create",
-				Usage: "Open a pull request for the current branch",
+				Name:        "create",
+				Usage:       "Open a pull request for the current branch",
+				Description: "On a branch made with `" + name + " start 42`, the description gets a line that closes #42 on merge, unless it already mentions #42.",
 				Flags: []cli.Flag{
-					&cli.StringFlag{Name: "title", Aliases: []string{"t"}, Usage: "defaults to the last commit's subject"},
+					&cli.StringFlag{Name: "title", Aliases: []string{"t"}, Usage: "defaults to the commit's subject, or to the title of the branch's issue when there are several commits"},
 					&cli.StringFlag{Name: "body", Aliases: []string{"b"}},
 					&cli.StringFlag{Name: "body-file", Aliases: []string{"F"}, Usage: "read the body from a file, - for standard input"},
 					&cli.StringFlag{Name: "base", Aliases: []string{"B"}, Usage: "branch to merge into, defaults to the repository's default branch"},
@@ -158,8 +167,11 @@ func prCommand() *cli.Command {
 			{
 				Name:      "checkout",
 				Usage:     "Check out a pull request's branch",
-				ArgsUsage: "NUMBER",
-				Action:    prCheckout,
+				ArgsUsage: "NUMBER [DIRECTORY]",
+				Description: "With --worktree your current branch and uncommitted changes stay as they are. The pull request opens in its own directory, " +
+					"../REPO-pr-NUMBER unless you name one, and the path is printed.",
+				Flags:  []cli.Flag{&cli.BoolFlag{Name: "worktree", Aliases: []string{"w"}, Usage: "check it out in a new directory next to this one"}},
+				Action: prCheckout,
 			},
 			{
 				Name:      "ready",
@@ -211,13 +223,21 @@ func pullArg(ctx context.Context, cmd *cli.Command) (*client, repoRef, int64, er
 	if branch == "" {
 		return nil, repoRef{}, 0, usageErrorf("give the pull request number, no branch is checked out")
 	}
-	var pulls []pull
-	if err := c.get(ctx, repo.path("/pulls?state=open&limit=50"), &pulls); err != nil {
-		return nil, repoRef{}, 0, describe(err, "pull requests of "+repo.String())
+	if repo, err = c.branchRepo(ctx, repo, branch); err != nil {
+		return nil, repoRef{}, 0, err
 	}
-	for _, p := range pulls {
-		if p.Head.Ref == branch && p.Head.Repo != nil && strings.EqualFold(p.Head.Repo.FullName, repo.String()) {
-			return c, repo, p.Number, nil
+	for page := 1; ; page++ {
+		var pulls []pull
+		if err := c.get(ctx, repo.path("/pulls?state=open&limit=50&page=%d", page), &pulls); err != nil {
+			return nil, repoRef{}, 0, describe(err, "pull requests of "+repo.String())
+		}
+		if len(pulls) == 0 {
+			break
+		}
+		for _, p := range pulls {
+			if p.Head.Ref == branch && p.Head.Repo != nil && strings.EqualFold(p.Head.Repo.FullName, repo.String()) {
+				return c, repo, p.Number, nil
+			}
 		}
 	}
 	return nil, repoRef{}, 0, &exitError{code: exitNotFound, err: fmt.Errorf("no open pull request for branch %s. Create one with `%s pr create`", branch, name)}
@@ -233,37 +253,34 @@ func prCreate(ctx context.Context, cmd *cli.Command) error {
 		if head = currentBranch(ctx); head == "" {
 			return usageErrorf("check out the branch to open a pull request for, or pass --head")
 		}
-		if repo.Remote != "" {
+		if repo.Remote != "" && !strings.HasPrefix(head, "private/") {
 			if err := checkPushed(ctx, repo.Remote, head); err != nil {
 				return err
 			}
 		}
 	}
+	if repo, err = c.branchRepo(ctx, repo, head); err != nil {
+		return err
+	}
 	base := cmd.String("base")
 	if base == "" {
-		var r struct {
-			DefaultBranch string `json:"default_branch"`
+		if base, err = defaultBranch(ctx, c, repo); err != nil {
+			return err
 		}
-		if err := c.get(ctx, repo.path(""), &r); err != nil {
-			return describe(err, "repository "+repo.String())
-		}
-		base = r.DefaultBranch
 	}
 	if head == base {
 		return usageErrorf("%s is the target branch. Start a branch first, e.g. `%s start ISSUE`", head, name)
 	}
-	title := cmd.String("title")
-	if title == "" {
-		if title, err = git(ctx, "log", "-1", "--format=%s"); err != nil || title == "" {
-			return usageErrorf("pass --title")
-		}
-	}
-	if cmd.Bool("draft") {
-		title = draftPrefixes[0] + " " + title
-	}
 	body, err := bodyFrom(cmd)
 	if err != nil {
 		return err
+	}
+	title, body := fillFromIssue(ctx, c, repo, head, base, cmd.String("title"), body)
+	if title == "" {
+		return usageErrorf("pass --title")
+	}
+	if cmd.Bool("draft") {
+		title = draftPrefixes[0] + " " + title
 	}
 	var p pull
 	if err := c.send(ctx, http.MethodPost, repo.path("/pulls"), map[string]string{"head": head, "base": base, "title": title, "body": body}, &p); err != nil {
@@ -271,6 +288,29 @@ func prCreate(ctx context.Context, cmd *cli.Command) error {
 	}
 	fmt.Println(p.HTMLURL)
 	return nil
+}
+
+// fillFromIssue completes the title and description from the commits and the issue the branch is linked to
+func fillFromIssue(ctx context.Context, c *client, repo repoRef, head, base, title, body string) (string, string) {
+	var linked issue
+	if n := taskBranchIssue(head); n > 0 {
+		if err := c.get(ctx, repo.path("/issues/%d", n), &linked); err != nil || linked.PullRequest != nil {
+			linked = issue{} // only a branch name that looks like a task, nothing to link
+		}
+	}
+	if title == "" {
+		commits, _ := git(ctx, "rev-list", "--count", repo.Remote+"/"+base+"..HEAD")
+		if commits != "1" {
+			title = linked.Title
+		}
+	}
+	if title == "" {
+		title, _ = git(ctx, "log", "-1", "--format=%s")
+	}
+	if linked.Number > 0 && !regexp.MustCompile(fmt.Sprintf(`#%d\b`, linked.Number)).MatchString(body) {
+		body = strings.TrimSpace(fmt.Sprintf("%s\n\nCloses #%d", strings.TrimSpace(body), linked.Number))
+	}
+	return title, body
 }
 
 // checkPushed refuses to open a pull request for commits the server does not have
@@ -322,6 +362,9 @@ func prView(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 	fmt.Printf("#%d %s\n%s by %s, %s -> %s at %s\n%s\n", p.Number, p.Title, pullState(p), p.User.Login, p.Head.Ref, p.Base.Ref, short(r.HeadSHA), p.HTMLURL)
+	if r.StatusLine != "" {
+		fmt.Printf("\n%s\n", r.StatusLine)
+	}
 	if p.Body != "" {
 		fmt.Printf("\n%s\n", p.Body)
 	}
@@ -335,6 +378,10 @@ func prView(ctx context.Context, cmd *cli.Command) error {
 		fmt.Printf("\nReview: %s\n", strings.ReplaceAll(r.ReviewDecision, "_", " "))
 	}
 	if p.State == "open" {
+		if entry, err := queueEntry(ctx, c, repo, n); err == nil {
+			fmt.Printf("\nMerge queue: %s for %s, %s\n", ordinal(entry.Position), entry.BaseBranch, strings.ReplaceAll(entry.State, "_", " "))
+			return nil
+		}
 		printReadiness(p.Number, r)
 	}
 	return nil
@@ -363,6 +410,10 @@ func prCheckout(ctx context.Context, cmd *cli.Command) error {
 	if err != nil {
 		return err
 	}
+	dir := cmd.Args().Get(1)
+	if dir != "" && !cmd.Bool("worktree") {
+		return usageErrorf("a directory only goes with --worktree")
+	}
 	var p pull
 	if err := c.get(ctx, repo.path("/pulls/%d", n), &p); err != nil {
 		return describe(err, fmt.Sprintf("pull request %s#%d", repo, n))
@@ -375,6 +426,9 @@ func prCheckout(ctx context.Context, cmd *cli.Command) error {
 	if err := gitInteractive(ctx, "fetch", repo.Remote, ref); err != nil {
 		return err
 	}
+	if cmd.Bool("worktree") {
+		return addWorktree(ctx, repo, n, branch, dir, sameRepo)
+	}
 	if _, err := git(ctx, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch); err == nil {
 		if err := gitInteractive(ctx, "switch", branch); err != nil {
 			return err
@@ -385,6 +439,43 @@ func prCheckout(ctx context.Context, cmd *cli.Command) error {
 		return gitInteractive(ctx, "switch", "--track", "-c", branch, repo.Remote+"/"+branch)
 	}
 	return gitInteractive(ctx, "switch", "-c", branch, "FETCH_HEAD")
+}
+
+// addWorktree leaves it to git to refuse a directory that exists or a branch checked out elsewhere
+func addWorktree(ctx context.Context, repo repoRef, number int64, branch, dir string, tracked bool) error {
+	if dir == "" {
+		top, err := git(ctx, "rev-parse", "--show-toplevel")
+		if err != nil {
+			return err
+		}
+		dir = filepath.Join(filepath.Dir(top), fmt.Sprintf("%s-pr-%d", repo.Name, number))
+	}
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return fmt.Errorf("addWorktree: %w", err)
+	}
+	if _, err := git(ctx, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch); err == nil {
+		fetched, err := git(ctx, "rev-parse", "FETCH_HEAD") // each worktree has its own FETCH_HEAD
+		if err != nil {
+			return err
+		}
+		if err := gitInteractive(ctx, "worktree", "add", dir, branch); err != nil {
+			return err
+		}
+		if err := gitInteractive(ctx, "-C", dir, "merge", "--ff-only", fetched); err != nil {
+			return err
+		}
+	} else {
+		args := []string{"worktree", "add", "--no-track", "-b", branch, dir, "FETCH_HEAD"}
+		if tracked {
+			args = []string{"worktree", "add", "--track", "-b", branch, dir, repo.Remote + "/" + branch}
+		}
+		if err := gitInteractive(ctx, args...); err != nil {
+			return err
+		}
+	}
+	fmt.Println(dir)
+	return nil
 }
 
 func prReady(ctx context.Context, cmd *cli.Command) error {
@@ -488,8 +579,16 @@ func prMerge(ctx context.Context, cmd *cli.Command) error {
 		return describe(err, what)
 	}
 	resp.Body.Close()
-	if resp.StatusCode == http.StatusCreated {
-		fmt.Fprintf(os.Stderr, "#%d will merge once it is ready, or is waiting in the merge queue\n", n)
+	if resp.StatusCode == http.StatusAccepted {
+		fmt.Fprintf(os.Stderr, "Asked GitHub to merge #%d. It counts as merged once GitHub has done it\n", n)
+		return nil
+	}
+	if resp.StatusCode != http.StatusOK { // accepted, but nothing has merged
+		if entry, err := queueEntry(ctx, c, repo, n); err == nil {
+			fmt.Fprintf(os.Stderr, "Not merged yet. #%d is %s in the merge queue for %s\n", n, ordinal(entry.Position), entry.BaseBranch)
+		} else {
+			fmt.Fprintf(os.Stderr, "Not merged yet. #%d will merge once its checks and approvals pass\n", n)
+		}
 		return nil
 	}
 	fmt.Fprintf(os.Stderr, "Merged #%d at %s into %s\n", n, short(r.HeadSHA), r.Base)

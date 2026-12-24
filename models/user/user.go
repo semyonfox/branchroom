@@ -96,6 +96,8 @@ const (
 	EmailNotificationsDisabled = "disabled"
 	// EmailNotificationsAndYourOwn indicates that the user would like to receive all email notifications and your own
 	EmailNotificationsAndYourOwn = "andyourown"
+	// EmailNotificationsNeedsYou indicates that the user would only like mail for mentions, assignments, review requests and changes requested on their pull requests
+	EmailNotificationsNeedsYou = "needsyou"
 )
 
 // User represents the object of individual and member of organization.
@@ -657,6 +659,8 @@ var (
 
 		"ghost",         // reserved name for deleted users (id: -1)
 		"gitea-actions", // gitea builtin user (id: -2)
+
+		"cearta-private", // owner of the hidden repositories behind private areas
 	}
 
 	// These names are reserved for user accounts: user's keys, user's rss feed, user's avatar, etc.
@@ -1182,7 +1186,7 @@ func GetMailableUsersByIDs(ctx context.Context, ids []int64, isMention bool) ([]
 			Where("`type` = ?", UserTypeIndividual).
 			And("`prohibit_login` = ?", false).
 			And("`is_active` = ?", true).
-			In("`email_notifications_preference`", EmailNotificationsEnabled, EmailNotificationsOnMention, EmailNotificationsAndYourOwn).
+			In("`email_notifications_preference`", EmailNotificationsEnabled, EmailNotificationsOnMention, EmailNotificationsAndYourOwn, EmailNotificationsNeedsYou).
 			Find(&ous)
 	}
 

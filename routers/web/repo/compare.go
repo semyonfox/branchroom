@@ -600,6 +600,7 @@ func showCompare(ctx *context.Context, status int) {
 	ctx.Data["CanCreatePullRequest"] = comparePageInfo.allowCreatePull && !ci.DirectComparison() &&
 		(comparePageInfo.allowEmptyPull || !comparePageInfo.nothingToCompare) &&
 		ctx.Repo.PullRequestCtx.CanCreateNewPull()
+	prepareCompareConflicts(ctx, comparePageInfo)
 	ctx.HTML(status, tplCompare)
 }
 

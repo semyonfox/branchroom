@@ -118,6 +118,33 @@ function initTaskBranch() {
   });
 }
 
+// assigns the issue to the user or takes them off it, or closes or reopens it, then reloads the list
+async function assignOrClose(row: HTMLElement, assign: boolean, neighbour: HTMLElement | undefined) {
+  const issueId = row.querySelector('.issue-checkbox')?.getAttribute('data-issue-id');
+  const url = row.getAttribute('data-issue-priority-url');
+  if (!issueId || !url || row.classList.contains('is-pending')) return;
+  const fd = new FormData();
+  fd.set('issue_ids', issueId);
+  if (assign) {
+    fd.set('action', 'attach');
+    fd.set('id', document.querySelector('#forge-palette')!.getAttribute('data-user-id')!);
+  } else {
+    fd.set('action', row.querySelector('.octicon-issue-closed, .octicon-git-pull-request-closed') ? 'open' : 'close');
+  }
+  row.classList.add('is-pending');
+  try {
+    const resp = await POST(`${url.replace(/\/\d+\/priority$/, '')}${assign ? '/assignee' : '/status'}`, {data: fd});
+    if (resp.status === 400) throw new Error(((await resp.json()) as {errorMessage: string}).errorMessage);
+    if (!resp.ok) throw new Error(`Failed (${resp.status})`);
+    const stay = assign ? row : neighbour;
+    if (stay) sessionStorage.setItem('task-list-row', stay.getAttribute('data-issue-index')!);
+    window.location.reload();
+  } catch (err) {
+    row.classList.remove('is-pending');
+    showErrorToast(String(err));
+  }
+}
+
 export function initTaskManagement() {
   initTaskBranch();
   document.addEventListener('click', (e) => {
@@ -212,6 +239,16 @@ export function initTaskManagement() {
   });
 
   let focusedIdx = -1;
+  // assigning and closing reload the list, so pick up where the keyboard was
+  const resumeAt = sessionStorage.getItem('task-list-row');
+  if (resumeAt) {
+    sessionStorage.removeItem('task-list-row');
+    const resumeRows = Array.from(document.querySelectorAll<HTMLElement>('.js-task-list-row'));
+    focusedIdx = resumeRows.findIndex((row) => row.getAttribute('data-issue-index') === resumeAt);
+    resumeRows[focusedIdx]?.classList.add('task-row-focused');
+    resumeRows[focusedIdx]?.focus();
+  }
+  let chordStart = -Infinity;
   document.addEventListener('keydown', async (e) => {
     if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key === '.') {
       const copyBtn = document.querySelector<HTMLElement>('.js-task-copy-branch');
@@ -222,6 +259,9 @@ export function initTaskManagement() {
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e.target, e.key)) return;
+    // "g a" and "g p" go to a page, their second key is not for the row
+    if (e.key === 'g') chordStart = e.timeStamp;
+    else if (e.timeStamp - chordStart < 1000) return;
 
     if (e.key === 'c') {
       const trigger = document.querySelector<HTMLElement>('.js-task-quick-add-trigger');
@@ -282,6 +322,9 @@ export function initTaskManagement() {
         row.querySelector('.list-item-large-title')?.textContent?.trim() || '',
         row.querySelector('.task-type-pill')?.textContent?.trim() || '',
       ));
+    } else if (e.key === 'a' || e.key === 'd') {
+      e.preventDefault();
+      return assignOrClose(row, e.key === 'a', rows[focusedIdx + 1] ?? rows[focusedIdx - 1]);
     } else if (e.key === 'p') {
       const url = row.getAttribute('data-issue-priority-url');
       if (!url) return;

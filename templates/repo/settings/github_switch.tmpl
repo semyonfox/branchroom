@@ -1,0 +1,99 @@
+{{template "repo/settings/layout_head" (dict "ctxData" . "pageClass" "repository settings github-sync")}}
+	<div class="repo-setting-content">
+		{{if .WebhookSecret}}
+			<h4 class="ui top attached header">{{ctx.Locale.Tr "repo.settings.github_sync.back.done"}}</h4>
+			<div class="ui attached segment">
+				<p>{{ctx.Locale.Tr "repo.settings.github_sync.webhook_secret_once"}}</p>
+				<div class="flex-text-block tw-flex-wrap">
+					<code class="tw-break-anywhere" id="github-sync-webhook-secret">{{.WebhookSecret}}</code>
+					<button type="button" class="ui mini basic icon button" data-clipboard-target="#github-sync-webhook-secret" aria-label="{{ctx.Locale.Tr "copy"}}">{{svg "octicon-copy" 14}}</button>
+				</div>
+				{{if .LeftBehind}}
+					<p>{{ctx.Locale.Tr "repo.settings.github_sync.back.left"}}</p>
+					<ul class="tw-break-anywhere">
+						{{range $item := .LeftBehind}}
+							<li><a href="{{$.RepoLink}}/{{if $item.IsPull}}pulls{{else}}issues{{end}}/{{$item.Index}}">#{{$item.Index}} {{$item.Title}}</a> <span class="tw-text-text-light">{{ctx.Locale.Tr (printf "repo.settings.github_sync.back.left_%s" $item.Reason)}}</span></li>
+						{{end}}
+					</ul>
+				{{end}}
+				<a class="ui primary button" href="{{.RepoLink}}/settings/github_sync">{{ctx.Locale.Tr "repo.settings.github_sync"}}</a>
+			</div>
+		{{else if .Connected}}
+			<h4 class="ui top attached header">{{ctx.Locale.Tr "repo.settings.github_sync.switch"}}</h4>
+			<div class="ui attached segment">
+				<p>{{ctx.Locale.Tr "repo.settings.github_sync.switch.desc"}}</p>
+				{{if .ChecksError}}<div class="ui error message">{{ctx.Locale.Tr "repo.settings.github_sync.failed" .ChecksError}}</div>{{end}}
+				<ul class="tw-list-none tw-p-0 tw-m-0">
+					{{range $check := .Checks}}
+						<li class="tw-flex tw-gap-2 tw-py-2">
+							{{if $check.OK}}
+								<span class="tw-text-green" role="img" aria-label="{{ctx.Locale.Tr "repo.settings.github_sync.switch.ok"}}">{{svg "octicon-check"}}</span>
+							{{else if $check.Blocks}}
+								<span class="tw-text-red" role="img" aria-label="{{ctx.Locale.Tr "repo.settings.github_sync.switch.blocks"}}">{{svg "octicon-x"}}</span>
+							{{else}}
+								<span class="tw-text-yellow" role="img" aria-label="{{ctx.Locale.Tr "repo.settings.github_sync.switch.look"}}">{{svg "octicon-alert"}}</span>
+							{{end}}
+							<div class="tw-min-w-0">
+								{{ctx.Locale.Tr (printf "repo.settings.github_sync.switch.check_%s" $check.Key)}}
+								{{if $check.Counts}}<span class="tw-text-text-light">{{ctx.Locale.Tr "repo.settings.github_sync.switch.counts" $check.GitHub $check.Here}}</span>{{end}}
+								{{if not $check.OK}}
+									<p class="tw-text-text-light tw-break-anywhere">{{ctx.Locale.Tr (printf "repo.settings.github_sync.switch.check_%s_help" $check.Key)}}{{if $check.Detail}} <code>{{$check.Detail}}</code>{{end}}</p>
+								{{end}}
+							</div>
+						</li>
+					{{end}}
+				</ul>
+			</div>
+			<h4 class="ui top attached error header">{{ctx.Locale.Tr "repo.settings.github_sync.switch.confirm"}}</h4>
+			<div class="ui attached error segment">
+				<form class="ui form" method="post" action="{{.RepoLink}}/settings/github_sync/switch">
+					<input type="hidden" name="action" value="switch">
+					<p>{{ctx.Locale.Tr "repo.settings.github_sync.switch.effect"}}</p>
+					{{if .CanCopy}}
+						<fieldset>
+							<legend>{{ctx.Locale.Tr "repo.settings.github_sync.switch.copy"}}</legend>
+							<p class="help">{{ctx.Locale.Tr "repo.settings.github_sync.switch.copy_desc"}}</p>
+							<div class="field">
+								<label for="github-switch-address">{{ctx.Locale.Tr "repo.settings.github_sync.switch.copy_address"}}</label>
+								<input id="github-switch-address" name="copy_address" placeholder="git@github.com:{{.GitHubSync.FullName}}.git" autocomplete="off">
+							</div>
+							<div class="field">
+								<label for="github-switch-username">{{ctx.Locale.Tr "username"}}</label>
+								<input id="github-switch-username" name="copy_username" autocomplete="off">
+							</div>
+							<div class="field">
+								<label for="github-switch-password">{{ctx.Locale.Tr "password"}}</label>
+								<input id="github-switch-password" name="copy_password" type="password" autocomplete="new-password">
+								<p class="help">{{ctx.Locale.Tr "repo.settings.github_sync.switch.copy_help"}}</p>
+							</div>
+						</fieldset>
+					{{end}}
+					<div class="required field">
+						<label for="github-switch-name">{{ctx.Locale.Tr "repo.settings.enter_repo_name_to_confirm"}} <span class="tw-text-red">{{.Repository.FullName}}</span></label>
+						<input id="github-switch-name" name="repo_name" required autocomplete="off">
+					</div>
+					<button type="submit" class="ui red button">{{ctx.Locale.Tr "repo.settings.github_sync.switch.confirm"}}</button>
+				</form>
+			</div>
+		{{else}}
+			<h4 class="ui top attached header">{{ctx.Locale.Tr "repo.settings.github_sync.back"}}</h4>
+			<div class="ui attached segment">
+				<p>{{ctx.Locale.Tr "repo.settings.github_sync.back.desc" .GitHubSync.FullName}}</p>
+				<p>{{ctx.Locale.Tr "repo.settings.github_sync.back.effect"}}</p>
+				<form class="ui form" method="post" action="{{.RepoLink}}/settings/github_sync/switch">
+					<input type="hidden" name="action" value="back">
+					<div class="required field">
+						<label for="github-back-token">{{ctx.Locale.Tr "repo.settings.github_sync.token"}}</label>
+						<input id="github-back-token" name="token" type="password" required autocomplete="off">
+						<p class="help">{{ctx.Locale.Tr "repo.settings.github_sync.token_help"}}</p>
+					</div>
+					<div class="required field">
+						<label for="github-back-name">{{ctx.Locale.Tr "repo.settings.enter_repo_name_to_confirm"}} <span class="tw-text-red">{{.Repository.FullName}}</span></label>
+						<input id="github-back-name" name="repo_name" required autocomplete="off">
+					</div>
+					<button type="submit" class="ui red button">{{ctx.Locale.Tr "repo.settings.github_sync.back"}}</button>
+				</form>
+			</div>
+		{{end}}
+	</div>
+{{template "repo/settings/layout_footer" .}}

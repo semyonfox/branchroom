@@ -71,6 +71,11 @@ func composeAndSendActionsWorkflowRunStatusEmail(ctx context.Context, repo *repo
 		}
 	}
 
+	if repo.IsPrivateArea() {
+		SendAsync(composePrivateAreaMessages(recipient.Language, fmt.Sprintf("%s/actions/runs/%d", repo.HTMLURL(ctx), run.ID), []*user_model.User{recipient})...)
+		return nil
+	}
+
 	locale := translation.NewLocale(recipient.Language)
 
 	slices.SortStableFunc(jobs, func(a, b *actions_model.ActionRunJob) int {

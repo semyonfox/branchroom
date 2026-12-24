@@ -95,6 +95,11 @@ func RebuildIndex(ctx context.Context, doer, owner *user_model.User) error {
 
 			// Add all packages
 			for _, p := range ps {
+				if skip, err := isClosedInPublicIndex(ctx, repo, p); err != nil {
+					return err
+				} else if skip {
+					continue
+				}
 				if err := addOrUpdatePackageIndex(ctx, t, p); err != nil {
 					return err
 				}
@@ -121,6 +126,9 @@ func UpdatePackageIndexIfExists(ctx context.Context, doer, owner *user_model.Use
 	if err != nil {
 		return fmt.Errorf("GetPackageByID[%d]: %w", packageID, err)
 	}
+	if skip, err := isClosedInPublicIndex(ctx, repo, p); err != nil || skip {
+		return err
+	}
 
 	return alterRepositoryContent(
 		ctx,
@@ -131,6 +139,15 @@ func UpdatePackageIndexIfExists(ctx context.Context, doer, owner *user_model.Use
 			return addOrUpdatePackageIndex(ctx, t, p)
 		},
 	)
+}
+
+// isClosedInPublicIndex tells whether writing the package to the Git index would show it to people who can't read it
+func isClosedInPublicIndex(ctx context.Context, indexRepo *repo_model.Repository, p *packages_model.Package) (bool, error) {
+	if indexRepo.IsPrivate {
+		return false, nil
+	}
+	state, err := packages_model.GetVisibilityState(ctx, p)
+	return state == packages_model.VisibilityClosed, err
 }
 
 type IndexVersionEntry struct {

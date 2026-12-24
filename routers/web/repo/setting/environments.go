@@ -21,7 +21,7 @@ import (
 	"gitea.dev/services/context"
 )
 
-const tplRepoActions templates.TplName = "repo/settings/actions"
+const tplRepoActions templates.TplName = "repo/settings/actions/actions"
 
 func environmentsLink(ctx *context.Context) string {
 	return ctx.Repo.RepoLink + "/settings/actions/environments"
@@ -54,7 +54,7 @@ func Environments(ctx *context.Context) {
 func EnvironmentsNewPost(ctx *context.Context) {
 	name, err := actions_model.NormalizeEnvironmentName(ctx.FormString("name"))
 	if err == nil {
-		err = actions_model.CreateEnvironment(ctx, &actions_model.ActionEnvironment{RepoID: ctx.Repo.Repository.ID, Name: name, PullAccess: perm.AccessModeAdmin, Branches: ctx.Repo.Repository.DefaultBranch})
+		err = actions_service.CreateEnvironment(ctx, ctx.Doer, ctx.Repo.Repository, &actions_model.ActionEnvironment{RepoID: ctx.Repo.Repository.ID, Name: name, PullAccess: perm.AccessModeAdmin, Branches: ctx.Repo.Repository.DefaultBranch})
 	}
 	if err != nil {
 		ctx.Flash.Error(environmentError(ctx, err))
@@ -192,7 +192,7 @@ func EnvironmentRulesPost(ctx *context.Context) {
 	}
 	if err == nil {
 		env.PullAccess = mode
-		err = actions_model.UpdateEnvironmentSettings(ctx, env)
+		err = actions_service.UpdateEnvironmentRules(ctx, ctx.Doer, ctx.Repo.Repository, env)
 	}
 	redirectToEnvironment(ctx, env, err, ctx.Locale.TrString("environments.rules.saved"))
 }
@@ -206,7 +206,7 @@ func EnvironmentValuePost(ctx *context.Context) {
 	set := map[string]string{name: value}
 	err := actions_service.ValidateEnvironmentChange(set, nil)
 	if err == nil {
-		_, err = actions_model.ChangeEnvironmentValues(ctx, env, ctx.Doer.ID, set, nil)
+		err = actions_service.ChangeEnvironmentValues(ctx, ctx.Doer, ctx.Repo.Repository, env, set, nil)
 	}
 	redirectToEnvironment(ctx, env, err, ctx.Locale.TrString("environments.values.saved", name))
 }
@@ -217,7 +217,7 @@ func EnvironmentValueRemovePost(ctx *context.Context) {
 	if ctx.Written() {
 		return
 	}
-	_, err := actions_model.ChangeEnvironmentValues(ctx, env, ctx.Doer.ID, nil, []string{ctx.FormString("name")})
+	err := actions_service.ChangeEnvironmentValues(ctx, ctx.Doer, ctx.Repo.Repository, env, nil, []string{ctx.FormString("name")})
 	if err != nil {
 		ctx.Flash.Error(environmentError(ctx, err))
 	}
@@ -231,7 +231,7 @@ func EnvironmentRollbackPost(ctx *context.Context) {
 		return
 	}
 	revision := ctx.FormInt64("revision")
-	if _, err := actions_model.RollbackEnvironment(ctx, env, ctx.Doer.ID, revision); err != nil {
+	if err := actions_service.RollbackEnvironment(ctx, ctx.Doer, ctx.Repo.Repository, env, revision); err != nil {
 		ctx.Flash.Error(environmentError(ctx, err))
 	} else {
 		ctx.Flash.Success(ctx.Locale.TrString("environments.history.restored", revision))
@@ -249,7 +249,7 @@ func EnvironmentTokenPost(ctx *context.Context) {
 	if days := ctx.FormInt("expires_in_days"); days > 0 {
 		expires = timeutil.TimeStamp(time.Now().AddDate(0, 0, days).Unix())
 	}
-	_, token, err := actions_model.CreateEnvironmentToken(ctx, env, ctx.Doer.ID, ctx.FormString("name"), expires)
+	_, token, err := actions_service.CreateEnvironmentToken(ctx, ctx.Doer, ctx.Repo.Repository, env, ctx.FormString("name"), expires)
 	if err == nil {
 		ctx.Flash.Info(ctx.Locale.TrString("environments.tokens.created", token))
 	}
@@ -262,7 +262,7 @@ func EnvironmentTokenDeletePost(ctx *context.Context) {
 	if ctx.Written() {
 		return
 	}
-	if err := actions_model.DeleteEnvironmentToken(ctx, env.ID, ctx.FormInt64("id")); err != nil {
+	if err := actions_service.DeleteEnvironmentToken(ctx, ctx.Doer, ctx.Repo.Repository, env, ctx.FormInt64("id")); err != nil {
 		ctx.Flash.Error(environmentError(ctx, err))
 	}
 	ctx.JSONRedirect(environmentsLink(ctx) + "/" + env.Name)
@@ -274,7 +274,7 @@ func EnvironmentDeletePost(ctx *context.Context) {
 	if ctx.Written() {
 		return
 	}
-	if err := actions_model.DeleteEnvironment(ctx, env); err != nil {
+	if err := actions_service.DeleteEnvironment(ctx, ctx.Doer, ctx.Repo.Repository, env); err != nil {
 		ctx.Flash.Error(environmentError(ctx, err))
 		ctx.JSONRedirect(environmentsLink(ctx) + "/" + env.Name)
 		return

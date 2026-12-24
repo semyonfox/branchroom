@@ -16,6 +16,7 @@
 		{{index $.FileIcons ".."}} ..
 	</a>
 	{{end}}
+	{{template "repo/private/folder_rows" .}}
 	{{range $item := .Files}}
 		<div class="repo-file-item">
 			{{$entry := $item.Entry}}

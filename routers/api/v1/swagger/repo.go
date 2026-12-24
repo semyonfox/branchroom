@@ -49,6 +49,13 @@ type swaggerResponseBranchProtectionList struct {
 	Body []api.BranchProtection `json:"body"`
 }
 
+// PrivateAreaList
+// swagger:response PrivateAreaList
+type swaggerResponsePrivateAreaList struct {
+	// in:body
+	Body []api.PrivateArea `json:"body"`
+}
+
 // TagList
 // swagger:response TagList
 type swaggerResponseTagList struct {
@@ -152,6 +159,13 @@ type swaggerResponseReleaseList struct {
 type swaggerResponsePullRequest struct {
 	// in:body
 	Body api.PullRequest `json:"body"`
+}
+
+// PullRequestMergeRequested
+// swagger:response PullRequestMergeRequested
+type swaggerResponsePullRequestMergeRequested struct {
+	// in:body
+	Body api.PullRequestMergeRequested `json:"body"`
 }
 
 // PullRequestReadiness

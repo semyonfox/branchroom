@@ -6,6 +6,7 @@ package user
 import (
 	"net/http"
 	"slices"
+	"strconv"
 	"testing"
 
 	activities_model "gitea.dev/models/activities"
@@ -17,15 +18,17 @@ import (
 	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
-	"gitea.dev/modules/commitstatus"
-	"gitea.dev/modules/container"
+	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
+	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/templates"
+	"gitea.dev/modules/util"
 	"gitea.dev/services/context"
 	"gitea.dev/services/contexttest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"xorm.io/builder"
 )
 
 func TestArchivedIssues(t *testing.T) {
@@ -174,41 +177,41 @@ func TestHomeDashboard(t *testing.T) {
 	updates, ok = ctx.Data["HomeUpdates"].([]homeUpdate)
 	assert.True(t, ok)
 	assert.False(t, slices.ContainsFunc(updates, func(update homeUpdate) bool { return update.Action.ID == action.ID }))
-	cards, ok := ctx.Data["HomeWork"].([]homeWorkCard)
-	assert.True(t, ok)
-	for _, card := range cards {
-		assert.False(t, card.Issue.IsClosed)
-		assert.NotNil(t, card.Issue.Repo)
-		if card.Issue.IsPull {
-			assert.Equal(t, ctx.Doer.ID, card.Issue.PosterID)
-		} else {
-			assert.True(t, slices.ContainsFunc(card.Issue.Assignees, func(user *user_model.User) bool { return user.ID == ctx.Doer.ID }))
+}
+
+// Home replaced Gitea's overview, so all it listed has to be somewhere on the page
+func TestHomeKeepsOverview(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	for _, userID := range []int64{1, 2} {
+		ctx, _ := contexttest.MockContext(t, "/")
+		contexttest.LoadUser(t, ctx, userID)
+		require.NoError(t, prepareHomeInbox(ctx))
+		var listed []int64
+		inbox, ok := ctx.Data["Inbox"].(*api.Inbox)
+		require.True(t, ok)
+		for _, group := range inbox.Groups {
+			for _, item := range group.Items {
+				listed = append(listed, item.ID)
+				assert.NotEmpty(t, item.Reason)
+			}
+		}
+		for _, filter := range []issues_model.IssuesOptions{
+			{ReviewRequestedID: userID, IsPull: optional.Some(true)},
+			{PosterID: strconv.FormatInt(userID, 10), IsPull: optional.Some(true)},
+			{AssigneeID: strconv.FormatInt(userID, 10), IsPull: optional.Some(true)},
+			{AssigneeID: strconv.FormatInt(userID, 10), IsPull: optional.Some(false)},
+		} {
+			filter.IsClosed, filter.IsArchived = optional.Some(false), optional.Some(false)
+			filter.RepoCond = repo_model.AccessibleRepositoryCondition(ctx.Doer, util.Iif(filter.IsPull.Value(), unit.TypePullRequests, unit.TypeIssues))
+			// the fixtures have a merged pull request that is still open
+			ids, _, err := issues_model.IssueIDs(ctx, &filter, builder.NotIn("issue.id", builder.Select("issue_id").From("pull_request").Where(builder.Eq{"has_merged": true})))
+			require.NoError(t, err)
+			assert.Subset(t, listed, ids)
 		}
 	}
 }
 
-func TestHomeWorkAndUpdates(t *testing.T) {
-	pr := &issues_model.PullRequest{IssueID: 1, Status: issues_model.PullRequestStatusMergeable, Issue: &issues_model.Issue{Title: "Fix tide dates"}}
-	reviews := []*issues_model.Review{
-		{IssueID: 1, ReviewerID: 2, Type: issues_model.ReviewTypeReject},
-		{IssueID: 1, ReviewerID: 2, Type: issues_model.ReviewTypeApprove},
-	}
-	assert.Equal(t, "changes_requested", homePullState(pr, commitstatus.CommitStatusSuccess, reviews, nil))
-	agentAfterOwn := []*issues_model.Review{
-		{ID: 2, IssueID: 1, ReviewerID: 3, Type: issues_model.ReviewTypeApprove},
-		{ID: 1, IssueID: 1, ReviewerID: 3, Type: issues_model.ReviewTypeReject},
-	}
-	assert.Equal(t, "changes_requested", homePullState(pr, commitstatus.CommitStatusSuccess, agentAfterOwn, container.SetOf[int64](2)))
-	assert.Equal(t, "checks_failing", homePullState(pr, commitstatus.CommitStatusFailure, nil, nil))
-	assert.Equal(t, "checks_pending", homePullState(pr, "", nil, nil))
-	assert.Equal(t, "ready", homePullState(pr, commitstatus.CommitStatusSuccess, nil, nil))
-	assert.Equal(t, "review_requested", homePullState(pr, commitstatus.CommitStatusSuccess, []*issues_model.Review{{IssueID: 1, Type: issues_model.ReviewTypeRequest}}, nil))
-
-	pr.Status = issues_model.PullRequestStatusConflict
-	assert.Equal(t, "conflicts", homePullState(pr, commitstatus.CommitStatusSuccess, nil, nil))
-	pr.Status = issues_model.PullRequestStatusChecking
-	assert.Equal(t, "checks_passing", homePullState(pr, commitstatus.CommitStatusSuccess, nil, nil))
-
+func TestHomeUpdates(t *testing.T) {
 	repository := &repo_model.Repository{ID: 1}
 	actor := &user_model.User{ID: 2}
 	push := &activities_model.Action{RepoID: 1, Repo: repository, ActUser: actor, OpType: activities_model.ActionCommitRepo}

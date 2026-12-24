@@ -1,0 +1,9 @@
+{{$root := ctx.RootData -}}
+{{$isAnswer := eq $root.Issue.Question.AnswerCommentID .ID -}}
+{{if $isAnswer}}<span class="forge-chip flex-text-inline tw-text-green">{{svg "octicon-check" 12}} {{ctx.Locale.Tr "repo.questions.answer"}}</span>{{end}}
+{{if $root.CanMarkAnswer}}
+	{{$text := ctx.Locale.Tr (Iif $isAnswer "repo.questions.unmark_answer" "repo.questions.mark_answer")}}
+	<button type="button" class="btn interact-fg link-action question-mark-button" data-url="{{$root.Issue.Link}}/answer?comment_id={{if not $isAnswer}}{{.ID}}{{end}}" aria-label="{{$text}}" data-tooltip-content="{{$text}}">
+		{{svg (Iif $isAnswer "octicon-x-circle" "octicon-check-circle")}}<span class="not-mobile">{{$text}}</span>
+	</button>
+{{end}}

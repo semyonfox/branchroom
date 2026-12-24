@@ -114,6 +114,9 @@ func createTag(ctx context.Context, gitRepo *git.Repository, doer *user_model.Us
 	// Only actual create when a release is published.
 	if !rel.IsDraft {
 		if !git.IsTagExist(ctx, rel.Repo, rel.TagName) {
+			if err := repo_model.CheckLocalCodeAllowed(ctx, rel.RepoID); err != nil {
+				return err
+			}
 			if err := rel.LoadAttributes(ctx); err != nil {
 				log.Error("LoadAttributes: %v", err)
 				return err
@@ -146,7 +149,7 @@ func createTag(ctx context.Context, gitRepo *git.Repository, doer *user_model.Us
 				return errors.New("unable to scan the tag's commits for secrets")
 			}
 			if len(findings) > 0 || scanErr != nil {
-				return util.NewPermissionDeniedErrorf("%s", secret_service.PushProtectionMessage("tag "+rel.TagName, findings, scanErr, false))
+				return util.NewPermissionDeniedErrorf("%s", secret_service.PushProtectionMessage("tag "+rel.TagName, findings, scanErr, ""))
 			}
 
 			if len(msg) > 0 {
@@ -447,6 +450,9 @@ func UpdateRelease(ctx context.Context, doer *user_model.User, gitRepo *git.Repo
 func DeleteReleaseByID(ctx context.Context, repo *repo_model.Repository, rel *repo_model.Release, doer *user_model.User, delTag bool) error {
 	isRelease := !rel.IsTag
 	if delTag {
+		if err := repo_model.CheckLocalCodeAllowed(ctx, rel.RepoID); err != nil {
+			return err
+		}
 		protectedTags, err := git_model.GetProtectedTags(ctx, rel.RepoID)
 		if err != nil {
 			return fmt.Errorf("GetProtectedTags: %w", err)

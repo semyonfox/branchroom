@@ -207,6 +207,9 @@ func PrepareWebhook(ctx context.Context, w *webhook_model.Webhook, event webhook
 
 // PrepareWebhooks adds new webhooks to task queue for given payload.
 func PrepareWebhooks(ctx context.Context, source EventSource, event webhook_module.HookEventType, p api.Payloader) error {
+	if source.Repository != nil && source.Repository.IsPrivateArea() {
+		return nil // organisation and system webhooks would carry private work out
+	}
 	owner := source.Owner
 
 	var ws []*webhook_model.Webhook

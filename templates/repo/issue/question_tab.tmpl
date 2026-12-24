@@ -1,0 +1,6 @@
+<a class="{{if .PageIsQuestions}}active{{end}} item" href="{{.RepoLink}}/questions">
+	{{svg "octicon-question"}} {{ctx.Locale.Tr "repo.questions"}}
+	{{if .QuestionStats.Unanswered}}
+		<span class="forge-tab-count" data-tooltip-content="{{ctx.Locale.Tr "repo.questions.unanswered"}}" aria-label="{{CountFmt .QuestionStats.Unanswered}} {{ctx.Locale.Tr "repo.questions.unanswered"}}">{{CountFmt .QuestionStats.Unanswered}}</span>
+	{{end}}
+</a>

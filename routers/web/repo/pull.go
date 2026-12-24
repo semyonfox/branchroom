@@ -258,7 +258,6 @@ type pullMergeBoxData struct {
 	StatusCheckData *pullCommitStatusCheckData
 
 	hasOverridableBlockers bool
-	reviewRequired         bool
 	canBypassProtection    bool
 	hasOpenDependencies    bool
 	hasPermToMerge         bool
@@ -283,6 +282,10 @@ type pullMergeBoxData struct {
 	AutodetectManualMerge   bool
 	IsPullBranchDeletable   bool
 	DeleteBranchConsequence string
+
+	Approvers       []pullApprover
+	ConflictsLink   string // the page to resolve them in the browser
+	ConflictReasons []template.HTML
 
 	ReviewSection         *pullMergeBoxSection
 	MergeSection          *pullMergeBoxSection
@@ -553,6 +556,7 @@ func (prInfo *pullRequestViewInfo) prepareViewOpenPullInfo(ctx *context.Context)
 type pullCommitList struct {
 	Commits             []pull_service.CommitInfo `json:"commits"`
 	LastReviewCommitSha string                    `json:"last_review_commit_sha"`
+	LastReviewState     string                    `json:"last_review_state"` // empty while the reviewed commit is in the list, see reviewedCommitState
 	Locale              map[string]any            `json:"locale"`
 }
 
@@ -569,6 +573,12 @@ func GetPullCommits(ctx *context.Context) {
 		ctx.JSON(http.StatusInternalServerError, err)
 		return
 	}
+	if lastReviewCommitSha != "" && !slices.ContainsFunc(commits, func(c pull_service.CommitInfo) bool { return c.ID == lastReviewCommitSha }) {
+		if resp.LastReviewState, err = reviewedCommitState(ctx, lastReviewCommitSha); err != nil {
+			ctx.JSON(http.StatusInternalServerError, err)
+			return
+		}
+	}
 
 	// Get the needed locale
 	resp.Locale = map[string]any{
@@ -576,6 +586,8 @@ func GetPullCommits(ctx *context.Context) {
 		"show_all_commits":                    ctx.Tr("repo.pulls.show_all_commits"),
 		"stats_num_commits":                   ctx.TrN(len(commits), "repo.activity.git_stats_commit_1", "repo.activity.git_stats_commit_n", len(commits)),
 		"show_changes_since_your_last_review": ctx.Tr("repo.pulls.show_changes_since_your_last_review"),
+		"since_review_rewritten":              ctx.Tr("repo.pulls.since_review_rewritten"),
+		"since_review_gone":                   ctx.Tr("repo.pulls.since_review_gone"),
 		"select_commit_hold_shift_for_range":  ctx.Tr("repo.pulls.select_commit_hold_shift_for_range"),
 	}
 
@@ -742,6 +754,11 @@ func viewPullFiles(ctx *context.Context, beforeCommitID, afterCommitID string) {
 			}
 		}
 	}
+	sinceReview := prepareSinceReview(ctx, prViewInfo, beforeCommitID, afterCommitID, beforeCommit)
+	if ctx.Written() {
+		return
+	}
+	beforeCommit = util.IfZero(beforeCommit, sinceReview.commit)
 	if beforeCommit == nil {
 		ctx.NotFound()
 		return
@@ -767,6 +784,14 @@ func viewPullFiles(ctx *context.Context, beforeCommitID, afterCommitID string) {
 		BeforeCommitID:     beforeCommitID,
 		AfterCommitID:      afterCommitID,
 		WhitespaceBehavior: gitdiff.GetWhitespaceFlag(GetWhitespaceBehavior(ctx)),
+	}
+	if sinceReview.onlyFiles != nil {
+		if len(files) == 0 {
+			files = sinceReview.onlyFiles
+		}
+		if len(sinceReview.onlyFiles) == 0 {
+			diffCommonOptions.BeforeCommitID = afterCommitID // git takes no paths as all paths
+		}
 	}
 	diffOptions := &gitdiff.DiffOptions{
 		DiffCommonOptions: diffCommonOptions,
@@ -800,7 +825,7 @@ func viewPullFiles(ctx *context.Context, beforeCommitID, afterCommitID string) {
 		}
 	}
 
-	diffShortStat, err := gitdiff.GetDiffShortStat(ctx, ctx.Repo.GitRepo, &diffCommonOptions)
+	diffShortStat, err := gitdiff.GetDiffShortStat(ctx, ctx.Repo.GitRepo, &diffCommonOptions, sinceReview.onlyFiles...)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
@@ -814,6 +839,11 @@ func viewPullFiles(ctx *context.Context, beforeCommitID, afterCommitID string) {
 	}
 
 	if err = diff.LoadComments(ctx, issue, ctx.Doer, GetShowOutdatedComments(ctx)); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+
+	if err := preparePullFindings(ctx, pull, diff, afterCommitID, isShowAllCommits && !fileOnly); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
@@ -849,9 +879,14 @@ func viewPullFiles(ctx *context.Context, beforeCommitID, afterCommitID string) {
 			ctx.ServerErrorAuto(err)
 			return
 		}
+		sinceReview.filterTree(diffTree)
 		var filesViewedState map[string]pull_model.ViewedState
 		if reviewState != nil {
 			filesViewedState = reviewState.UpdatedFiles
+		}
+
+		if isShowAllCommits {
+			prepareUnchangedFileThreads(ctx, diff.CodeComments, diffTree)
 		}
 
 		renderedIconPool := fileicon.NewRenderedIconPool()
@@ -1051,6 +1086,10 @@ func MergePullRequest(ctx *context.Context) {
 
 	if form.ExpectedBase != "" && form.ExpectedBase != pr.BaseBranch {
 		ctx.JSONErrorAuto(pull_service.ErrTargetChanged)
+		return
+	}
+
+	if mergeOnGitHub(ctx, issue, form) {
 		return
 	}
 
@@ -1481,6 +1520,10 @@ func ViewPullStack(ctx *context.Context) {
 		if allowed.RebaseAllowed {
 			ctx.Data["StackRebaseHeads"] = heads
 		}
+	}
+	prepareSendStack(ctx, issue, stack)
+	if ctx.Written() {
+		return
 	}
 	ctx.HTML(http.StatusOK, "repo/pulls/stack")
 }

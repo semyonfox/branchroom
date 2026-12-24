@@ -40,6 +40,9 @@ func run(ctx context.Context, args []string) int {
 	if e, ok := errors.AsType[*apiError](err); ok {
 		return e.exitCode()
 	}
+	if errors.Is(err, stack.ErrBlocked) {
+		return exitBlocked
+	}
 	return exitError1
 }
 
@@ -58,14 +61,20 @@ func newApp() *cli.Command {
 		OnUsageError: func(_ context.Context, _ *cli.Command, err error, _ bool) error {
 			return &exitError{code: exitUsage, err: err}
 		},
+		// run picks the exit code. The default would exit with git's own code when git fails
+		ExitErrHandler:                  func(context.Context, *cli.Command, error) {},
 		EnableShellCompletion:           true,
 		ConfigureShellCompletionCommand: func(c *cli.Command) { c.Hidden = false },
 		Commands: []*cli.Command{
 			authCommand(),
+			cloneCommand(),
 			inboxCommand(),
+			cloneCommand(),
 			startCommand(),
 			issueCommand(),
 			prCommand(),
+			queueCommand(),
+			agentCommand(),
 			ciCommand(),
 			releaseCommand(),
 			apiCommand(),
@@ -83,12 +92,12 @@ func rootCmd(ctx context.Context) *cli.Command {
 }
 
 // connect resolves the server and token for the current directory, the way every command does
-func connect(ctx context.Context) (baseURL, token string, err error) {
+func connect(ctx context.Context) (stack.API, error) {
 	c, err := newClient(ctx)
 	if err != nil {
-		return "", "", err
+		return nil, err
 	}
-	return c.host.URL, c.host.Token, nil
+	return c, nil
 }
 
 func versionCommand() *cli.Command {

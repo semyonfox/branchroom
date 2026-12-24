@@ -600,6 +600,29 @@
         },
         "description": "FilesResponse"
       },
+      "Finding": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Finding"
+            }
+          }
+        },
+        "description": "Finding"
+      },
+      "FindingList": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "items": {
+                "$ref": "#/components/schemas/Finding"
+              },
+              "type": "array"
+            }
+          }
+        },
+        "description": "FindingList"
+      },
       "GPGKey": {
         "content": {
           "application/json": {
@@ -1226,6 +1249,19 @@
         },
         "description": "PendingDeploymentList"
       },
+      "PrivateAreaList": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "items": {
+                "$ref": "#/components/schemas/PrivateArea"
+              },
+              "type": "array"
+            }
+          }
+        },
+        "description": "PrivateAreaList"
+      },
       "Project": {
         "content": {
           "application/json": {
@@ -1318,6 +1354,16 @@
         },
         "description": "PublicKeyList"
       },
+      "PullPreview": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PullPreview"
+            }
+          }
+        },
+        "description": "PullPreview"
+      },
       "PullRequest": {
         "content": {
           "application/json": {
@@ -1340,6 +1386,16 @@
           }
         },
         "description": "PullRequestList"
+      },
+      "PullRequestMergeRequested": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PullRequestMergeRequested"
+            }
+          }
+        },
+        "description": "PullRequestMergeRequested"
       },
       "PullRequestReadiness": {
         "content": {
@@ -1611,6 +1667,26 @@
           }
         },
         "description": "RunnerList"
+      },
+      "SARIFUpload": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/SARIFUpload"
+            }
+          }
+        },
+        "description": "SARIFUpload"
+      },
+      "SARIFUploadStatus": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/SARIFUploadStatus"
+            }
+          }
+        },
+        "description": "SARIFUploadStatus"
       },
       "ScopedWorkflowSourceList": {
         "content": {
@@ -2758,6 +2834,11 @@
             "format": "uri",
             "type": "string",
             "x-go-name": "URL"
+          },
+          "workflow_url": {
+            "format": "uri",
+            "type": "string",
+            "x-go-name": "WorkflowURL"
           }
         },
         "type": "object",
@@ -3619,7 +3700,7 @@
                 "$ref": "#/components/schemas/MergeQueueGroupingStrategy"
               }
             ],
-            "description": "ALLGREEN requires every entry to pass, HEADGREEN only the last entry of a group"
+            "description": "ALLGREEN requires every entry to pass, HEADGREEN only the last entry of a group, BATCH only tests the last entry of a group"
           },
           "max_entries_to_build": {
             "description": "Maximum number of queue entries built and tested at the same time, 0 pauses new builds",
@@ -3672,7 +3753,7 @@
                 "$ref": "#/components/schemas/MergeQueueGroupingStrategy"
               }
             ],
-            "description": "ALLGREEN requires every entry to pass, HEADGREEN only the last entry of a group"
+            "description": "ALLGREEN requires every entry to pass, HEADGREEN only the last entry of a group, BATCH only tests the last entry of a group"
           },
           "max_entries_to_build": {
             "description": "Maximum number of queue entries built and tested at the same time, 0 pauses new builds",
@@ -5095,6 +5176,11 @@
             "format": "date-time",
             "type": "string",
             "x-go-name": "Deadline"
+          },
+          "is_question": {
+            "description": "ask a question instead of opening an ordinary issue",
+            "type": "boolean",
+            "x-go-name": "IsQuestion"
           },
           "issue_type": {
             "type": "string",
@@ -6523,6 +6609,19 @@
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
+      "EditFindingOption": {
+        "description": "EditFindingOption dismisses a finding as a false alarm or opens it again",
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/FindingState"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
       "EditGitHookOption": {
         "description": "EditGitHookOption options when modifying one Git hook",
         "properties": {
@@ -6614,6 +6713,12 @@
       "EditIssueOption": {
         "description": "EditIssueOption options for editing an issue",
         "properties": {
+          "answer_comment_id": {
+            "description": "id of the comment that answers the question, 0 removes the mark",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "AnswerCommentID"
+          },
           "assignee": {
             "deprecated": true,
             "description": "deprecated",
@@ -6642,6 +6747,11 @@
             "format": "date-time",
             "type": "string",
             "x-go-name": "Deadline"
+          },
+          "is_question": {
+            "description": "turn the issue into a question, or a question into an ordinary issue",
+            "type": "boolean",
+            "x-go-name": "IsQuestion"
           },
           "issue_type": {
             "type": "string",
@@ -7182,7 +7292,7 @@
             "x-go-name": "ProjectsMode"
           },
           "pull_requests_creation_restriction": {
-            "description": "who is allowed to create pull requests: \"reader\" (default, any user with read access), \"member\" (must be a collaborator with read access) or \"writer\" (must be a collaborator with write access).",
+            "description": "who is allowed to create pull requests: \"reader\" (default, any user with read access), \"people\" (like \"reader\", but agents need write access), \"known\" (a collaborator, or anyone with a merged pull request in this repository), \"member\" (must be a collaborator with read access) or \"writer\" (must be a collaborator with write access).",
             "type": "string",
             "x-go-name": "PullRequestsCreationRestriction"
           },
@@ -7859,6 +7969,89 @@
         },
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
+      },
+      "Finding": {
+        "description": "Finding is a problem a bot or scanner reported on a line, a file or the whole change",
+        "properties": {
+          "commit_sha": {
+            "description": "the commit of the latest report",
+            "type": "string",
+            "x-go-name": "CommitSHA"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "Created"
+          },
+          "dismissed_by": {
+            "$ref": "#/components/schemas/User"
+          },
+          "end_line": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "EndLine"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "ID"
+          },
+          "line": {
+            "description": "0 for the whole file",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Line"
+          },
+          "message": {
+            "type": "string",
+            "x-go-name": "Message"
+          },
+          "on_target_branch": {
+            "description": "the target branch of the pull request has it too",
+            "type": "boolean",
+            "x-go-name": "OnTargetBranch"
+          },
+          "path": {
+            "description": "empty when the finding belongs to no file",
+            "type": "string",
+            "x-go-name": "Path"
+          },
+          "reporter": {
+            "$ref": "#/components/schemas/User"
+          },
+          "rule": {
+            "type": "string",
+            "x-go-name": "Rule"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/FindingSeverity"
+          },
+          "source": {
+            "description": "the bot or tool that found it",
+            "type": "string",
+            "x-go-name": "Source"
+          },
+          "state": {
+            "$ref": "#/components/schemas/FindingState"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "FindingSeverity": {
+        "enum": [
+          "error",
+          "warning",
+          "note"
+        ],
+        "type": "string"
+      },
+      "FindingState": {
+        "enum": [
+          "open",
+          "dismissed"
+        ],
+        "type": "string"
       },
       "GPGKey": {
         "description": "GPGKey a user GPG key to sign commit and tag in repository",
@@ -8765,6 +8958,11 @@
             "type": "boolean",
             "x-go-name": "EnableIssueDependencies"
           },
+          "enable_questions": {
+            "description": "Let people ask questions, which are kept apart from the issues",
+            "type": "boolean",
+            "x-go-name": "EnableQuestions"
+          },
           "enable_time_tracker": {
             "description": "Enable time tracking (Built-in issue tracker)",
             "type": "boolean",
@@ -8894,6 +9092,9 @@
           },
           "pull_request": {
             "$ref": "#/components/schemas/PullRequestMeta"
+          },
+          "question": {
+            "$ref": "#/components/schemas/IssueQuestion"
           },
           "recur_rule": {
             "type": "string",
@@ -9154,6 +9355,24 @@
           "repo": {
             "type": "string",
             "x-go-name": "Name"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "IssueQuestion": {
+        "description": "IssueQuestion tells whether a question has an accepted answer",
+        "properties": {
+          "answer_comment_id": {
+            "description": "id of the comment marked as the answer, 0 when there is none",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "AnswerCommentID"
+          },
+          "answered_at": {
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "Answered"
           }
         },
         "type": "object",
@@ -9494,6 +9713,11 @@
             "type": "string",
             "x-go-name": "HeadCommitID"
           },
+          "merge_below": {
+            "description": "Only for a repository worked on through GitHub: also merge the pull requests below this one in its GitHub stack.",
+            "type": "boolean",
+            "x-go-name": "MergeBelow"
+          },
           "merge_commit_id": {
             "type": "string",
             "x-go-name": "MergeCommitID"
@@ -9583,7 +9807,8 @@
       "MergeQueueGroupingStrategy": {
         "enum": [
           "ALLGREEN",
-          "HEADGREEN"
+          "HEADGREEN",
+          "BATCH"
         ],
         "type": "string"
       },
@@ -10488,6 +10713,70 @@
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
+      "PrivateArea": {
+        "properties": {
+          "clone_url": {
+            "format": "uri",
+            "type": "string",
+            "x-go-name": "CloneURL"
+          },
+          "default_branch": {
+            "type": "string",
+            "x-go-name": "DefaultBranch"
+          },
+          "folder_path": {
+            "description": "where a private folder belongs inside the repository",
+            "type": "string",
+            "x-go-name": "FolderPath"
+          },
+          "html_url": {
+            "format": "uri",
+            "type": "string",
+            "x-go-name": "HTMLURL"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "ID"
+          },
+          "kind": {
+            "description": "\"branch\" keeps branches whose names start with private/, \"folder\" keeps one folder",
+            "enum": [
+              "branch",
+              "folder"
+            ],
+            "type": "string",
+            "x-go-name": "Kind"
+          },
+          "name": {
+            "type": "string",
+            "x-go-name": "Name"
+          },
+          "repository": {
+            "description": "full name of the hidden repository that holds its pull requests, issues and runs. Use it with the other repository endpoints.",
+            "type": "string",
+            "x-go-name": "Repository"
+          },
+          "role": {
+            "description": "what the caller may do, each role includes the one before it",
+            "enum": [
+              "read",
+              "write",
+              "publish"
+            ],
+            "type": "string",
+            "x-go-name": "Role"
+          },
+          "ssh_url": {
+            "format": "uri",
+            "type": "string",
+            "x-go-name": "SSHURL"
+          }
+        },
+        "title": "PrivateArea is a private space of a repository that the caller may see.",
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
       "Project": {
         "description": "Projects track issues and pull requests, standalone note cards are not supported.",
         "properties": {
@@ -10801,6 +11090,51 @@
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
+      "PullPreview": {
+        "description": "PullPreview is the before and after deployment of a pull request",
+        "properties": {
+          "after_url": {
+            "format": "uri",
+            "type": "string",
+            "x-go-name": "AfterURL"
+          },
+          "base_sha": {
+            "type": "string",
+            "x-go-name": "BaseSHA"
+          },
+          "before_url": {
+            "format": "uri",
+            "type": "string",
+            "x-go-name": "BeforeURL"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string",
+            "x-go-name": "Expires"
+          },
+          "head_sha": {
+            "type": "string",
+            "x-go-name": "HeadSHA"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "ID"
+          },
+          "reason": {
+            "description": "why it was stopped or not started: manual, closed, outdated, expired, limit, fork or error",
+            "type": "string",
+            "x-go-name": "Reason"
+          },
+          "state": {
+            "description": "starting, ready, failed, stopping, stop_failed or stopped",
+            "type": "string",
+            "x-go-name": "State"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
       "PullRequest": {
         "description": "PullRequest represents a pull request",
         "properties": {
@@ -11056,6 +11390,26 @@
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
+      "PullRequestMergeRequested": {
+        "description": "PullRequestMergeRequested says that GitHub was asked to merge. The pull request is merged once GitHub has done it",
+        "properties": {
+          "message": {
+            "type": "string",
+            "x-go-name": "Message"
+          },
+          "state": {
+            "enum": [
+              "sending",
+              "pending",
+              "enqueued"
+            ],
+            "type": "string",
+            "x-go-name": "State"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
       "PullRequestMeta": {
         "description": "PullRequestMeta PR info if an issue is a PR",
         "properties": {
@@ -11160,7 +11514,7 @@
             "x-go-name": "Base"
           },
           "blockers": {
-            "description": "any of closed, draft, mergeability_checking, conflict, checks_failing, checks_pending, changes_requested,\napprovals_missing, review_requests_pending, code_owner_reviews_missing, branch_outdated, protected_files_changed and dependencies_open",
+            "description": "any of closed, draft, mergeability_checking, conflict, checks_failing, checks_pending, changes_requested,\napprovals_missing, review_requests_pending, code_owner_reviews_missing, branch_outdated, path_reviews_missing, protected_files_changed, dependencies_open,\ngithub_in_charge, github_merge_pending, github_not_ready and private_publish",
             "items": {
               "type": "string"
             },
@@ -11225,6 +11579,11 @@
             ],
             "type": "string",
             "x-go-name": "ReviewDecision"
+          },
+          "status_line": {
+            "description": "one sentence saying where the pull request stands, the same one the web page, inbox and client show",
+            "type": "string",
+            "x-go-name": "StatusLine"
           }
         },
         "type": "object",
@@ -11770,6 +12129,34 @@
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
+      "ReplaceFindingsOption": {
+        "description": "ReplaceFindingsOption is everything one source found, it replaces that source's previous report",
+        "properties": {
+          "commit_sha": {
+            "description": "the commit that was looked at",
+            "type": "string",
+            "x-go-name": "CommitSHA"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/ReportedFinding"
+            },
+            "type": "array",
+            "x-go-name": "Findings"
+          },
+          "source": {
+            "description": "name of the bot or tool, also used for the check scan/\u003csource\u003e",
+            "type": "string",
+            "x-go-name": "Source"
+          }
+        },
+        "required": [
+          "source",
+          "commit_sha"
+        ],
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
       "RepoCollaboratorPermission": {
         "description": "RepoCollaboratorPermission to get repository permission for a collaborator",
         "properties": {
@@ -11880,6 +12267,70 @@
         "required": [
           "status"
         ],
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "ReportPreviewOption": {
+        "description": "ReportPreviewOption are the addresses a preview start job found",
+        "properties": {
+          "after_url": {
+            "format": "uri",
+            "type": "string",
+            "x-go-name": "AfterURL"
+          },
+          "before_url": {
+            "format": "uri",
+            "type": "string",
+            "x-go-name": "BeforeURL"
+          },
+          "login_url": {
+            "description": "signs in as the preview's test user, shown to signed-in people only",
+            "format": "uri",
+            "type": "string",
+            "x-go-name": "LoginURL"
+          }
+        },
+        "required": [
+          "before_url",
+          "after_url"
+        ],
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "ReportedFinding": {
+        "description": "ReportedFinding is one problem in a report",
+        "properties": {
+          "end_line": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "EndLine"
+          },
+          "fingerprint": {
+            "description": "your own ID for the finding. Without one it is recognised by its rule, file and line text",
+            "type": "string",
+            "x-go-name": "Fingerprint"
+          },
+          "line": {
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "Line"
+          },
+          "message": {
+            "type": "string",
+            "x-go-name": "Message"
+          },
+          "path": {
+            "type": "string",
+            "x-go-name": "Path"
+          },
+          "rule": {
+            "type": "string",
+            "x-go-name": "Rule"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/FindingSeverity"
+          }
+        },
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
       },
@@ -12306,6 +12757,40 @@
             "format": "int64",
             "type": "integer",
             "x-go-name": "WorkflowRunID"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "SARIFUpload": {
+        "description": "SARIFUpload points at an upload",
+        "properties": {
+          "id": {
+            "type": "string",
+            "x-go-name": "ID"
+          },
+          "url": {
+            "format": "uri",
+            "type": "string",
+            "x-go-name": "URL"
+          }
+        },
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "SARIFUploadStatus": {
+        "description": "SARIFUploadStatus says how an upload went. Files are read during the upload, so a known one is always complete",
+        "properties": {
+          "errors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "x-go-name": "Errors"
+          },
+          "processing_status": {
+            "type": "string",
+            "x-go-name": "ProcessingStatus"
           }
         },
         "type": "object",
@@ -13110,6 +13595,37 @@
         },
         "required": [
           "value"
+        ],
+        "type": "object",
+        "x-go-package": "gitea.dev/modules/structs"
+      },
+      "UploadSARIFOption": {
+        "description": "UploadSARIFOption uploads a SARIF 2.1.0 file",
+        "properties": {
+          "checkout_uri": {
+            "description": "where the tool saw the repository, like file:///home/runner/work/repo",
+            "type": "string",
+            "x-go-name": "CheckoutURI"
+          },
+          "commit_sha": {
+            "type": "string",
+            "x-go-name": "CommitSHA"
+          },
+          "ref": {
+            "description": "refs/heads/\u003cbranch\u003e, refs/tags/\u003ctag\u003e or refs/pull/\u003cnumber\u003e/head",
+            "type": "string",
+            "x-go-name": "Ref"
+          },
+          "sarif": {
+            "description": "the file, compressed with gzip and encoded as base64",
+            "type": "string",
+            "x-go-name": "SARIF"
+          }
+        },
+        "required": [
+          "commit_sha",
+          "ref",
+          "sarif"
         ],
         "type": "object",
         "x-go-package": "gitea.dev/modules/structs"
@@ -19926,7 +20442,8 @@
             "schema": {
               "enum": [
                 "issues",
-                "pulls"
+                "pulls",
+                "questions"
               ],
               "type": "string"
             }
@@ -23696,6 +24213,100 @@
         ]
       }
     },
+    "/repos/{owner}/{repo}/code-scanning/sarifs": {
+      "post": {
+        "operationId": "repoUploadSARIF",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadSARIFOption"
+              }
+            }
+          },
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "202": {
+            "$ref": "#/components/responses/SARIFUpload"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Upload the results of a code scanning tool",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/code-scanning/sarifs/{id}": {
+      "get": {
+        "operationId": "repoGetSARIFUpload",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "id of the upload",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/SARIFUploadStatus"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Get the state of a SARIF upload",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
     "/repos/{owner}/{repo}/code/search": {
       "get": {
         "description": "The files of the ref are searched with git grep, which returns at most 50 files. The result window is limited to 1000 files (page * limit).",
@@ -25598,6 +26209,108 @@
         ]
       }
     },
+    "/repos/{owner}/{repo}/findings": {
+      "get": {
+        "operationId": "repoListFindings",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "branch name or full ref, the default branch if empty",
+            "in": "query",
+            "name": "ref",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/FindingList"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "List the open and dismissed findings on a branch, the most severe first",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/findings/{id}": {
+      "patch": {
+        "operationId": "repoEditFinding",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "id of the finding",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditFindingOption"
+              }
+            }
+          },
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/Finding"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Dismiss a finding as a false alarm or open it again",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
     "/repos/{owner}/{repo}/forks": {
       "get": {
         "operationId": "listForks",
@@ -27087,13 +27800,14 @@
             }
           },
           {
-            "description": "filter by type (issues / pulls) if set",
+            "description": "filter by type (issues / pulls / questions) if set",
             "in": "query",
             "name": "type",
             "schema": {
               "enum": [
                 "issues",
-                "pulls"
+                "pulls",
+                "questions"
               ],
               "type": "string"
             }
@@ -32280,6 +32994,101 @@
         ]
       }
     },
+    "/repos/{owner}/{repo}/previews/{id}": {
+      "put": {
+        "operationId": "repoReportPreview",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "the preview_id input of the workflow",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportPreviewOption"
+              }
+            }
+          },
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "204": {
+            "$ref": "#/components/responses/empty"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Report the addresses of a preview. Only the job that starts the preview can do this, with its own token",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/private-areas": {
+      "get": {
+        "description": "The list is empty for everyone else, also when the repository has private areas.",
+        "operationId": "repoListPrivateAreas",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PrivateAreaList"
+          },
+          "404": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "List the private areas of a repository that you were named in",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
     "/repos/{owner}/{repo}/projects": {
       "get": {
         "operationId": "repoListProjects",
@@ -34304,6 +35113,109 @@
         ]
       }
     },
+    "/repos/{owner}/{repo}/pulls/{index}/findings": {
+      "get": {
+        "operationId": "repoListPullFindings",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "index of the pull request",
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/FindingList"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "List the open and dismissed findings on a pull request, the most severe first",
+        "tags": [
+          "repository"
+        ]
+      },
+      "put": {
+        "description": "Replaces the previous report of the same account and source. Findings that are left out count as fixed,\ndismissed ones stay dismissed. The result is shown on the changed lines and as the check scan/\u003csource\u003e.\n",
+        "operationId": "repoReplacePullFindings",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "index of the pull request",
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplaceFindingsOption"
+              }
+            }
+          },
+          "x-originalParamName": "body"
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/FindingList"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Report everything a bot or tool found on a pull request",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
     "/repos/{owner}/{repo}/pulls/{index}/merge": {
       "delete": {
         "operationId": "repoCancelScheduledAutoMerge",
@@ -34443,6 +35355,9 @@
           },
           "201": {
             "description": "Auto-merge scheduled or pull request added to the merge queue"
+          },
+          "202": {
+            "$ref": "#/components/responses/PullRequestMergeRequested"
           },
           "409": {
             "description": "Head or target changed, or a merge conflict occurred"
@@ -34602,6 +35517,53 @@
           }
         },
         "summary": "Add a pull request to the merge queue of its base branch",
+        "tags": [
+          "repository"
+        ]
+      }
+    },
+    "/repos/{owner}/{repo}/pulls/{index}/preview": {
+      "get": {
+        "operationId": "repoGetPullPreview",
+        "parameters": [
+          {
+            "description": "owner of the repo",
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "name of the repo",
+            "in": "path",
+            "name": "repo",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "index of the pull request",
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/PullPreview"
+          },
+          "default": {
+            "$ref": "#/components/responses/error"
+          }
+        },
+        "summary": "Get the preview of a pull request",
         "tags": [
           "repository"
         ]
@@ -40560,6 +41522,9 @@
             "schema": {
               "enum": [
                 "needs",
+                "assigned",
+                "waiting",
+                "updates",
                 "triage",
                 "yours",
                 "agents",

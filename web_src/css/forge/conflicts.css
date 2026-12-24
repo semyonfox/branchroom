@@ -1,0 +1,119 @@
+.forge-conflicts {
+  --conflict-ours: var(--color-blue);
+  --conflict-theirs: var(--color-orange);
+}
+
+.forge-conflicts-bar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 0;
+  background: var(--color-body);
+}
+
+.forge-conflicts-error.ui.message {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.forge-conflicts-file {
+  margin: 8px 0 24px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius);
+  overflow: clip;
+}
+
+.forge-conflicts-file-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-box-header);
+}
+
+.forge-conflicts-file-header h2 {
+  margin: 0;
+  font-size: 13px;
+}
+
+.forge-conflicts-undo.ui.button {
+  margin-left: auto;
+}
+
+/* the editors are stacked, so each is as tall as its file and the page scrolls */
+.code-editor-container.forge-conflicts-editor .cm-editor {
+  height: auto;
+}
+
+.cm-conflict-side {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 6px 8px;
+  font-family: var(--fonts-regular);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.cm-conflict-side span {
+  color: var(--color-text-light);
+}
+
+.cm-conflict-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.cm-conflict-buttons .ui.button {
+  margin: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.cm-conflict-ours,
+.cm-conflict-line-ours {
+  border-left: 3px solid var(--conflict-ours);
+  background: color-mix(in srgb, var(--conflict-ours) 10%, transparent);
+}
+
+.cm-conflict-theirs,
+.cm-conflict-line-theirs {
+  border-left: 3px solid var(--conflict-theirs);
+  background: color-mix(in srgb, var(--conflict-theirs) 10%, transparent);
+}
+
+.cm-conflict-side.cm-conflict-ours {
+  background: color-mix(in srgb, var(--conflict-ours) 22%, transparent);
+}
+
+.cm-conflict-side.cm-conflict-theirs {
+  background: color-mix(in srgb, var(--conflict-theirs) 22%, transparent);
+}
+
+.merge-section > .forge-approvers {
+  align-items: center;
+}
+
+.forge-approvers-title {
+  margin: 0;
+  font-size: 13px;
+}
+
+.forge-approvers-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

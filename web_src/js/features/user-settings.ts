@@ -1,6 +1,6 @@
 import {showErrorToast} from '../modules/toast.ts';
 import {GET} from '../modules/fetch.ts';
-import {toggleElem} from '../utils/dom.ts';
+import {showElem, toggleElem} from '../utils/dom.ts';
 import {registerGlobalInitFunc} from '../modules/observer.ts';
 
 export function initUserSettings() {
@@ -9,6 +9,22 @@ export function initUserSettings() {
     const access = form.querySelector<HTMLSelectElement>('[name=repository-access]')!;
     expiry.addEventListener('change', () => toggleElem(form.querySelector('[data-token-custom-expiry]')!, expiry.value === 'custom'));
     access.addEventListener('change', () => toggleElem(form.querySelector('[data-token-repository-picker]')!, access.value === 'selected'));
+    const canDo = form.querySelector<HTMLSelectElement>('[name=scope-can-do]')!;
+    const agentFields = form.querySelector<HTMLElement>('#token-agent-fields')!;
+    const agent = form.querySelector<HTMLInputElement>('[name=agent]')!;
+    const agentAlwaysRequired = agent.required; // bot accounts
+    canDo.addEventListener('change', () => {
+      const proposeOnly = canDo.value !== '';
+      for (const el of form.querySelectorAll<HTMLElement>('[data-token-full-access]')) toggleElem(el, !proposeOnly);
+      toggleElem(form.querySelector('#token-propose-only-help')!, proposeOnly);
+      agent.required = proposeOnly || agentAlwaysRequired;
+      expiry.querySelector<HTMLOptionElement>('[value=none]')!.disabled = proposeOnly;
+      if (!proposeOnly) return;
+      showElem(agentFields);
+      if (expiry.value === 'none') expiry.value = '30';
+      access.value = 'selected';
+      access.dispatchEvent(new Event('change'));
+    });
     const search = form.querySelector<HTMLInputElement>('[data-token-repository-search]')!;
     const results = form.querySelector<HTMLElement>('[data-token-search-results]')!;
     const selected = form.querySelector<HTMLElement>('[data-token-selected-repositories]')!;

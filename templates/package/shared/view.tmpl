@@ -49,6 +49,11 @@
 			{{if .HasRepositoryAccess}}
 			<div class="item">{{svg "octicon-repo"}} <a href="{{.PackageDescriptor.Repository.Link}}">{{.PackageDescriptor.Repository.FullName}}</a></div>
 			{{end}}
+			{{if and .PackageVisibility (or .CanWritePackages .HasRepositoryAccess)}}
+			<div class="item">
+				{{if eq .PackageVisibility "closed"}}{{svg "octicon-lock"}} {{ctx.Locale.Tr "packages.visibility.closed"}}{{else}}{{svg "octicon-unlock"}} {{ctx.Locale.Tr "packages.visibility.open"}}{{end}}
+			</div>
+			{{end}}
 			<div class="item">{{svg "octicon-calendar"}} {{DateUtils.TimeSince .PackageDescriptor.Version.CreatedUnix}}</div>
 			<div class="item">{{svg "octicon-download"}} {{.PackageDescriptor.Version.DownloadCount}}</div>
 			{{template "package/metadata/alpine" .}}

@@ -6,7 +6,6 @@ package repo
 import (
 	"net/http"
 
-	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
@@ -71,7 +70,11 @@ func GetPullRequestReadiness(ctx *context.APIContext) {
 		return
 	}
 
-	git_model.CommitStatusesApplyDoerPermission(ctx, ctx.Doer, r.Statuses)
+	line, err := pull_service.GetStatusLine(ctx, ctx.Doer, pr, r)
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
 	blockers := make([]string, len(r.Blockers))
 	for i, b := range r.Blockers {
 		blockers[i] = string(b)
@@ -86,6 +89,7 @@ func GetPullRequestReadiness(ctx *context.APIContext) {
 		RequiredChecks: util.SliceNilAsEmpty(r.RequiredChecks),
 		Checks:         convert.ToCommitStatuses(ctx, r.Statuses),
 		Blockers:       blockers,
+		StatusLine:     line.English(),
 		Ready:          len(blockers) == 0,
 		Fingerprint:    r.Fingerprint,
 	})

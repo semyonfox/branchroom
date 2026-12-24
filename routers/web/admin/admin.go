@@ -142,6 +142,7 @@ func Dashboard(ctx *context.Context) {
 	ctx.Data["SysStatus"] = sysStatus
 	ctx.Data["SSH"] = setting.SSH
 	prepareStartupProblemsAlert(ctx)
+	prepareSetupBanner(ctx)
 	ctx.HTML(http.StatusOK, tplDashboard)
 }
 

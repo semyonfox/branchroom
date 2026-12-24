@@ -125,10 +125,12 @@ func autoSignIn(ctx *context.Context) (bool, error) {
 
 	if err := regenerateSession(ctx, map[string]any{
 		session.KeyUID:                  u.ID,
+		session.KeyAccountStamp:         auth_service.SessionAccountStamp(u),
 		session.KeyUserHasTwoFactorAuth: userHasTwoFactorAuth,
 	}); err != nil {
 		return false, fmt.Errorf("unable to updateSession: %w", err)
 	}
+	audit.RecordAs(ctx, u, audit_model.UserSignInRemembered, u)
 
 	if err := resetLocale(ctx, u); err != nil {
 		log.Error("Failed to reset locale for user %d: %v", u.ID, err)
@@ -376,18 +378,25 @@ func handleSignIn(ctx *context.Context, u *user_model.User, remember bool) {
 	redirectAfterAuth(ctx)
 }
 
-func handleSignInFull(ctx *context.Context, u *user_model.User, remember bool) {
-	if remember {
-		if err := auth.DeleteExpiredAuthTokens(ctx); err != nil {
-			log.Error("Failed to delete expired auth tokens: %v", err)
-		}
-		nt, token, err := auth_service.CreateAuthTokenForUserID(ctx, u.ID)
-		if err != nil {
-			ctx.ServerErrorAuto(err)
-			return
-		}
+func rememberSignIn(ctx *context.Context, userID int64, remember bool) error {
+	if !remember {
+		return nil
+	}
+	if err := auth.DeleteExpiredAuthTokens(ctx); err != nil {
+		log.Error("Failed to delete expired auth tokens: %v", err)
+	}
+	nt, token, err := auth_service.CreateAuthTokenForUserID(ctx, userID)
+	if err != nil {
+		return err
+	}
+	ctx.SetSiteCookie(setting.CookieRememberName, nt.ID+":"+token, setting.LogInRememberDays*timeutil.Day)
+	return nil
+}
 
-		ctx.SetSiteCookie(setting.CookieRememberName, nt.ID+":"+token, setting.LogInRememberDays*timeutil.Day)
+func handleSignInFull(ctx *context.Context, u *user_model.User, remember bool) {
+	if err := rememberSignIn(ctx, u.ID, remember); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
 	}
 
 	userHasTwoFactorAuth, err := auth.HasTwoFactorOrWebAuthn(ctx, u.ID)
@@ -398,6 +407,7 @@ func handleSignInFull(ctx *context.Context, u *user_model.User, remember bool) {
 
 	if err := regenerateSession(ctx, map[string]any{
 		session.KeyUID:                  u.ID,
+		session.KeyAccountStamp:         auth_service.SessionAccountStamp(u),
 		session.KeyUserHasTwoFactorAuth: userHasTwoFactorAuth,
 	}); err != nil {
 		ctx.ServerErrorAuto(err)
@@ -427,6 +437,7 @@ func handleSignInFull(ctx *context.Context, u *user_model.User, remember bool) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
+	audit.RecordAs(ctx, u, audit_model.UserSignIn, u)
 }
 
 // extractUserNameFromOAuth2 tries to extract a normalized username from the given OAuth2 user.
@@ -460,6 +471,11 @@ func HandleSignOut(ctx *context.Context) {
 	_ = ctx.Session.Flush()
 	if err := ctx.Session.Destroy(ctx.Resp, ctx.Req); err != nil {
 		log.Error("Unable to destroy session: %v", err)
+	}
+	if value := ctx.GetSiteCookie(setting.CookieRememberName); value != "" {
+		if err := auth_service.RevokeAuthToken(ctx, value); err != nil {
+			log.Error("Unable to end the remembered sign-in: %v", err)
+		}
 	}
 	ctx.DeleteSiteCookie(setting.CookieRememberName)
 	middleware.DeleteRedirectToCookie(ctx.Resp)
@@ -655,8 +671,7 @@ func createUserInContext(ctx *context.Context, tpl templates.TplName, form any, 
 				if !oauth2IdentityMatchesUser(&possibleLinkAccountData.GothUser, user) {
 					break // name or email came from the sign-up form, report the conflict instead of linking
 				}
-				// TODO: probably we should respect 'remember' user's choice...
-				oauth2LinkAccount(ctx, user, possibleLinkAccountData, true)
+				oauth2LinkAccount(ctx, user, possibleLinkAccountData, oauth2Remember(ctx))
 				return false // user is already created here, all redirects are handled
 			case setting.OAuth2AccountLinkingLogin:
 				showLinkingLogin(ctx, possibleLinkAccountData.AuthSourceID, possibleLinkAccountData.GothUser)
@@ -914,7 +929,7 @@ func handleAccountActivation(ctx *context.Context, user *user_model.User) {
 	audit.RecordAs(ctx, user, audit_model.UserActive, user, "active", true)
 	log.Trace("User activated: %s", user.Name)
 
-	if err := regenerateSession(ctx, map[string]any{session.KeyUID: user.ID}); err != nil {
+	if err := regenerateSession(ctx, map[string]any{session.KeyUID: user.ID, session.KeyAccountStamp: auth_service.SessionAccountStamp(user)}); err != nil {
 		log.Error("Unable to regenerate session for user: %-v with email: %s: %v", user, user.Email, err)
 		ctx.ServerErrorAuto(err)
 		return

@@ -31,7 +31,7 @@ type BranchroomPreReceiveRequest struct {
 	SessionKey   string `json:"session_key"`
 	BearerSecret []byte `json:"bearer_secret"`
 	Updates      []byte `json:"updates"`
-	AllowSecrets bool   `json:"allow_secrets"`
+	AllowSecrets string `json:"allow_secrets"`
 
 	// raw server-child Git quarantine facts, forwarded verbatim and never derived
 	ObjectDirectory            string `json:"object_directory"`

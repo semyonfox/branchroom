@@ -2,6 +2,7 @@
 {{/* this tmpl is also used by the PR Conversation page, so "DiffBlobExcerptData" may not exist */}}
 {{$diffBlobExcerptData := ctx.RootData.DiffBlobExcerptData}}
 {{$canAddComment := and ctx.RootData.SignedUserID $diffBlobExcerptData.PullIssueIndex}}
+{{$lineFindings := ctx.RootData.LineFindings}}
 <colgroup>
 	<col width="50">
 	<col width="50">
@@ -48,5 +49,8 @@
 				</td>
 			</tr>
 		{{end}}
+		{{if $lineFindings}}{{with $lineFindings.At $file.Name $line.RightIdx}}
+			<tr><td class="diff-finding-cell" colspan="5">{{range .}}{{template "repo/diff/finding" dict "finding" . "source" .Scan.Source}}{{end}}</td></tr>
+		{{end}}{{end}}
 	{{end}}
 {{end}}

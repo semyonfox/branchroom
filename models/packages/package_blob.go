@@ -157,6 +157,8 @@ func IsBlobAccessibleForUser(ctx context.Context, blobID int64, user *user_model
 		cond = cond.And(builder.Eq{"`user`.visibility": structs.VisibleTypePublic})
 	}
 
+	cond = cond.And(VisibleToCond(user))
+
 	return db.GetEngine(ctx).
 		Table("package_blob").
 		Join("INNER", "package_file", "package_file.blob_id = package_blob.id").

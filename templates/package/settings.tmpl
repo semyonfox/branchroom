@@ -21,8 +21,17 @@
 			{{ctx.Locale.Tr "packages.settings.visibility"}}
 		</h4>
 		<div class="ui attached segment">
+			{{if .PackageVisibility}}
+			{{$isClosed := eq .PackageVisibility "closed"}}
+			<p>{{if $isClosed}}{{ctx.Locale.Tr "packages.visibility.closed"}}{{else}}{{ctx.Locale.Tr "packages.visibility.open"}}{{end}}</p>
+			<form class="ui form form-fetch-action" action="{{.Link}}" method="post">
+				<input type="hidden" name="action" value="{{if $isClosed}}open{{else}}close{{end}}">
+				<button type="submit" class="ui basic button">{{if $isClosed}}{{ctx.Locale.Tr "packages.settings.visibility.open"}}{{else}}{{ctx.Locale.Tr "packages.settings.visibility.close"}}{{end}}</button>
+			</form>
+			{{else}}
 			<p>{{ctx.Locale.Tr "packages.settings.visibility.inherit"}}</p>
 			<a class="ui basic button" href="{{.ContextUser.SettingsLink}}">{{ctx.Locale.Tr "packages.settings.visibility.button"}}</a>
+			{{end}}
 		</div>
 		<h4 class="ui top attached header">
 			{{ctx.Locale.Tr "packages.settings.link"}}

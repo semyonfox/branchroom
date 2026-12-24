@@ -1,7 +1,7 @@
 {{template "base/head" .}}
 <div role="main" aria-label="{{.Title}}" class="page-content repository commits">
 	{{template "repo/header" .}}
-	<div class="ui container">
+	<div class="ui container git-history-panes" data-commit-link="{{.RepoLink}}/commit">
 		<div id="git-graph-container" class="ui segment {{if eq .Mode "monochrome"}}monochrome{{end}}">
 			<h2 class="ui header dividing">
 				{{ctx.Locale.Tr "repo.commit_graph"}}
@@ -50,6 +50,19 @@
 				{{template "base/paginate" .}}
 			</div>
 		</div>
+		<section id="git-history-detail" class="tw-hidden" tabindex="-1" aria-labelledby="git-history-title">
+			<div class="flex-left-right">
+				<h3 class="tw-m-0 tw-break-anywhere" id="git-history-title"></h3>
+				<div class="flex-text-block tw-flex-shrink-0">
+					<a class="ui tiny button" id="git-history-open">{{ctx.Locale.Tr "repo.history.open_commit"}}</a>
+					<button type="button" class="btn interact-fg tw-p-2" id="git-history-close" aria-label="{{ctx.Locale.Tr "repo.history.close"}}">{{svg "octicon-x"}}</button>
+				</div>
+			</div>
+			<div class="git-history-body">
+				<nav id="git-history-files" aria-label="{{ctx.Locale.Tr "repo.history.files"}}"></nav>
+				<div id="git-history-diff" data-text-more="{{ctx.Locale.Tr "repo.history.more_files"}}" data-text-empty="{{ctx.Locale.Tr "repo.history.no_files"}}"></div>
+			</div>
+		</section>
 	</div>
 </div>
 {{template "base/footer" .}}

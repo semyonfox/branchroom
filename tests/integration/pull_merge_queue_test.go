@@ -118,11 +118,13 @@ func TestPullMergeQueue(t *testing.T) {
 	assert.True(t, jumped.Jump)
 	assert.Equal(t, jumped, DecodeJSON(t, mergeQueueAPI(t, "GET", pullURL+"/merge-queue", nil, http.StatusOK), &api.MergeQueueEntry{}))
 	page := NewHTMLParser(t, MakeRequest(t, NewRequest(t, "GET", repo.Link()+pullURL), http.StatusOK).Body)
-	assert.Contains(t, page.Find(".forge-next-step").Text(), "Queued to merge")
+	assert.Contains(t, page.Find(".forge-next-step").Text(), "In the merge queue.")
 	mergeQueueAPI(t, "DELETE", "/merge-queue/master", nil, http.StatusNoContent)
 	mergeQueueAPI(t, "GET", pullURL+"/merge-queue", nil, http.StatusNotFound)
 	assert.True(t, DecodeJSON(t, mergeQueueAPI(t, "POST", pullURL+"/merge-queue", api.AddToMergeQueueOption{Jump: true}, http.StatusCreated), &api.MergeQueueEntry{}).Jump)
 	mergeQueueAPI(t, "DELETE", pullURL+"/merge-queue", nil, http.StatusNoContent)
+	pr.Status = issues_model.PullRequestStatusChecking // every landing puts the pull requests behind it back here
+	require.NoError(t, pr.UpdateCols(ctx, "status"))
 	mergeQueueAPI(t, "POST", pullURL+"/merge", forms.MergePullRequestForm{Do: "merge", HeadCommitID: headSHA, DeleteBranchAfterMerge: new(false)}, http.StatusCreated)
 	flushMergeQueue(t)
 

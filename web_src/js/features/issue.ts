@@ -19,6 +19,7 @@ export function getIssueIcon(issue: Issue) {
   }
 
   if (issue.state === 'open') {
+    if (issue.question) return 'octicon-question';
     return 'octicon-issue-opened'; // Open Issue
   }
   return 'octicon-issue-closed'; // Closed Issue

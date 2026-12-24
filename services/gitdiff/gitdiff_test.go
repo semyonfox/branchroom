@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	pull_model "gitea.dev/models/pull"
 	"gitea.dev/models/unittest"
@@ -1155,6 +1156,13 @@ D test10.txt`
 	assert.NotNil(t, thirdReview)
 	assert.Equal(t, thirdReviewUpdatedFiles, thirdReview.UpdatedFiles)
 	assert.Equal(t, 1, thirdReview.GetViewedFileCount())
+
+	// a force push can leave the reviewed commit to be collected
+	_, err = db.GetEngine(t.Context()).ID(thirdReview.ID).NoAutoTime().Cols("commit_sha").Update(&pull_model.ReviewState{CommitSHA: strings.Repeat("a", 40)})
+	require.NoError(t, err)
+	goneReview, err := SyncUserSpecificDiff(t.Context(), user.ID, pull, gitRepo, thirdReviewDiff, thirdReviewDiffOpts)
+	require.NoError(t, err)
+	assert.Zero(t, goneReview.GetViewedFileCount(), "nothing proves the viewed files are still the same")
 }
 
 func TestGetDiffShortStatWithOptions(t *testing.T) {

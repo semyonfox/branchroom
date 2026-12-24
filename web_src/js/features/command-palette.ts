@@ -2,7 +2,7 @@ import {GET} from '../modules/fetch.ts';
 import {localUserSettings, paletteRecentKey} from '../modules/user-settings.ts';
 import {pathEscapeSegments} from '../utils/url.ts';
 
-type Section = 'recent' | 'repositories' | 'files' | 'issues' | 'commands';
+type Section = 'recent' | 'repositories' | 'files' | 'issues' | 'elsewhere' | 'commands';
 export type PaletteResult = {
   label: string;
   section: Section;
@@ -26,7 +26,7 @@ export function rankPaletteResults(results: PaletteResult[], query: string): Pal
     .map(({result}) => result);
 }
 
-const sections: Section[] = ['recent', 'repositories', 'files', 'issues', 'commands'];
+const sections: Section[] = ['recent', 'repositories', 'files', 'issues', 'elsewhere', 'commands'];
 let open: ((query: string) => void) | undefined;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -49,6 +49,7 @@ function createPalette() {
   const signedIn = Boolean(userID);
   const repoSearchURL = `${window.config.appSubUrl}/${signedIn ? 'repo/search' : 'api/v1/repos/search'}`;
   const issueSearchURL = signedIn ? `${repoLink}/issues/search` : `${window.config.appSubUrl}/api/v1/repos${repoLink.slice(window.config.appSubUrl.length)}/issues`;
+  const allIssuesURL = `${window.config.appSubUrl}/${signedIn ? 'issues/search' : 'api/v1/repos/issues/search'}`;
   const finder = document.querySelector('[data-tree-list-url]');
   const defaultBranch = dialog.getAttribute('data-default-branch');
   const ref = finder?.getAttribute('data-current-ref-name-sub-url') || (defaultBranch && `branch/${pathEscapeSegments(defaultBranch)}`);
@@ -93,6 +94,13 @@ function createPalette() {
   function commands(): PaletteResult[] {
     const base = window.config.appSubUrl;
     const items: PaletteResult[] = [];
+    const query = input.value.trim();
+    if (query) {
+      const params = new URLSearchParams({q: query});
+      if (dialog.hasAttribute('data-code')) items.push({section: 'elsewhere', label: `${text('code')} “${query}”`, url: `${base}/explore/code?${params}`});
+      items.push({section: 'elsewhere', label: `${text('people')} “${query}”`, url: `${base}/explore/users?${params}`});
+    }
+    if (signedIn && dialog.hasAttribute('data-planning')) items.push({section: 'commands', label: text('planning'), detail: text('planning-detail'), url: `${base}/planning`});
     if (signedIn) items.push(
       {section: 'commands', label: text('inbox'), detail: text('inbox-detail'), url: `${base}/inbox`},
       {section: 'commands', label: text('notifications'), url: `${base}/notifications`},
@@ -222,6 +230,16 @@ function createPalette() {
       return data.filter(isRecord).flatMap((item): PaletteResult[] => {
         if (typeof item.number !== 'number' || typeof item.title !== 'string') return [];
         return [{section: 'issues', label: `#${item.number} ${item.title}`, url: `${repoLink}/${item.pull_request ? 'pulls' : 'issues'}/${item.number}`}];
+      });
+    })());
+    tasks.push((async () => {
+      const data = await readJSON(`${allIssuesURL}?q=${encoded}&state=all&limit=10`, signal);
+      if (!Array.isArray(data)) throw new Error('Invalid issues');
+      return data.filter(isRecord).flatMap((item): PaletteResult[] => {
+        if (typeof item.number !== 'number' || typeof item.title !== 'string' || !isRecord(item.repository)) return [];
+        const repo = item.repository.full_name;
+        if (typeof repo !== 'string' || repo === scope.textContent) return []; // this repository has its own section
+        return [{section: 'elsewhere', label: `#${item.number} ${item.title}`, detail: repo, url: `${window.config.appSubUrl}/${repo}/${item.pull_request ? 'pulls' : 'issues'}/${item.number}`}];
       });
     })());
     const responses = await Promise.allSettled(tasks);

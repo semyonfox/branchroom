@@ -1,0 +1,15 @@
+<div class="item forge-approvers">
+	<h3 class="forge-approvers-title">{{ctx.Locale.Tr "repo.pulls.approvers.title"}}</h3>
+	<ul class="forge-approvers-list">
+		{{range .Approvers}}
+			<li class="flex-text-inline">
+				{{if .Link}}<a class="muted tw-break-anywhere" href="{{.Link}}">{{.Name}}</a>{{else}}{{svg "octicon-people"}}<span class="tw-break-anywhere">{{.Name}}</span>{{end}}
+				{{if .Requested}}
+					<span class="tw-text-text-light">{{ctx.Locale.Tr "repo.pulls.approvers.asked"}}</span>
+				{{else if .AskURL}}
+					<button type="button" class="ui mini basic button link-action" data-url="{{.AskURL}}" aria-label="{{ctx.Locale.Tr "repo.pulls.approvers.ask_name" .Name}}">{{ctx.Locale.Tr "repo.pulls.approvers.ask"}}</button>
+				{{end}}
+			</li>
+		{{end}}
+	</ul>
+</div>

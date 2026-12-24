@@ -1,0 +1,28 @@
+{{template "admin/layout_head" (dict "pageClass" "admin health")}}
+<div class="admin-setting-content">
+	<h4 class="ui top attached header">
+		{{ctx.Locale.Tr "admin.health"}}
+	</h4>
+	<div class="ui attached segment">
+		{{template "admin/health_rows" .}}
+	</div>
+
+	<h4 class="ui top attached header">
+		{{ctx.Locale.Tr "admin.health.limits"}}
+	</h4>
+	<div class="ui attached segment">
+		<p>{{ctx.Locale.Tr "admin.health.limits.desc"}}</p>
+		<div class="flex-divided-list items-with-main">
+			{{range $limit := .HealthLimits}}
+				<div class="item">
+					<div class="item-main">
+						<div class="item-title">{{ctx.Locale.Tr (printf "admin.health.limit.%s" $limit.Key)}}</div>
+						<div class="item-body"><code>{{$limit.Setting}}</code></div>
+					</div>
+					<div class="item-trailing">{{$limit.Value}}</div>
+				</div>
+			{{end}}
+		</div>
+	</div>
+</div>
+{{template "admin/layout_footer" .}}

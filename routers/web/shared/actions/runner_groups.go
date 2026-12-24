@@ -76,8 +76,14 @@ func RunnerGroupEdit(ctx *context.Context) {
 	if group == nil {
 		return
 	}
+	ctx.Data["RunnerAddLink"] = fmt.Sprintf("%s/runners/new?group=%d", scope.LinkPrefix, group.ID)
 
 	repos, err := actions_model.FindRunnerGroupRepos(ctx, group)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	requiredRepos, err := actions_model.FindReposRequiringRunnerGroup(ctx, group)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
@@ -105,6 +111,7 @@ func RunnerGroupEdit(ctx *context.Context) {
 	ctx.Data["PageIsSharedSettingsRunnerGroups"] = true
 	ctx.Data["RunnerGroup"] = group
 	ctx.Data["RunnerGroupRepos"] = repos
+	ctx.Data["RunnerGroupRequiredRepos"] = requiredRepos
 	ctx.Data["RunnerGroupCandidates"] = candidates
 	ctx.Data["RegistrationToken"] = token.Token
 	ctx.Data["RunnerGroupMemberIDs"] = container.FilterSlice(candidates, func(runner *actions_model.ActionRunner) (int64, bool) {

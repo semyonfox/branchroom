@@ -5,6 +5,7 @@ package auth
 
 import (
 	"context"
+	"errors"
 
 	"gitea.dev/models/auth"
 	"gitea.dev/models/db"
@@ -21,6 +22,7 @@ func SyncExternalUsers(ctx context.Context, updateExisting bool) error {
 		return err
 	}
 
+	var errs []error
 	for _, s := range ls {
 		if !s.IsActive || !s.IsSyncEnabled {
 			continue
@@ -35,9 +37,13 @@ func SyncExternalUsers(ctx context.Context, updateExisting bool) error {
 		if syncable, ok := s.Cfg.(SynchronizableSource); ok {
 			err := syncable.Sync(ctx, updateExisting)
 			if err != nil {
-				return err
+				if ctx.Err() != nil {
+					return err
+				}
+				log.Error("SyncExternalUsers[%s]: %v", s.Name, err)
+				errs = append(errs, err) // the other sources still need their sync
 			}
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }

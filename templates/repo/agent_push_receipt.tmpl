@@ -1,0 +1,3 @@
+{{if .}}
+	<span class="forge-agent-label">{{ctx.Locale.Tr "repo.commit.pushed_by_agent"}} {{template "shared/agent_label" .Identity}}</span>
+{{end}}

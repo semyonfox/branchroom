@@ -1,0 +1,16 @@
+<div class="diff-finding">
+	<div class="tw-min-w-0 tw-flex-1">
+		<span class="ui small {{if eq .finding.Severity "error"}}red{{else if eq .finding.Severity "warning"}}yellow{{else}}basic{{end}} label">{{ctx.Locale.Tr (print "repo.findings.severity_" .finding.Severity)}}</span>
+		{{if .source}}<strong>{{.source}}</strong>{{end}}
+		{{if .link}}<a href="{{.link}}">{{if .finding.Line}}{{ctx.Locale.Tr "repo.findings.line" .finding.Line}}{{else}}{{ctx.Locale.Tr "repo.findings.whole_file"}}{{end}}</a>{{end}}
+		{{if .finding.Rule}}<code>{{.finding.Rule}}</code>{{end}}
+		<div class="diff-finding-message">{{.finding.Message}}</div>
+	</div>
+	{{if ctx.RootData.CanDismissFindings}}
+		{{$dismissed := eq .finding.State "dismissed"}}
+		<button type="button" class="ui tiny basic button link-action" data-url="{{ctx.RootData.Issue.Link}}/findings/{{.finding.ID}}/{{if $dismissed}}reopen{{else}}dismiss{{end}}"
+			{{if not $dismissed}}data-modal-confirm="{{ctx.Locale.Tr "repo.findings.dismiss_confirm"}}"{{end}}>
+			{{if $dismissed}}{{ctx.Locale.Tr "repo.findings.reopen"}}{{else}}{{ctx.Locale.Tr "repo.findings.dismiss"}}{{end}}
+		</button>
+	{{end}}
+</div>

@@ -170,6 +170,6 @@ func GetDistinctPropertyValues(ctx context.Context, packageType Type, ownerID in
 		Join("INNER", "package_file", "package_file.id = package_property.ref_id").
 		Join("INNER", "package_version", "package_version.id = package_file.version_id").
 		Join("INNER", "package", "package.id = package_version.package_id").
-		Where(cond).
+		Where(cond.And(VisibleCond(ctx))).
 		Find(&values)
 }

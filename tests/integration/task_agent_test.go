@@ -4,16 +4,19 @@
 package integration
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
+	"sync/atomic"
 	"testing"
 
 	runnerv1 "gitea.dev/actionslib/runner/v1"
 	actions_model "gitea.dev/models/actions"
 	auth_model "gitea.dev/models/auth"
 	branchroom_model "gitea.dev/models/branchroom"
+	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
@@ -21,13 +24,31 @@ import (
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/optional"
 	api "gitea.dev/modules/structs"
+	notify_service "gitea.dev/services/notify"
 	"gitea.dev/services/taskagent"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
+// cancelWhileStarting makes the next workflow run find its agent run cancelled before its ID is stored
+var cancelWhileStarting atomic.Bool
+
+type cancelWhileStartingNotifier struct{ notify_service.NullNotifier }
+
+func (*cancelWhileStartingNotifier) WorkflowRunStatusUpdate(ctx context.Context, repo *repo_model.Repository, _ *user_model.User, _ *actions_model.ActionRun) {
+	if !cancelWhileStarting.CompareAndSwap(true, false) {
+		return
+	}
+	run := new(branchroom_model.AgentRun)
+	if has, err := db.GetEngine(ctx).Where("repo_id = ? AND status = ?", repo.ID, branchroom_model.AgentRunQueued).Get(run); err != nil || !has {
+		return
+	}
+	_ = taskagent.Cancel(ctx, run, user_model.NewGhostUser())
+}
+
 func TestTaskAgentRun(t *testing.T) {
+	notify_service.RegisterNotifier(&cancelWhileStartingNotifier{})
 	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
 		user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
 		session := loginUser(t, user2.Name)
@@ -130,6 +151,39 @@ func TestTaskAgentRun(t *testing.T) {
 		assert.Equal(t, actions_model.StatusCancelled, unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{ID: run.ActionRunID}).Status)
 		runner.execTask(t, task, &mockTaskOutcome{result: runnerv1.Result_RESULT_SUCCESS})
 		assert.Equal(t, branchroom_model.AgentRunCancelled, loadRun().Status, "an older workflow ending does not settle a newer attempt")
+
+		workflowRun := func(id int64) *actions_model.ActionRun {
+			return unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{ID: id})
+		}
+		// a cancel that lands while the workflow starts still stops the workflow
+		cancelWhileStarting.Store(true)
+		assign(token, created.Index, "user2", "fake-agent")
+		assert.False(t, cancelWhileStarting.Load())
+		run = loadRun()
+		assert.Equal(t, branchroom_model.AgentRunCancelled, run.Status)
+		assert.Zero(t, run.ActionRunID)
+		started := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{RepoID: repo.ID}, unittest.OrderBy("id DESC"))
+		assert.Equal(t, actions_model.StatusCancelled, started.Status)
+
+		// a token that can't be revoked doesn't keep the workflow alive
+		MakeRequest(t, NewRequest(t, "POST", runPath("/retry")).AddTokenAuth(token), http.StatusNoContent)
+		claim(runner.fetchTask(t).Secrets["GITEA_TOKEN"], http.StatusCreated)
+		func() {
+			_, err := db.GetEngine(t.Context()).Exec("ALTER TABLE branchroom_token_identity RENAME TO branchroom_token_identity_away")
+			require.NoError(t, err)
+			defer func() {
+				_, err := db.GetEngine(t.Context()).Exec("ALTER TABLE branchroom_token_identity_away RENAME TO branchroom_token_identity")
+				require.NoError(t, err)
+			}()
+			require.Error(t, taskagent.Cancel(t.Context(), loadRun(), user2))
+		}()
+		assert.Equal(t, actions_model.StatusCancelled, workflowRun(loadRun().ActionRunID).Status)
+
+		// closing the issue stops the agent
+		MakeRequest(t, NewRequest(t, "POST", runPath("/retry")).AddTokenAuth(token), http.StatusNoContent)
+		MakeRequest(t, NewRequestWithJSON(t, "PATCH", issuePath, &api.EditIssueOption{State: new("closed")}).AddTokenAuth(token), http.StatusCreated)
+		assert.Equal(t, branchroom_model.AgentRunCancelled, loadRun().Status)
+		assert.Equal(t, actions_model.StatusCancelled, workflowRun(loadRun().ActionRunID).Status)
 
 		MakeRequest(t, NewRequest(t, "GET", issuePath+"/agent_runs").AddTokenAuth(readerToken), http.StatusOK)
 		page := session.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/user2/task-agent/issues/%d", created.Index)), http.StatusOK).Body.String()

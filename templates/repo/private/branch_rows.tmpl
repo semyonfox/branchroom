@@ -1,0 +1,17 @@
+{{if .Branches}}
+	<div class="flex-divided-list items-with-main tw-mt-2">
+		{{range .Branches}}
+			<div class="item tw-items-center">
+				<div class="item-main">
+					<a class="branch-name tw-break-anywhere" href="{{$.Hidden.Link}}/src/branch/{{PathEscapeSegments .Name}}">{{.Name}}</a>
+					<div class="item-body">{{DateUtils.TimeSince .CommitTime}}</div>
+				</div>
+				<div class="item-trailing">
+					<a class="ui tiny button" href="{{$.Hidden.Link}}/compare/{{PathEscapeSegments $.Hidden.DefaultBranch}}...{{PathEscapeSegments .Name}}">{{ctx.Locale.Tr "repo.private.new_pull"}}</a>
+				</div>
+			</div>
+		{{end}}
+	</div>
+{{else}}
+	<p class="tw-mt-2 tw-text-text-light">{{ctx.Locale.Tr "repo.private.no_branches"}} <code>git push origin HEAD:private/{{.Name}}/my-change</code></p>
+{{end}}

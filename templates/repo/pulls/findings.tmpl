@@ -1,0 +1,37 @@
+<div id="findings" class="tw-my-4 flex-relaxed-list">
+	{{range $group := .FindingGroups}}
+		<details class="findings-group" {{if $group.NumOpen}}open{{end}}>
+			<summary>
+				{{svg "octicon-chevron-right" 14}}
+				<strong>{{$group.Source}}</strong>
+				{{if $group.NumOpen}}
+					<span class="ui small label">{{$group.NumOpen}}</span>
+				{{else}}
+					{{ctx.Locale.Tr "repo.findings.none"}}
+				{{end}}
+				<span class="tw-text-text-light">
+					{{ctx.Locale.Tr "repo.findings.reported_by" $group.Reporter.GetDisplayName}}
+					{{if $group.Outdated}}· {{ctx.Locale.Tr "repo.findings.outdated" (ShortSha $group.Outdated)}}{{end}}
+				</span>
+			</summary>
+			{{range $file := $group.Files}}
+				<div class="findings-file">{{if $file.Path}}{{$file.Path}}{{else}}{{ctx.Locale.Tr "repo.findings.no_file"}}{{end}}</div>
+				{{range $file.Items}}
+					{{template "repo/diff/finding" dict "finding" .Finding "link" .Link}}
+				{{end}}
+			{{end}}
+			{{if $group.NumHidden}}
+				<div class="findings-file">{{ctx.Locale.TrN $group.NumHidden "repo.findings.more_1" "repo.findings.more_n" $group.NumHidden}}</div>
+			{{end}}
+			{{if $group.Dismissed}}
+				<details class="findings-dismissed">
+					<summary>{{svg "octicon-chevron-right" 14}} {{ctx.Locale.TrN (len $group.Dismissed) "repo.findings.dismissed_1" "repo.findings.dismissed_n" (len $group.Dismissed)}}</summary>
+					{{range $group.Dismissed}}
+						<div class="findings-file">{{.Path}}</div>
+						{{template "repo/diff/finding" dict "finding" .Finding "link" .Link}}
+					{{end}}
+				</details>
+			{{end}}
+		</details>
+	{{end}}
+</div>

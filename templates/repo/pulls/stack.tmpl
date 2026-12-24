@@ -7,7 +7,10 @@
 			<a class="flex-text-inline muted tw-break-anywhere" href="{{.Issue.Link}}">{{svg "octicon-arrow-left"}} #{{.Issue.Index}} {{.Issue.Title}}</a>
 			<div class="flex-left-right tw-flex-wrap tw-my-4">
 				<h1 class="flex-text-block tw-m-0">{{svg "octicon-stack" 24}} {{.Title}}</h1>
-				<a class="flex-text-inline muted" href="{{.Issue.Link}}/stack.md">{{svg "octicon-markdown"}} {{ctx.Locale.Tr "repo.issues.view_markdown"}}</a>
+				<div class="flex-text-block tw-flex-wrap">
+					{{if .CanSendStack}}<button type="button" class="ui small button link-action" data-url="{{.RepoLink}}/pull/{{.Issue.Index}}/stack/github">{{svg "octicon-mark-github"}} {{ctx.Locale.Tr "repo.pulls.stack.github.send"}}</button>{{end}}
+					<a class="flex-text-inline muted" href="{{.Issue.Link}}/stack.md">{{svg "octicon-markdown"}} {{ctx.Locale.Tr "repo.issues.view_markdown"}}</a>
+				</div>
 			</div>
 			{{if .StackPartial}}<p class="ui warning message">{{ctx.Locale.Tr "repo.pulls.stack.partial"}}</p>{{end}}
 			{{if .StackLayers}}

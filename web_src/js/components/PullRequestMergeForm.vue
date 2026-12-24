@@ -36,6 +36,7 @@ type MergeForm = {
   textCancel: string,
   textCmdInstructions: string,
   textCmdMergeHint: string,
+  textMergeBelow?: string, // the pull requests GitHub merges with this one
   textMergeBlocked: string,
   textMergeCommitId: string,
   textMergeTitle: string,
@@ -123,6 +124,10 @@ async function toggleActionForm(show: boolean) {
       <input type="hidden" name="force_merge" :value="forceMerge">
 
       <p class="tw-break-anywhere">{{ mergeForm.textMergeTarget }} <code>{{ mergeForm.baseBranch }}</code></p>
+      <template v-if="mergeForm.textMergeBelow">
+        <p>{{ mergeForm.textMergeBelow }}</p>
+        <input type="hidden" name="merge_below" value="true">
+      </template>
       <template v-if="!queue && !mergeStyleDetail.hideMergeMessageTexts">
         <div class="field">
           <input type="text" name="merge_title_field" :aria-label="mergeForm.textMergeTitle" :value="mergeStyleDetail.mergeTitleFieldText">

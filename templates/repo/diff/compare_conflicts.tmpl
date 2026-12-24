@@ -1,0 +1,11 @@
+{{if .CompareHasConflicts}}
+	<div class="ui warning message">
+		<strong>{{ctx.Locale.Tr "repo.pulls.conflicts.compare_title"}}</strong>
+		{{if .CompareConflictedFiles}}
+			<p>{{ctx.Locale.Tr "repo.pulls.conflicts.compare_files"}}</p>
+			<ul>{{range .CompareConflictedFiles}}<li class="tw-font-mono tw-break-anywhere">{{.}}</li>{{end}}</ul>
+			{{if eq (len .CompareConflictedFiles) 10}}<p>{{ctx.Locale.Tr "repo.pulls.conflicts.compare_more" 10}}</p>{{end}}
+		{{end}}
+		<p>{{ctx.Locale.Tr "repo.pulls.conflicts.compare_help"}}</p>
+	</div>
+{{end}}

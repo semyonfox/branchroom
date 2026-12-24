@@ -9,6 +9,7 @@
 					{{if not .User.IsTypeBot}}
 						<button type="button" class="ui primary compact tiny basic button link-action" data-url="{{.Link}}/impersonate">{{ctx.Locale.Tr "admin.users.impersonate"}}</button>
 					{{end}}
+					<a class="ui compact tiny basic button" href="{{.Link}}/leaving">{{ctx.Locale.Tr "admin.users.leaving"}}</a>
 					<a class="ui primary compact tiny button" href="{{.Link}}/edit">{{ctx.Locale.Tr "admin.users.edit"}}</a>
 				</span>
 			</h4>

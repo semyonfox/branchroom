@@ -8,7 +8,7 @@ import {registerGlobalInitFunc, registerGlobalSelectorFunc} from '../modules/obs
 import {initAvatarUploader} from './comp/Cropper.ts';
 import {initCompSearchRepoBox} from './comp/SearchRepoBox.ts';
 import {initRepoSwitcher} from './repo-switcher.ts';
-import {initRunnerGroupForm} from './comp/RunnerGroupForm.ts';
+import {initRunnerGroupForm, initRunnerGroupRequiredForm} from './comp/RunnerGroupForm.ts';
 import {initScopedWorkflowRequired} from './comp/ScopedWorkflows.ts';
 
 const {appUrl, appSubUrl} = window.config;
@@ -68,6 +68,7 @@ export function initGlobalComponent() {
   registerGlobalInitFunc('initSearchRepoBox', initCompSearchRepoBox);
   registerGlobalInitFunc('initRepoSwitcher', initRepoSwitcher);
   registerGlobalInitFunc('initRunnerGroupForm', initRunnerGroupForm);
+  registerGlobalInitFunc('initRunnerGroupRequiredForm', initRunnerGroupRequiredForm);
   registerGlobalInitFunc('initScopedWorkflowRequired', initScopedWorkflowRequired);
 }
 

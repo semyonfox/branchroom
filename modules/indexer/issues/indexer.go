@@ -13,6 +13,7 @@ import (
 	"time"
 
 	db_model "gitea.dev/models/db"
+	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/graceful"
 	"gitea.dev/modules/indexer"
@@ -276,7 +277,17 @@ const (
 func SearchIssues(ctx context.Context, opts *SearchOptions) ([]int64, int64, error) {
 	ix := *globalIndexer.Load()
 
-	if opts.Keyword == "" || opts.IsKeywordNumeric() || opts.PullChecks != "" || opts.PullReview != "" || len(opts.Priorities) > 0 {
+	if opts.IsQuestion.Has() && !opts.IsQuestion.Value() {
+		hasQuestions, err := issues_model.HasQuestions(ctx)
+		if err != nil {
+			return nil, 0, err
+		}
+		if !hasQuestions { // nothing to leave out, so the search engine can be used
+			opts = opts.Copy(func(o *SearchOptions) { o.IsQuestion = nil })
+		}
+	}
+
+	if opts.Keyword == "" || opts.IsKeywordNumeric() || opts.PullChecks != "" || opts.PullReview != "" || len(opts.Priorities) > 0 || opts.IsQuestion.Has() {
 		// This is a conservative shortcut.
 		// If the keyword is empty or an integer, db has better (at least not worse) performance to filter issues.
 		// When the keyword is empty, it tends to listing rather than searching issues.

@@ -4,6 +4,7 @@
 package inbox
 
 import (
+	"context"
 	"testing"
 
 	branchroom_model "gitea.dev/models/branchroom"
@@ -11,7 +12,11 @@ import (
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/unittest"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/commitstatus"
+	"gitea.dev/modules/setting"
+	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/translation"
 	pull_service "gitea.dev/services/pull"
 
 	_ "gitea.dev/models"
@@ -21,27 +26,27 @@ import (
 )
 
 func TestBlockedReason(t *testing.T) {
-	r := &pull_service.Readiness{ChecksState: commitstatus.CommitStatusFailure, ReviewDecision: issues_model.PullReviewChangesRequested, Blockers: []pull_service.ReadinessBlocker{pull_service.BlockerChecksFailing, pull_service.BlockerChangesRequested, pull_service.BlockerConflict}, Deciding: []*git_model.CommitStatus{{Context: "test / test (pull_request)", State: commitstatus.CommitStatusFailure, TargetURL: "https://example.org/log"}}}
-	reason, action := blockedReason(r, "https://example.org/pull")
-	assert.Equal(t, "Checks failing: test / test (pull_request). Changes requested. Merge conflict", reason)
-	assert.Equal(t, "Open log", action.Label)
-	assert.Equal(t, "https://example.org/log", action.URL)
-	reason, action = blockedReason(&pull_service.Readiness{
-		ChecksState: commitstatus.CommitStatusPending, Blockers: []pull_service.ReadinessBlocker{pull_service.BlockerChecksPending},
-		Deciding: []*git_model.CommitStatus{
-			{Context: "lint", State: commitstatus.CommitStatusSuccess},
-			{Context: "build", State: commitstatus.CommitStatusPending},
-		},
-		MissingChecks: []string{"e2e 1", "e2e 2", "e2e 3", "e2e 4", "e2e 5"},
-	}, "https://example.org/pull")
-	assert.Equal(t, "Checks pending: build. No result yet from e2e 1, e2e 2, e2e 3 and 2 more", reason)
-	assert.Equal(t, "https://example.org/pull", action.URL)
-	reason, _ = blockedReason(&pull_service.Readiness{}, "")
-	assert.Empty(t, reason)
+	translation.InitLocales(t.Context())
+	require.NoError(t, unittest.PrepareTestDatabase())
+	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 1})
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
+	require.NoError(t, pr.LoadIssue(t.Context()))
+	failing := []*git_model.CommitStatus{{RepoID: 1, Context: "lint", State: commitstatus.CommitStatusFailure, TargetURL: "https://example.org/log"}}
+	reason, action, err := blockedReason(t.Context(), translation.NewLocale("en-US"), doer, pr, &pull_service.Readiness{ChecksState: commitstatus.CommitStatusFailure, Statuses: failing, Deciding: failing}, "https://example.org/pull")
+	require.NoError(t, err)
+	assert.Equal(t, "lint failed. This does not block merging.", reason)
+	assert.Equal(t, api.InboxAction{Label: "Open log", URL: "https://example.org/log"}, action)
+	reason, _, err = blockedReason(t.Context(), translation.NewLocale("en-US"), doer, pr, &pull_service.Readiness{WaitingFor: []string{"niamh"}}, "")
+	require.NoError(t, err)
+	assert.Empty(t, reason, "waiting for somebody else's review is not the author's problem")
 }
 
 func TestMain(m *testing.M) {
-	unittest.MainTest(m)
+	unittest.MainTest(m, &unittest.TestOptions{SetUp: func() error {
+		setting.Langs, setting.Names = []string{"en-US"}, []string{"English"}
+		translation.InitLocales(context.Background())
+		return nil
+	}})
 }
 
 func TestAgentActivity(t *testing.T) {
@@ -56,7 +61,7 @@ func TestAgentActivity(t *testing.T) {
 	comment := &issues_model.Comment{IssueID: 3, Type: issues_model.CommentTypeComment}
 	require.NoError(t, db.Insert(ctx, comment))
 	require.NoError(t, db.Insert(ctx, &branchroom_model.AgentAction{Kind: "comment", TargetID: comment.ID, Agent: "triage-agent"}))
-	activities, err := loadAgents(ctx, []int64{1, 2, 3}, 0)
+	activities, err := loadAgents(ctx, translation.NewLocale("en-US"), []int64{1, 2, 3}, 0)
 	require.NoError(t, err)
 	assert.Equal(t, "author-agent", activities[1].author.Agent)
 	assert.Equal(t, "triage-agent updated labels", activities[1].event)
@@ -82,7 +87,7 @@ func TestAgentActivity(t *testing.T) {
 func TestTriageReason(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 	require.NoError(t, db.Insert(t.Context(), &issues_model.Review{IssueID: 1, ReviewerID: 2, Type: issues_model.ReviewTypeRequest}))
-	reason, err := triageReason(t.Context(), 1)
+	reason, err := triageReason(t.Context(), translation.NewLocale("en-US"), 1)
 	require.NoError(t, err)
 	assert.Equal(t, "Review requested from user2.", reason)
 }

@@ -34,6 +34,7 @@ type NewIssueOptions struct {
 	ProjectIDs  []int64
 	ParentIndex int64
 	TaskMeta    issues_model.IssueTaskMeta
+	IsQuestion  bool
 }
 
 // NewIssue creates new issue with labels for repository.
@@ -59,6 +60,9 @@ func NewIssue(ctx context.Context, repo *repo_model.Repository, perm access_mode
 			return err
 		}
 	}
+	if opts.IsQuestion && !QuestionsEnabled(ctx, repo) {
+		return errQuestionsDisabled
+	}
 
 	assigneeCommentMap := make(map[int64]*issues_model.Comment)
 	assignees := make(map[int64]*user_model.User)
@@ -83,6 +87,11 @@ func NewIssue(ctx context.Context, repo *repo_model.Repository, perm access_mode
 		if !opts.TaskMeta.IsEmpty() {
 			opts.TaskMeta.IssueID = issue.ID
 			if err := issues_model.UpsertIssueTaskMeta(ctx, &opts.TaskMeta); err != nil {
+				return err
+			}
+		}
+		if opts.IsQuestion {
+			if err := issues_model.SetIssueIsQuestion(ctx, issue, true); err != nil {
 				return err
 			}
 		}
@@ -140,6 +149,9 @@ func ChangeTitle(ctx context.Context, issue *issues_model.Issue, doer *user_mode
 
 	if oldTitle == title {
 		return nil
+	}
+	if err := repo_model.CheckGitHubActor(ctx, issue.RepoID, doer.ID); err != nil {
+		return err
 	}
 
 	if err := issue.LoadRepo(ctx); err != nil {
@@ -301,6 +313,7 @@ func deleteIssue(ctx context.Context, issue *issues_model.Issue) ([]string, erro
 			&issues_model.IssueSubIssue{ChildID: issue.ID},
 			&issues_model.IssueTaskMeta{IssueID: issue.ID},
 			&issues_model.IssueFieldValue{IssueID: issue.ID},
+			&issues_model.Question{IssueID: issue.ID},
 		); err != nil {
 			return nil, err
 		}

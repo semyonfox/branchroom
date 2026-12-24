@@ -59,6 +59,21 @@ func TestSearchRepo(t *testing.T) {
 		}
 	})
 
+	t.Run("PrivateAcrossRepositories", func(t *testing.T) {
+		private := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 2, IsPrivate: true})
+		require.NoError(t, git.ForceFastImport(t.Context(), private.CodeStorageRepo(), []git.FastImportCommand{{Ref: "refs/heads/" + private.DefaultBranch, Files: []git.FastImportFile{{Path: "tides.txt", Content: "lowwatermark\n"}}}}))
+		code_indexer.UpdateRepoIndexer(private)
+		const search = "/explore/code?q=lowwatermark"
+		found := NewHTMLParser(t, loginUser(t, "user2").MakeRequest(t, NewRequest(t, "GET", search), http.StatusOK).Body).doc.Find(".repo-search-result")
+		assert.Equal(t, 1, found.Length())
+		assert.Contains(t, found.Find("span.file .label").Text(), private.DefaultBranch)
+		for _, outsider := range []*TestSession{nil, loginUser(t, "user5")} {
+			body := outsider.MakeRequest(t, NewRequest(t, "GET", search), http.StatusOK).Body.String()
+			assert.NotContains(t, body, private.FullName())
+			assert.NotContains(t, body, "tides.txt")
+		}
+	})
+
 	doc := testSearch(t, "/user2/repo1/search?q=Description&page=1&search_mode=regexp&l=Go", []string{"README.md"})
 	assert.Zero(t, doc.doc.Find(`form input[name="search_mode"]`).Length())
 	languageLink, exists := doc.doc.Find("a.label").First().Attr("href")

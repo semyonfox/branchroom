@@ -2,6 +2,7 @@
 	<h4 class="ui top attached header">{{ctx.Locale.Tr "actions.runners.add.title"}}</h4>
 	<div class="ui attached segment">
 		<p>{{ctx.Locale.Tr "actions.runners.add.intro" .RunnerVersion}}</p>
+		{{if .RunnerAddGroup}}<p>{{ctx.Locale.Tr "actions.runners.add.group" .RunnerAddGroup.Name}}</p>{{end}}
 		<div class="ui warning message">
 			<div class="header">{{ctx.Locale.Tr "actions.runners.add.untrusted_title"}}</div>
 			<p>{{ctx.Locale.Tr "actions.runners.add.untrusted_desc"}}</p>
@@ -9,6 +10,7 @@
 		</div>
 		{{if not .RunnerAddToken}}
 			<form method="post" action="{{.Link}}">
+				{{if .RunnerAddGroup}}<input type="hidden" name="group" value="{{.RunnerAddGroup.ID}}">{{end}}
 				<button type="submit" class="ui primary button">{{ctx.Locale.Tr "actions.runners.add.create_token"}}</button>
 			</form>
 			<p class="help tw-mt-2">{{ctx.Locale.Tr "actions.runners.add.create_token_desc"}}</p>

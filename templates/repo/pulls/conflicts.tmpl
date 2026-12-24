@@ -1,0 +1,56 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository">
+	{{template "repo/header" .}}
+	<div class="ui container fluid padded">
+		{{template "base/alert" .}}
+		<a class="flex-text-inline muted tw-break-anywhere" href="{{.Issue.Link}}">{{svg "octicon-arrow-left"}} #{{.Issue.Index}} {{.Issue.Title}}</a>
+		<h1 class="tw-my-4">{{.Title}}</h1>
+		{{if .ConflictReasons}}
+			<div class="ui warning message">
+				<p>{{ctx.Locale.Tr "repo.pulls.conflicts.refused"}}</p>
+				<ul>{{range .ConflictReasons}}<li class="tw-break-anywhere">{{.}}</li>{{end}}</ul>
+			</div>
+			<a class="ui button" href="{{.Issue.Link}}#pull-conflict-help">{{ctx.Locale.Tr "repo.pulls.conflict_help_title"}}</a>
+		{{else}}
+			<p class="tw-break-anywhere">{{ctx.Locale.Tr "repo.pulls.conflicts.intro" .HeadTarget .BaseTarget}}</p>
+			<div class="forge-conflicts" data-global-init="initRepoPullConflicts"
+				data-url="{{.Issue.Link}}/conflicts"
+				data-head-commit-id="{{.Conflicts.HeadCommitID}}"
+				data-base-commit-id="{{.Conflicts.BaseCommitID}}"
+				data-files="{{JsonUtils.EncodeToString .ConflictEditorFiles}}"
+				data-text-from-ours="{{ctx.Locale.Tr "repo.pulls.conflicts.from" .HeadTarget}}"
+				data-text-from-theirs="{{ctx.Locale.Tr "repo.pulls.conflicts.from" .BaseTarget}}"
+				data-text-keep-ours="{{ctx.Locale.Tr "repo.pulls.conflicts.keep" .HeadTarget}}"
+				data-text-keep-theirs="{{ctx.Locale.Tr "repo.pulls.conflicts.keep" .BaseTarget}}"
+				data-text-keep-both="{{ctx.Locale.Tr "repo.pulls.conflicts.keep_both"}}"
+				data-text-keep-edit="{{ctx.Locale.Tr "repo.pulls.conflicts.keep_edit"}}"
+				data-text-number="{{ctx.Locale.Tr "repo.pulls.conflicts.number"}}"
+				data-text-no-lines="{{ctx.Locale.Tr "repo.pulls.conflicts.no_lines"}}"
+				data-text-left-0="{{ctx.Locale.Tr "repo.pulls.conflicts.left_0"}}"
+				data-text-left-1="{{ctx.Locale.Tr "repo.pulls.conflicts.left_1"}}"
+				data-text-left-n="{{ctx.Locale.Tr "repo.pulls.conflicts.left_n"}}"
+			>
+				<div class="forge-conflicts-bar">
+					<strong class="forge-conflicts-left" role="status"></strong>
+					<div class="flex-text-block tw-flex-wrap">
+						<button type="button" class="ui small basic button forge-conflicts-next" disabled>{{svg "octicon-arrow-down"}} {{ctx.Locale.Tr "repo.pulls.conflicts.next"}}</button>
+						<a class="ui small button" href="{{.Issue.Link}}">{{ctx.Locale.Tr "cancel"}}</a>
+						<button type="button" class="ui small primary button forge-conflicts-commit" disabled>{{ctx.Locale.Tr "repo.pulls.conflicts.commit"}}</button>
+					</div>
+					<div class="ui error message forge-conflicts-error tw-hidden" role="alert"></div>
+				</div>
+				{{range .ConflictEditorFiles}}
+					<section class="forge-conflicts-file" aria-label="{{.Path}}">
+						<div class="forge-conflicts-file-header">
+							<h2 class="tw-font-mono tw-break-anywhere">{{.Path}}</h2>
+							<span class="forge-conflicts-file-left tw-text-text-light"></span>
+							<button type="button" class="ui mini basic button forge-conflicts-undo" disabled aria-label="{{ctx.Locale.Tr "repo.pulls.conflicts.undo_in" .Path}}">{{svg "octicon-undo"}} {{ctx.Locale.Tr "repo.pulls.conflicts.undo"}}</button>
+						</div>
+						<div class="code-editor-container forge-conflicts-editor"><div class="editor-loading">{{ctx.Locale.Tr "loading"}}</div></div>
+					</section>
+				{{end}}
+			</div>
+		{{end}}
+	</div>
+</div>
+{{template "base/footer" .}}

@@ -631,7 +631,7 @@ func describePendingJobDetail(ctx *context_module.Context, current *actions_mode
 			log.Error("FindRunnersForRepo for job %d: %v", current.ID, err)
 			return ""
 		}
-		if detail := runners.Describe(ctx.Locale, current.RunsOnGroup, current.RunsOn, current.RunsOnDisplay()); detail != "" {
+		if detail := runners.Describe(ctx.Locale, current.RunsOnGroup, current.RunsOn, current.RunsOnDisplay(), ctx.Repo.Permission.CanWrite(unit.TypeActions)); detail != "" {
 			return detail
 		}
 		return ctx.Locale.TrString("actions.runs.waiting_for_available_runner")

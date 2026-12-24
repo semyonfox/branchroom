@@ -718,11 +718,11 @@ func TestBranchroomSmartHTTPWriteGateway(t *testing.T) {
 
 			_, stderr, pushErr := gitcmd.NewCommand("push", "origin").AddDynamicArguments("HEAD:"+firstRef, "HEAD:"+secondRef).WithDir(secretClone).RunStdString(t.Context())
 			require.Error(t, pushErr)
-			assert.Contains(t, stderr, "AWS access key in .env")
+			assert.Contains(t, stderr, "AWS access key in .env:1, commit")
 
 			t.Run("notice save fails", func(t *testing.T) {
 				failSecretBypassNoticeWrites(t)
-				_, stderr, err := gitcmd.NewCommand("push", "-o", "secret_scanning.allow=true", "origin").
+				_, stderr, err := gitcmd.NewCommand("push", "-o", "secret_scanning.allow=a test key", "origin").
 					AddDynamicArguments("HEAD:"+firstRef, "HEAD:"+secondRef).WithDir(secretClone).RunStdString(t.Context())
 				require.Error(t, err)
 				assert.Contains(t, stderr, "Cearta receive denied")
@@ -730,7 +730,7 @@ func TestBranchroomSmartHTTPWriteGateway(t *testing.T) {
 				assert.False(t, git.IsReferenceExist(t.Context(), restricted, secondRef))
 			})
 
-			pushErr = gitcmd.NewCommand("push", "-o", "secret_scanning.allow=true", "origin").
+			pushErr = gitcmd.NewCommand("push", "-o", "secret_scanning.allow=a test key", "origin").
 				AddDynamicArguments("HEAD:"+firstRef, "HEAD:"+secondRef).WithDir(secretClone).RunWithStderr(t.Context())
 			require.NoError(t, pushErr)
 			assert.Equal(t, commit, branchroomObjectID(t, restricted, firstRef))
@@ -742,7 +742,7 @@ func TestBranchroomSmartHTTPWriteGateway(t *testing.T) {
 			for _, notice := range notices {
 				if strings.Contains(notice.Description, ordinaryWriter.Name+" bypassed secret push protection on "+repository.FullName()) {
 					bypassCount++
-					assert.Contains(t, notice.Description, "AWS access key in .env (AKIAP7DR********)")
+					assert.Contains(t, notice.Description, "AWS access key in .env:1 (AKIAP7DR********)")
 				}
 			}
 			assert.Equal(t, 1, bypassCount)
@@ -758,7 +758,7 @@ func TestBranchroomSmartHTTPWriteGateway(t *testing.T) {
 
 			func() {
 				defer test.MockVariableValue(&setting.SecretScanning.AllowBypass, false)()
-				_, stderr, err := gitcmd.NewCommand("push", "-o", "secret_scanning.allow=true", "origin").
+				_, stderr, err := gitcmd.NewCommand("push", "-o", "secret_scanning.allow=a test key", "origin").
 					AddDynamicArguments("HEAD:" + ref).WithDir(clone).RunStdString(t.Context())
 				require.Error(t, err, "restricted push should be rejected")
 				assert.Contains(t, stderr, "secret scan exceeded its size limit")
@@ -766,7 +766,7 @@ func TestBranchroomSmartHTTPWriteGateway(t *testing.T) {
 			}()
 
 			defer test.MockVariableValue(&setting.SecretScanning.AllowBypass, true)()
-			require.NoError(t, gitcmd.NewCommand("push", "-o", "secret_scanning.allow=true", "origin").
+			require.NoError(t, gitcmd.NewCommand("push", "-o", "secret_scanning.allow=a test key", "origin").
 				AddDynamicArguments("HEAD:"+ref).WithDir(clone).RunWithStderr(t.Context()))
 			assert.Equal(t, commit, branchroomObjectID(t, restricted, ref))
 			notices, err := system_model.Notices(t.Context(), 1, 50)

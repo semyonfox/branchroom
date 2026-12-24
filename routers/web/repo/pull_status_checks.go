@@ -12,6 +12,7 @@ import (
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
+	"gitea.dev/models/unit"
 	actions_module "gitea.dev/modules/actions"
 	"gitea.dev/modules/base"
 	"gitea.dev/modules/commitstatus"
@@ -219,7 +220,7 @@ func (d *pullCommitStatusCheckData) explainWaitingChecks(ctx *context.Context, c
 			if job == nil || job.IsReusableCaller {
 				continue
 			}
-			if detail := runners.Describe(ctx.Locale, job.RunsOnGroup, job.RunsOn, job.RunsOnDisplay()); detail != "" {
+			if detail := runners.Describe(ctx.Locale, job.RunsOnGroup, job.RunsOn, job.RunsOnDisplay(), ctx.Repo.Permission.CanWrite(unit.TypeActions)); detail != "" {
 				check.StatusDescription = detail
 			}
 		}

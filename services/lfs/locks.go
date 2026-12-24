@@ -125,10 +125,17 @@ func PostLockHandler(ctx *context.Context) {
 
 	ctx.Resp.Header().Set("Content-Type", lfs_module.MediaType)
 
-	var req api.LFSLockRequest
+	var req struct {
+		api.LFSLockRequest
+		Ref *lfs_module.Reference `json:"ref"`
+	}
 	if err := decodeJSON(ctx.Req, &req); err != nil {
 		log.Warn("Failed to decode lock request as json. Error: %v", err)
 		writeStatus(ctx, http.StatusBadRequest)
+		return
+	}
+	if isPrivateRef(ctx, repository, req.Ref) {
+		writeStatusMessage(ctx, http.StatusUnprocessableEntity, "Files on private branches can't be locked, everyone would see their names.")
 		return
 	}
 

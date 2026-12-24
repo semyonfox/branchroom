@@ -89,12 +89,12 @@ func (reviews ReviewList) LoadIssues(ctx context.Context) error {
 // FindReviewOptions represent possible filters to find reviews
 type FindReviewOptions struct {
 	db.ListOptions
-	Types        []ReviewType
-	IssueID      int64
-	ReviewerID   int64
-	OfficialOnly bool
+	Types          []ReviewType
+	IssueID        int64
+	ReviewerID     int64
+	OfficialOnly   bool
 	PersonsOwnOnly bool
-	Dismissed    optional.Option[bool]
+	Dismissed      optional.Option[bool]
 
 	Doer              *user_model.User
 	HideOthersPending bool // pending reviews are only visible to their reviewer and site admins

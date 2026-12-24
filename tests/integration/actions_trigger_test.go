@@ -1914,3 +1914,38 @@ func hasSkippedCommitStatus(t *testing.T, repoID int64, sha, eventSuffix string)
 	}
 	return false
 }
+
+func TestLostPullRequestEventGetsOneRun(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
+		user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+		token := getTokenForLoggedInUser(t, loginUser(t, user2.Name), auth_model.AccessTokenScopeWriteRepository, auth_model.AccessTokenScopeWriteUser)
+		repo := createActionsTestRepo(t, token, "lost-pull-event", false)
+		createWorkflowFile(t, token, user2.Name, repo.Name, ".gitea/workflows/pull.yml", getWorkflowCreateFileOptions(user2, "main", "add workflow", `on: pull_request
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps: [{run: echo}]
+`))
+		opts := getWorkflowCreateFileOptions(user2, "main", "change", "change")
+		opts.NewBranchName = "change"
+		createWorkflowFile(t, token, user2.Name, repo.Name, "change.txt", opts)
+		pull := DecodeJSON(t, MakeRequest(t, NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/%s/pulls", repo.FullName), &api.CreatePullRequestOption{Head: "change", Base: "main", Title: "change"}).AddTokenAuth(token), http.StatusCreated), &api.PullRequest{})
+
+		// a restart between saving the pull request and handling its event leaves the push comment and no run
+		run := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{RepoID: repo.ID})
+		require.NoError(t, db.DeleteBeans(t.Context(), &actions_model.ActionRunJob{RunID: run.ID}, &actions_model.ActionRunAttempt{RunID: run.ID}, &actions_model.ActionRun{ID: run.ID}))
+		issueID := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{BaseRepoID: repo.ID, Index: pull.Index}).IssueID
+		aged, err := db.GetEngine(t.Context()).Table("comment").Where("issue_id = ? AND type = ?", issueID, issues_model.CommentTypePullRequestPush).
+			Update(map[string]any{"created_unix": time.Now().Add(-5 * time.Minute).Unix()})
+		require.NoError(t, err)
+		require.EqualValues(t, 1, aged)
+
+		for range 2 {
+			require.NoError(t, actions_service.StartMissingPullRuns(t.Context()))
+		}
+		started := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{RepoID: repo.ID})
+		unittest.AssertCount(t, &actions_model.ActionRun{RepoID: repo.ID}, 1)
+		assert.Equal(t, run.CommitSHA, started.CommitSHA)
+		assert.Equal(t, run.Event, started.Event)
+	})
+}

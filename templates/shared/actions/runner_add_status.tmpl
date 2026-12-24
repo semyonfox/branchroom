@@ -9,5 +9,8 @@
 		<span class="flex-text-inline">{{svg "octicon-clock" 16}}<span>{{ctx.Locale.Tr "actions.runners.add.state.registered" .RunnerAddRunnerLink .RunnerAddRunner.Name}}</span></span>
 	{{else if eq .RunnerAddState "online"}}
 		<span class="flex-text-inline tw-text-green">{{svg "octicon-check-circle-fill" 16}}<span>{{ctx.Locale.Tr "actions.runners.add.state.online" .RunnerAddRunnerLink .RunnerAddRunner.Name}}</span></span>
+		{{if .RunnerAddRunner.AgentLabels}}
+		<div class="flex-text-block tw-flex-wrap tw-mt-2">{{ctx.Locale.Tr "actions.runners.add.state.labels"}} {{range $label := .RunnerAddRunner.AgentLabels}}<span class="ui label">{{$label}}</span>{{end}}</div>
+		{{end}}
 	{{end}}
 </div>

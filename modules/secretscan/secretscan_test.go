@@ -49,25 +49,27 @@ func TestPatch(t *testing.T) {
 	}, "\n")
 	findings, err := Patch(strings.NewReader(patch), 5)
 	require.NoError(t, err)
-	assert.Equal(t, []Finding{{Commit: "aaa", Path: ".env", Kind: "AWS access key", Redacted: "AKIAQ3EG********"}}, findings)
+	assert.Equal(t, []Finding{{Commit: "aaa", Path: ".env", Line: 1, Kind: "AWS access key", Redacted: "AKIAQ3EG********"}}, findings)
 
 	inherited := "AKIA" + "P7DRA5GK4GL3TX7D"
 	for _, tc := range []struct {
 		name, patch string
+		line        int
 	}{
-		{"HeaderLookalike", "--- a/.env\n+++ b/.env\n@@ -0,0 +1 @@\n+++ " + key + "\n"},
-		{"CombinedMergeResolution", "--- a/.env\n+++ b/.env\n@@@ -1 -1 +1,2 @@@\n- left\n -right\n+ " + inherited + "\n++" + key + "\n"},
+		{"SecondHunk", "--- a/.env\n+++ b/.env\n@@ -1 +1,2 @@\n-a\n+b\n+c\n@@ -40,2 +41,2 @@ section\n-d\n-e\n+f\n+" + key + "\n", 42},
+		{"HeaderLookalike", "--- a/.env\n+++ b/.env\n@@ -0,0 +1 @@\n+++ " + key + "\n", 1},
+		{"CombinedMergeResolution", "--- a/.env\n+++ b/.env\n@@@ -1 -1 +1,2 @@@\n- left\n -right\n+ " + inherited + "\n++" + key + "\n", 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			findings, err := Patch(strings.NewReader("commit:aaa\n"+tc.patch), 5)
 			require.NoError(t, err)
-			assert.Equal(t, []Finding{{Commit: "aaa", Path: ".env", Kind: "AWS access key", Redacted: "AKIAQ3EG********"}}, findings)
+			assert.Equal(t, []Finding{{Commit: "aaa", Path: ".env", Line: tc.line, Kind: "AWS access key", Redacted: "AKIAQ3EG********"}}, findings)
 		})
 	}
 
 	findings, err = Patch(strings.NewReader("commit:aaa\n--- /dev/null\n+++ \"b/caf\\303\\251 key.env\"\t\n@@ -0,0 +1 @@\n+"+key+"\n"), 5)
 	require.NoError(t, err)
-	assert.Equal(t, []Finding{{Commit: "aaa", Path: "café key.env", Kind: "AWS access key", Redacted: "AKIAQ3EG********"}}, findings)
+	assert.Equal(t, []Finding{{Commit: "aaa", Path: "café key.env", Line: 1, Kind: "AWS access key", Redacted: "AKIAQ3EG********"}}, findings)
 }
 
 func TestCustomPatterns(t *testing.T) {
@@ -77,8 +79,8 @@ func TestCustomPatterns(t *testing.T) {
 	findings, err := scanner.Patch(strings.NewReader("commit:aaa\n+++ b/.env\n@@ -0,0 +1,2 @@\n+TOKEN="+token+"\n+tiny_12"), 5)
 	require.NoError(t, err)
 	assert.Equal(t, []Finding{
-		{Commit: "aaa", Path: ".env", Kind: "internal", Redacted: "company_********"},
-		{Commit: "aaa", Path: ".env", Kind: "short", Redacted: "*******"},
+		{Commit: "aaa", Path: ".env", Line: 1, Kind: "internal", Redacted: "company_********"},
+		{Commit: "aaa", Path: ".env", Line: 2, Kind: "short", Redacted: "*******"},
 	}, findings)
 	kind, _ := scanner.Line("ghp_" + strings.Repeat("a1B2", 9))
 	assert.Equal(t, "GitHub token", kind)
@@ -129,9 +131,9 @@ Binary files differ
 	require.NoError(t, err)
 	assert.Equal(t, []string{"222", "111", "222", "666", "111", "555"}, reads)
 	assert.Equal(t, []Finding{
-		{Commit: "aaa", Path: "after\tfile", Kind: "AWS access key", Redacted: "AKIAP7DR********"},
-		{Commit: "aaa", Path: "new\tfile", Kind: "AWS access key", Redacted: "AKIAQ3EG********"},
-		{Commit: "aaa", Path: "new\tfile", Kind: "AWS access key", Redacted: "AKIAP7DR********"},
-		{Commit: "aaa", Path: "merged.env", Kind: "AWS access key", Redacted: "AKIAK7DR********"},
+		{Commit: "aaa", Path: "after\tfile", Line: 2, Kind: "AWS access key", Redacted: "AKIAP7DR********"},
+		{Commit: "aaa", Path: "new\tfile", Line: 1, Kind: "AWS access key", Redacted: "AKIAQ3EG********"},
+		{Commit: "aaa", Path: "new\tfile", Line: 2, Kind: "AWS access key", Redacted: "AKIAP7DR********"},
+		{Commit: "aaa", Path: "merged.env", Line: 3, Kind: "AWS access key", Redacted: "AKIAK7DR********"},
 	}, findings)
 }

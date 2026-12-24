@@ -26,7 +26,7 @@
 					<div class="item-main">
 						<details>
 							{{$agent := index $.TokenAgents $token.ID}}
-							<summary><span class="item-title">{{$token.Name}}</span>{{if $agent}} <span class="forge-chip">{{$agent.Agent}} · {{ctx.Locale.Tr "repo.conversation.agent"}}</span>{{if $agent.ApprovesAsOwner}} <span class="forge-chip forge-chip-new">{{ctx.Locale.Tr "settings.token_approves_as_owner_short"}}</span>{{end}}{{end}}</summary>
+							<summary><span class="item-title">{{$token.Name}}</span>{{if $token.DisplayProposeOnly}} <span class="forge-chip">{{ctx.Locale.Tr "settings.token_propose_only_short"}}</span>{{end}}{{if and $.IsBot (or (not $agent) (not $agent.Sponsor))}} <span class="forge-chip">{{ctx.Locale.Tr "settings.token_no_responsible"}}</span>{{end}}{{if $agent}} <span class="forge-chip">{{$agent.Agent}} · {{ctx.Locale.Tr "repo.conversation.agent"}}</span>{{if $agent.ApprovesAsOwner}} <span class="forge-chip forge-chip-new">{{ctx.Locale.Tr "settings.token_approves_as_owner_short"}}</span>{{end}}{{end}}</summary>
 							{{if $agent}}<p class="tw-my-1">{{if $agent.Model}}{{$agent.Model}}{{end}}{{if and $agent.Model $agent.Harness}} {{ctx.Locale.Tr "repo.conversation.agent_in"}} {{end}}{{if $agent.Harness}}{{$agent.Harness}}{{end}}{{if and $agent.Sponsor (or $agent.Model $agent.Harness)}} · {{end}}{{if $agent.Sponsor}}{{ctx.Locale.Tr "repo.conversation.agent_responsible"}}: {{$agent.Sponsor}}{{end}}</p>{{end}}
 							<p class="tw-my-1">
 								{{ctx.Locale.Tr "settings.repo_and_org_access"}}:
@@ -40,6 +40,9 @@
                             <p class="tw-my-1">{{ctx.Locale.Tr "settings.token_expiry"}}: {{if $token.ExpiresUnix}}{{DateUtils.AbsoluteShort $token.ExpiresUnix}}{{else}}{{ctx.Locale.Tr "settings.token_expiry_none"}}{{end}}</p>
                             <p class="tw-my-1">{{ctx.Locale.Tr "settings.token_repositories"}}:</p>
                             {{if $token.RepositoryIDs}}<ul>{{range $name := index $.TokenRepositories $token.ID}}<li>{{$name}}</li>{{end}}</ul>{{else}}<p>{{ctx.Locale.Tr "settings.token_all_repositories"}}</p>{{end}}
+							{{if $token.DisplayProposeOnly}}
+							<p class="tw-my-1">{{ctx.Locale.Tr "settings.token_propose_only_help"}}</p>
+							{{else}}
 							<p class="tw-my-1">{{ctx.Locale.Tr "settings.permissions_list"}}</p>
 							<ul class="tw-my-1">
 							{{range $scope := $token.Scope.StringSlice}}
@@ -48,6 +51,7 @@
 								{{end}}
 							{{end}}
 							</ul>
+							{{end}}
 						</details>
 						<div class="item-body">
 							<i>{{ctx.Locale.Tr "settings.added_on" (DateUtils.AbsoluteShort $token.CreatedUnix)}} — {{svg "octicon-info"}} {{if $token.HasUsed}}{{ctx.Locale.Tr "settings.last_used"}} <span {{if $token.HasRecentActivity}}class="tw-text-green"{{end}}>{{DateUtils.AbsoluteShort $token.UpdatedUnix}}</span>{{else}}{{ctx.Locale.Tr "settings.no_activity"}}{{end}}</i>
@@ -75,11 +79,19 @@
 					<label for="name">{{ctx.Locale.Tr "settings.token_name"}}</label>
 					<input id="name" name="name" required maxlength="255">
 				</div>
-                <button type="button" class="btn link show-panel toggle tw-mb-3" data-panel="#token-agent-fields">{{ctx.Locale.Tr "settings.token_for_agent"}}</button>
-                <div id="token-agent-fields" class="tw-hidden">
+				<div class="field">
+					<label for="token-can-do">{{ctx.Locale.Tr "settings.token_can_do"}}</label>
+					<select id="token-can-do" name="scope-can-do" aria-describedby="token-propose-only-help">
+						<option value="">{{ctx.Locale.Tr "settings.token_can_do_chosen"}}</option>
+						<option value="{{.ScopeProposeOnly}}">{{ctx.Locale.Tr "settings.token_propose_only"}}</option>
+					</select>
+					<p class="help tw-hidden" id="token-propose-only-help">{{ctx.Locale.Tr "settings.token_propose_only_help"}} {{ctx.Locale.Tr "settings.token_propose_only_choose"}}</p>
+				</div>
+                {{if not .IsBot}}<button type="button" class="btn link show-panel toggle tw-mb-3" data-panel="#token-agent-fields" data-token-full-access>{{ctx.Locale.Tr "settings.token_for_agent"}}</button>{{end}}
+                <div id="token-agent-fields" {{if not .IsBot}}class="tw-hidden"{{end}}>
                     <div class="field">
-                        <label>{{ctx.Locale.Tr "settings.token_agent"}}</label>
-                        <input type="text" name="agent" maxlength="255">
+                        <label for="token-agent">{{ctx.Locale.Tr "settings.token_agent_name"}}</label>
+                        <input type="text" id="token-agent" name="agent" maxlength="255" {{if .IsBot}}required{{end}}>
                     </div>
                     <div class="field">
                         <label>{{ctx.Locale.Tr "settings.token_task"}}</label>
@@ -94,11 +106,11 @@
                         <input type="text" name="harness" maxlength="255">
                     </div>
                     <div class="field">
-                        <label>{{ctx.Locale.Tr "settings.token_responsible"}}</label>
-                        <input type="text" name="sponsor" maxlength="255">
+                        <label for="token-sponsor">{{if .IsBot}}{{ctx.Locale.Tr "settings.token_responsible_bot"}}{{else}}{{ctx.Locale.Tr "settings.token_responsible"}}{{end}}</label>
+                        <input type="text" id="token-sponsor" name="sponsor" maxlength="255" {{if .IsBot}}required{{end}}>
                     </div>
                     {{if not .IsBot}}
-                    <div class="field">
+                    <div class="field" data-token-full-access>
                         <div class="ui checkbox">
                             <input type="checkbox" id="token-approves-as-owner" name="approves_as_owner" value="true">
                             <label for="token-approves-as-owner">{{ctx.Locale.Tr "settings.token_approves_as_owner"}}</label>
@@ -122,7 +134,7 @@
                     <label>{{ctx.Locale.Tr "settings.token_expiry_custom"}}</label>
                     <input type="date" name="expires-date">
                 </div>
-                <div class="field">
+                <div class="field" data-token-full-access>
                     <label>{{ctx.Locale.Tr "settings.token_repositories"}}</label>
                     <select name="repository-access">
                         <option value="all">{{ctx.Locale.Tr "settings.token_all_repositories"}}</option>
@@ -136,7 +148,7 @@
                     <div data-token-search-results role="status"></div>
                     <div data-token-selected-repositories></div>
                 </div>
-				<div class="field">
+				<div class="field" data-token-full-access>
 					<div class="tw-my-2">{{ctx.Locale.Tr "settings.repo_and_org_access"}}</div>
 					<label class="gt-checkbox">
 						<input type="radio" name="scope-public-only" value="{{.ScopePublicOnly}}"> {{ctx.Locale.Tr "settings.permissions_public_only"}}
@@ -145,7 +157,7 @@
 						<input type="radio" name="scope-public-only" value="" checked> {{ctx.Locale.Tr "settings.permissions_access_all"}}
 					</label>
 				</div>
-				<div>
+				<div data-token-full-access>
 					<div class="tw-my-2">{{ctx.Locale.Tr "settings.access_token_desc" (HTMLFormat `href="%s/api/swagger" target="_blank"` AppSubUrl) (HTMLFormat `href="%s" target="_blank"` "https://docs.gitea.com/development/oauth2-provider#scopes")}}</div>
 					<table class="ui table unstackable tw-my-2">
 					{{range $category := .ScopeCategories}}

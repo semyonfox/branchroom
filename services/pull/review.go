@@ -134,6 +134,10 @@ func CreateCodeCommentRange(ctx context.Context, doer *user_model.User, gitRepo 
 		return replyToCodeComment(ctx, doer, issue, startLine, line, content, treePath, replyReviewID, attachments, false)
 	}
 
+	if err := checkCommentPath(ctx, doer, gitRepo, issue, treePath, line); err != nil {
+		return nil, err
+	}
+
 	// If no existing submitted review, create a pending review and its comment in a single transaction
 	// to avoid failed code comment creation leaving a pending review without any comments
 	comment, err := db.WithTx2(ctx, func(ctx context.Context) (*issues_model.Comment, error) {
@@ -258,6 +262,9 @@ func findFirstCodeComment(ctx context.Context, reviewID, line int64, treePath st
 
 func checkReviewerNotBlocked(ctx context.Context, doer *user_model.User, issue *issues_model.Issue) error {
 	if err := issue.LoadRepo(ctx); err != nil {
+		return err
+	}
+	if err := repo_model.CheckGitHubActor(ctx, issue.RepoID, doer.ID); err != nil {
 		return err
 	}
 	if !user_model.IsUserBlockedBy(ctx, doer, issue.PosterID, issue.Repo.OwnerID) || access_model.IsUserRepoAdmin(ctx, issue.Repo, doer) {

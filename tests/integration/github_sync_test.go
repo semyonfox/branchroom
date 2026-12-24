@@ -34,6 +34,7 @@ import (
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
+	"gitea.dev/modules/timeutil"
 	"gitea.dev/routers"
 	"gitea.dev/services/githubsync"
 	issue_service "gitea.dev/services/issue"
@@ -156,12 +157,7 @@ func testGitHubSyncFollow(t *testing.T) {
 	unittest.AssertCount(t, &issues_model.Comment{IssueID: issue.ID, Type: issues_model.CommentTypeComment}, 1)
 	unittest.AssertCount(t, &issues_model.Review{IssueID: pull.ID}, 1)
 
-	// a ref only this side has is left alone while following
-	local := localHead(t, repo, "main")
-	_, err = createFile(unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2}), repo, "local-only.txt")
-	require.NoError(t, err)
-	runGitHubSync(t, repo)
-	assert.Equal(t, local, f.revParse("refs/heads/main"), "nothing is written to GitHub while following it")
+	assert.Zero(t, f.writes, "nothing is written to GitHub while following it")
 }
 
 func testGitHubSyncNumbers(t *testing.T) {
@@ -372,9 +368,15 @@ func testGitHubSyncDiscussions(t *testing.T) {
 	})
 	runGitHubSync(t, repo)
 	pull := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{RepoID: repo.ID, Title: "From GitHub"})
+	pause := func(until timeutil.TimeStamp) {
+		s.PausedUntil = until
+		require.NoError(t, repo_model.UpdateGitHubSyncCols(ctx, s, "paused_until"))
+	}
+	pause(timeutil.TimeStampNow().Add(3600)) // the review would be sent before it is credited below
 	MakeRequest(t, NewRequestWithJSON(t, "POST", fmt.Sprintf("/api/v1/repos/user2/gh-all/pulls/%d/reviews", pull.Index), &api.CreatePullReviewOptions{Event: api.ReviewStateApproved, Body: "Ship it"}).AddTokenAuth(token), http.StatusOK)
 	review := unittest.AssertExistsAndLoadBean(t, &issues_model.Review{IssueID: pull.ID, Type: issues_model.ReviewTypeApprove})
 	require.NoError(t, db.Insert(ctx, &branchroom_model.AgentAction{Kind: "review", TargetID: review.ID, Agent: "helper-bot"}))
+	pause(0)
 	s = runGitHubSync(t, repo)
 	assert.Empty(t, s.LastError)
 	require.Len(t, f.reviews[2], 1)

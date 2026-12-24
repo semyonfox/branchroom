@@ -1,0 +1,26 @@
+{{template "user/settings/layout_head" (dict "pageClass" "user settings github-account")}}
+	<div class="user-setting-content">
+		<h4 class="ui top attached header">{{ctx.Locale.Tr "settings.github_account"}}</h4>
+		<div class="ui attached segment">
+			<p>{{ctx.Locale.Tr "settings.github_account.desc"}}</p>
+			{{if .GitHubAccount}}
+				<div class="flex-left-right tw-flex-wrap tw-mb-4">
+					<span class="flex-text-inline tw-break-anywhere">{{svg "octicon-mark-github"}} {{ctx.Locale.Tr "settings.github_account.as"}} <strong>{{.GitHubAccount.Login}}</strong></span>
+					<form method="post" action="{{AppSubUrl}}/user/settings/github">
+						<input type="hidden" name="action" value="unlink">
+						<button type="submit" class="ui small red button">{{ctx.Locale.Tr "settings.github_account.unlink"}}</button>
+					</form>
+				</div>
+				{{if .GitHubAccount.Rejected}}<div class="ui error message">{{ctx.Locale.Tr "settings.github_account.rejected"}}</div>{{end}}
+			{{end}}
+			<form class="ui form" method="post" action="{{AppSubUrl}}/user/settings/github">
+				<div class="required field">
+					<label for="github-account-token">{{if .GitHubAccount}}{{ctx.Locale.Tr "settings.github_account.replace"}}{{else}}{{ctx.Locale.Tr "settings.github_account.token"}}{{end}}</label>
+					<input id="github-account-token" name="token" type="password" required autocomplete="off">
+					<p class="help">{{ctx.Locale.Tr "settings.github_account.token_help"}}</p>
+				</div>
+				<button type="submit" class="ui primary button">{{if .GitHubAccount}}{{ctx.Locale.Tr "save"}}{{else}}{{ctx.Locale.Tr "settings.github_account.link"}}{{end}}</button>
+			</form>
+		</div>
+	</div>
+{{template "user/settings/layout_footer" .}}

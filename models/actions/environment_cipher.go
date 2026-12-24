@@ -68,3 +68,9 @@ func (v *ActionEnvironmentValue) decrypt(repoID int64) (string, error) {
 	}
 	return string(value), nil
 }
+
+// Decryptable tells whether SECRET_KEY still opens the value
+func (v *ActionEnvironmentValue) Decryptable(repoID int64) bool {
+	_, err := v.decrypt(repoID)
+	return err == nil
+}

@@ -1,0 +1,3 @@
+{{range $result := .InboxResults}}
+	<p role="status" class="ui message {{if $result.Error}}error{{else}}success{{end}}">{{if $result.Error}}{{$result.Error}}{{else}}{{ctx.Locale.Tr "inbox.action_complete"}}{{end}}</p>
+{{end}}

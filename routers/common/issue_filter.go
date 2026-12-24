@@ -31,7 +31,12 @@ func ParseIssueFilterStateIsClosed(state string) optional.Option[bool] {
 }
 
 func ParseIssueFilterTypeIsPull(typ string) optional.Option[bool] {
-	return optional.FromMapLookup(map[string]bool{"pulls": true, "issues": false}, typ)
+	return optional.FromMapLookup(map[string]bool{"pulls": true, "issues": false, "questions": false}, typ)
+}
+
+// ParseIssueFilterTypeIsQuestion keeps questions out of "issues", no type means everything
+func ParseIssueFilterTypeIsQuestion(typ string) optional.Option[bool] {
+	return optional.FromMapLookup(map[string]bool{"questions": true, "issues": false}, typ)
 }
 
 func ParseIssueFilterTypeIsPullWithPermission(userPerm access_model.Permission, typ string) (optional.Option[bool], bool) {

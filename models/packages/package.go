@@ -238,17 +238,26 @@ func TryInsertPackage(ctx context.Context, p *Package) (*Package, error) {
 
 // DeletePackageByID deletes a package by id
 func DeletePackageByID(ctx context.Context, packageID int64) error {
+	if err := deletePackageVisibility(ctx, packageID); err != nil {
+		return err
+	}
 	_, err := db.GetEngine(ctx).ID(packageID).Delete(&Package{})
 	return err
 }
 
 // SetRepositoryLink sets the linked repository
 func SetRepositoryLink(ctx context.Context, packageID, repoID int64) error {
+	if err := deletePackageVisibility(ctx, packageID); err != nil {
+		return err
+	}
 	_, err := db.GetEngine(ctx).ID(packageID).Cols("repo_id").Update(&Package{RepoID: repoID})
 	return err
 }
 
 func UnlinkRepository(ctx context.Context, packageID int64) error {
+	if err := keepClosedWithoutRepository(ctx, builder.Eq{"package.id": packageID}); err != nil {
+		return err
+	}
 	_, err := db.GetEngine(ctx).ID(packageID).Cols("repo_id").Update(&Package{RepoID: 0})
 	return err
 }
@@ -297,7 +306,7 @@ func GetPackageByName(ctx context.Context, ownerID int64, packageType Type, name
 	p := &Package{}
 
 	has, err := db.GetEngine(ctx).
-		Where(cond).
+		Where(cond.And(VisibleCond(ctx))).
 		Get(p)
 	if err != nil {
 		return nil, err
@@ -318,7 +327,7 @@ func GetPackagesByType(ctx context.Context, ownerID int64, packageType Type) ([]
 
 	ps := make([]*Package, 0, 10)
 	return ps, db.GetEngine(ctx).
-		Where(cond).
+		Where(cond.And(VisibleCond(ctx))).
 		Find(&ps)
 }
 
@@ -361,7 +370,7 @@ func HasOwnerPackages(ctx context.Context, ownerID int64) (bool, error) {
 		Where(builder.Eq{
 			"package_version.is_internal": false,
 			"package.owner_id":            ownerID,
-		}).
+		}.And(VisibleCond(ctx))).
 		Exist(&PackageVersion{})
 }
 

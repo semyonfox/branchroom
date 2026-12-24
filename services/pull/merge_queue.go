@@ -157,6 +157,9 @@ func MergeQueueRequiredContexts(required []string) []string {
 func MergeQueuePullRequests(ctx context.Context, entries []*MergeQueueEntry) (err error) {
 	last := entries[len(entries)-1]
 	repo, baseBranch := last.PullRequest.BaseRepo, last.PullRequest.BaseBranch
+	if err := repo_model.CheckLocalMergeAllowed(ctx, repo.ID); err != nil {
+		return err
+	}
 	for _, entry := range entries {
 		release, err := globallock.Lock(ctx, getPullWorkingLockKey(entry.PullID))
 		if err != nil {

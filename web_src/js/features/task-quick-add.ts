@@ -1,4 +1,5 @@
 import {POST} from '../modules/fetch.ts';
+import {html} from '../utils/html.ts';
 import {showErrorToast, showInfoToast} from '../modules/toast.ts';
 
 export type QuickAddChip = {
@@ -64,7 +65,7 @@ function parseDueToken(raw: string, now: Date): string {
     return formatYMD(base);
   }
   if (val in WEEKDAYS) {
-    const target = WEEKDAYS[val]!;
+    const target = WEEKDAYS[val];
     let delta = (target - base.getDay() + 7) % 7;
     if (delta === 0) delta = 7;
     base.setDate(base.getDate() + delta);
@@ -108,11 +109,11 @@ export function parseQuickAddInput(raw: string, now = new Date()): ParsedQuickAd
   };
 
   for (let i = 0; i < words.length; i++) {
-    const word = words[i]!;
+    const word = words[i];
     const lower = word.toLowerCase();
     if (lower in PRIORITY_TOKENS) {
-      priority = PRIORITY_TOKENS[lower]!.level;
-      priorityLabel = PRIORITY_TOKENS[lower]!.label;
+      priority = PRIORITY_TOKENS[lower].level;
+      priorityLabel = PRIORITY_TOKENS[lower].label;
       chips.push({label: `priority: ${priorityLabel}`, token: word, className: `task-priority-${priority}`});
       continue;
     }
@@ -194,6 +195,7 @@ export function parseQuickAddInput(raw: string, now = new Date()): ParsedQuickAd
 }
 
 let dialogEl: HTMLDialogElement | null = null;
+let openDialog = new AbortController();
 
 function ensureQuickAddDialog(): HTMLDialogElement {
   if (dialogEl) return dialogEl;
@@ -201,7 +203,7 @@ function ensureQuickAddDialog(): HTMLDialogElement {
   dialog.id = 'task-quick-add-dialog';
   dialog.className = 'task-modal-dialog';
   dialog.setAttribute('aria-labelledby', 'task-quick-add-title');
-  dialog.innerHTML = `
+  dialog.innerHTML = html`
     <form class="ui form task-quick-add-form" method="dialog">
       <div class="task-modal-header">
         <strong id="task-quick-add-title">Quick add issue</strong>
@@ -289,7 +291,10 @@ export function openQuickAddDialog(opts: {url: string; projectId?: string; colum
 
       const resp = await POST(form.getAttribute('data-url')!, {data: fd});
       if (!resp.ok) {
-        const errData: unknown = await resp.json().catch(() => null);
+        let errData: unknown = null;
+        try {
+          errData = await resp.json();
+        } catch {} // a proxy's error page
         const message = isObject(errData) && typeof errData.errorMessage === 'string' ? errData.errorMessage : '';
         showErrorToast(message || `Failed to create issue (${resp.status})`);
         return;
@@ -315,17 +320,20 @@ export function openQuickAddDialog(opts: {url: string; projectId?: string; colum
     }
   };
 
-  input.oninput = () => renderChips(chips, input);
-  input.onkeydown = (e) => {
-    if (e.key === 'Enter' && e.shiftKey) {
-      e.preventDefault();
-      void submitQuickAdd(true);
-    }
-  };
-  form.onsubmit = (e) => {
+  // the dialog is reused, so drop the handlers of the last time it was open
+  openDialog.abort();
+  openDialog = new AbortController();
+  const {signal} = openDialog;
+  input.addEventListener('input', () => renderChips(chips, input), {signal});
+  input.addEventListener('keydown', async (e) => {
+    if (e.key !== 'Enter' || !e.shiftKey) return;
     e.preventDefault();
-    void submitQuickAdd(false);
-  };
+    await submitQuickAdd(true);
+  }, {signal});
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    await submitQuickAdd(false);
+  }, {signal});
 
   dialog.showModal();
   input.focus();

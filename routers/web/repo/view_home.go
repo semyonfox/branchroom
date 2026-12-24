@@ -88,6 +88,7 @@ func prepareClonePanel(ctx *context.Context) {
 		})
 	}
 	ctx.Data["OpenWithEditorApps"] = tmplApps
+	prepareDevLink(ctx)
 
 	if !setting.Repository.DisableDownloadSourceArchives {
 		// FIXME: here it only uses the shortname in the ref to build the link, it can't distinguish the branch/tag/commit with the same name

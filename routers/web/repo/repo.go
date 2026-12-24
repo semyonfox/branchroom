@@ -307,6 +307,9 @@ func RedirectDownload(ctx *context.Context) {
 			ServeAttachment(ctx, att.UUID)
 			return
 		}
+		if serveReleaseChecksums(ctx, release, fileName) {
+			return
+		}
 	} else if len(releases) == 0 && vTag == "latest" {
 		// GitHub supports the alias "latest" for the latest release
 		// We only fetch the latest release if the tag is "latest" and no release with the tag "latest" exists
@@ -322,6 +325,9 @@ func RedirectDownload(ctx *context.Context) {
 		}
 		if att != nil {
 			ServeAttachment(ctx, att.UUID)
+			return
+		}
+		if serveReleaseChecksums(ctx, release, fileName) {
 			return
 		}
 	}

@@ -86,7 +86,6 @@ func TestSignInWithRememberMe(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 
 	user := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
-	baseURL, _ := url.Parse(setting.AppURL)
 
 	session := emptyTestSession(t)
 	req := NewRequestWithValues(t, "POST", "/user/login", map[string]string{
@@ -96,23 +95,36 @@ func TestSignInWithRememberMe(t *testing.T) {
 	})
 	session.MakeRequest(t, req, http.StatusSeeOther)
 
+	assertRememberedUntilSignOut(t, session)
+}
+
+func assertRememberedUntilSignOut(t *testing.T, session *TestSession) {
+	t.Helper()
+	baseURL, _ := url.Parse(setting.AppURL)
+
 	c := session.GetRawCookie(setting.CookieRememberName)
-	assert.NotNil(t, c)
+	require.NotNil(t, c)
 
 	session = emptyTestSession(t)
 
 	// Without session the settings page should not be reachable
-	req = NewRequest(t, "GET", "/user/settings")
-	session.MakeRequest(t, req, http.StatusSeeOther)
+	session.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusSeeOther)
 
-	req = NewRequest(t, "GET", "/user/login")
 	// Set the remember me cookie for the login GET request
 	session.jar.SetCookies(baseURL, []*http.Cookie{c})
-	session.MakeRequest(t, req, http.StatusSeeOther)
+	session.MakeRequest(t, NewRequest(t, "GET", "/user/login"), http.StatusSeeOther)
 
 	// With session the settings page should be reachable
-	req = NewRequest(t, "GET", "/user/settings")
-	session.MakeRequest(t, req, http.StatusOK)
+	session.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusOK)
+
+	// a copy of the cookie must be useless once its owner signed out
+	c = session.GetRawCookie(setting.CookieRememberName)
+	require.NotNil(t, c)
+	session.MakeRequest(t, NewRequest(t, "GET", "/user/logout"), http.StatusSeeOther)
+	session = emptyTestSession(t)
+	session.jar.SetCookies(baseURL, []*http.Cookie{c})
+	session.MakeRequest(t, NewRequest(t, "GET", "/user/login"), http.StatusOK)
+	session.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusSeeOther)
 }
 
 func TestEnablePasswordSignInFormAndEnablePasskeyAuth(t *testing.T) {

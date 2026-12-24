@@ -1,0 +1,29 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository wiki search">
+	{{template "repo/header" .}}
+	<div class="ui container">
+		<h2 class="ui header flex-left-right tw-flex-wrap">
+			<span>{{ctx.Locale.Tr "repo.wiki.search"}}</span>
+			<a class="ui small button" href="{{.RepoLink}}/wiki/?action=_pages">{{ctx.Locale.Tr "repo.wiki.pages"}}</a>
+		</h2>
+		{{template "repo/wiki/search_form" .}}
+		{{if .Keyword}}
+			{{if .WikiSearchIncomplete}}<div class="ui info message">{{ctx.Locale.Tr "repo.wiki.search_incomplete"}}</div>{{end}}
+			<div class="flex-divided-list wiki-search-results">
+				{{range .WikiSearchResults}}
+					<div class="item">
+						<div class="flex-text-block tw-flex-wrap">
+							{{svg "octicon-file"}}
+							<a class="tw-font-semibold tw-break-anywhere" href="{{$.RepoLink}}/wiki/{{.Page.WebLink}}">{{.Page.WebTitle}}</a>
+							{{if .Directory}}<span class="tw-text-text-light tw-break-anywhere">{{.Directory}}</span>{{end}}
+						</div>
+						{{range .Snippets}}<div class="wiki-search-snippet">{{.}}</div>{{end}}
+					</div>
+				{{else}}
+					<div class="tw-text-center tw-p-8">{{ctx.Locale.Tr "repo.wiki.search_no_results"}}</div>
+				{{end}}
+			</div>
+		{{end}}
+	</div>
+</div>
+{{template "base/footer" .}}

@@ -38,6 +38,7 @@ import (
 	"gitea.dev/services/forms"
 	"gitea.dev/services/mailer"
 	org_service "gitea.dev/services/org"
+	"gitea.dev/services/privatearea"
 	user_service "gitea.dev/services/user"
 )
 
@@ -388,7 +389,7 @@ func EditUser(ctx *context.Context) {
 		return
 	}
 
-	if setting.Branchroom.Enabled {
+	if setting.Branchroom.Enabled || setting.Branchroom.PrivateAreas {
 		access, err := branchroom_model.FindUserAccess(ctx, u.ID)
 		if err != nil {
 			ctx.ServerErrorAuto(err)
@@ -703,7 +704,7 @@ func DeleteAvatar(ctx *context.Context) {
 
 // RevokeBranchroomAccess removes a user's direct grants without changing team membership.
 func RevokeBranchroomAccess(ctx *context.Context) {
-	if !setting.Branchroom.Enabled {
+	if !setting.Branchroom.Enabled && !setting.Branchroom.PrivateAreas {
 		ctx.NotFound()
 		return
 	}
@@ -712,6 +713,10 @@ func RevokeBranchroomAccess(ctx *context.Context) {
 		return
 	}
 	if err := branchroom_service.RevokeAllDirectUserGrants(ctx, user.ID, branchroom_service.ActorFromUser(ctx.Doer)); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	if err := privatearea.SyncAllPeople(ctx); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}

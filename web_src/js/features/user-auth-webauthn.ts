@@ -32,6 +32,7 @@ export function initUserAuthWebAuthn() {
 }
 
 async function loginPasskey() {
+  const remember = Boolean(document.querySelector<HTMLInputElement>('input[name=remember]')?.checked);
   const res = await GET(`${appSubUrl}/user/webauthn/passkey/assertion`);
   if (!res.ok) {
     webAuthnError('unknown');
@@ -57,7 +58,7 @@ async function loginPasskey() {
     const sig = new Uint8Array(credResp.signature);
     const userHandle = new Uint8Array(credResp.userHandle ?? []);
 
-    const res = await POST(`${appSubUrl}/user/webauthn/passkey/login`, {
+    const res = await POST(`${appSubUrl}/user/webauthn/passkey/login?remember=${remember}`, {
       data: {
         id: credential.id,
         rawId: encodeURLEncodedBase64(rawId),

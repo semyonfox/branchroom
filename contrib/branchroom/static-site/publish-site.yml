@@ -1,0 +1,47 @@
+# publishes the site of a release to a separate web server, see docs/branchroom/static-sites.md
+name: Publish site
+
+on:
+  release:
+    types: [released]
+
+concurrency:
+  group: publish-site
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: site
+    steps:
+      - name: Download and check the archive
+        env:
+          TOKEN: ${{ github.token }}
+          FILES: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.event.release.tag_name }}
+        run: |
+          for file in site.tar.gz SHA256SUMS; do
+            curl -fsSL -H "Authorization: Bearer $TOKEN" -o "$file" "$FILES/$file"
+          done
+          # an archive that isn't listed gives no line, which fails too
+          grep -E '^[0-9a-f]{64} [ *]site\.tar\.gz$' SHA256SUMS | sha256sum --check --strict -
+          mkdir site
+          tar -xzf site.tar.gz -C site
+          test -f site/index.html
+
+      - name: Copy it to the web server
+        env:
+          SSH_KEY: ${{ secrets.SITE_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.SITE_KNOWN_HOSTS }}
+          TARGET: ${{ secrets.SITE_TARGET }}
+        run: |
+          command -v rsync >/dev/null || { apt-get update && apt-get install -y rsync openssh-client; }
+          keys=$(mktemp -d)
+          trap 'rm -rf "$keys"' EXIT
+          (umask 077 && printf '%s\n' "$SSH_KEY" > "$keys/key" && printf '%s\n' "$KNOWN_HOSTS" > "$keys/known_hosts")
+          # links in the archive are left out, one could point at any file on the server
+          # compares contents, since builds with fixed file times look unchanged otherwise
+          rsync -rc --chmod=D755,F644 --delete-delay --delay-updates \
+            -e "ssh -i $keys/key -o IdentitiesOnly=yes -o UserKnownHostsFile=$keys/known_hosts -o StrictHostKeyChecking=yes" \
+            site/ "$TARGET"

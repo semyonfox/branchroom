@@ -130,6 +130,7 @@ type IssuesConfig struct {
 	AllowOnlyContributorsToTrackTime bool
 	EnableDependencies               bool
 	CreationRestriction              string
+	EnableQuestions                  bool
 }
 
 func DefaultIssuesConfig() *IssuesConfig {
@@ -185,6 +186,7 @@ type PullRequestsConfig struct {
 	DefaultAllowMaintainerEdit    bool
 	DefaultTargetBranch           string
 	CreationRestriction           string
+	KeepTeamReviewRequests        bool // a team stays requested after one member reviewed
 }
 
 func DefaultPullRequestsConfig() *PullRequestsConfig {

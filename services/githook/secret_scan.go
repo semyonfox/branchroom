@@ -7,6 +7,8 @@ import (
 	"errors"
 	"strings"
 
+	branchroom_model "gitea.dev/models/branchroom"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/private"
@@ -45,13 +47,20 @@ func checkNoPushedSecrets(ctx *preReceiveContext) error {
 	if len(refs) == 1 && strings.HasPrefix(target, "refs/heads/") {
 		target = "branch " + strings.TrimPrefix(target, "refs/heads/")
 	}
-	if setting.SecretScanning.AllowBypass && ctx.GitPushOptions.Bool(private.GitPushOptionAllowSecrets).Value() {
-		if err := secret_service.RecordPushBypass(ctx, ctx.Doer.Name, ctx.Repo.FullName(), target, findings, err); err != nil {
+	_, identity, identityErr := branchroom_model.CredentialIdentity(ctx, user_model.GetDoerCredential(ctx.Doer))
+	if identityErr != nil {
+		log.Error("agent identity of the pusher to %s: %v", ctx.Repo.FullName(), identityErr)
+		return errors.New("Unable to check who is pushing")
+	}
+	agent := identity != nil || ctx.Doer.IsTypeBot()
+	reason := secret_service.BypassReason(ctx.GitPushOptions[private.GitPushOptionAllowSecrets])
+	if setting.SecretScanning.AllowBypass && !agent && reason != "" {
+		if err := secret_service.RecordPushBypass(ctx, ctx.Doer.Name, ctx.Repo.FullName(), target, reason, findings, err); err != nil {
 			log.Error("record secret scan bypass for %s: %v", ctx.Repo.FullName(), err)
 			return errors.New("Unable to record the secret push protection bypass")
 		}
 		return nil
 	}
 
-	return util.NewPermissionDeniedErrorf("%s", secret_service.PushProtectionMessage(target, findings, err, setting.SecretScanning.AllowBypass))
+	return util.NewPermissionDeniedErrorf("%s", secret_service.PushProtectionMessage(target, findings, err, secret_service.BypassHint(agent)))
 }

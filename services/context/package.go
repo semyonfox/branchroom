@@ -11,6 +11,8 @@ import (
 	"gitea.dev/models/organization"
 	packages_model "gitea.dev/models/packages"
 	"gitea.dev/models/perm"
+	access_model "gitea.dev/models/perm/access"
+	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/setting"
@@ -64,6 +66,10 @@ func packageAssignment(ctx *packageAssignmentCtx, packageType packages_model.Typ
 	if accessMode < perm.AccessModeRead && !limitedToken {
 		return pkg
 	}
+	if err := hideClosedPackages(ctx); err != nil {
+		errCb(err)
+		return nil
+	}
 	routeType, name, version := packages_model.Type(ctx.PathParam("type")), ctx.PathParam("name"), ctx.PathParam("version")
 	if limitedToken {
 		routeType, name, version = nativeRoutePackage(ctx, routeType, name, version)
@@ -89,6 +95,32 @@ func packageAssignment(ctx *packageAssignmentCtx, packageType packages_model.Typ
 	}
 	pkg.AccessMode, pkg.Descriptor = accessMode, descriptor
 	return pkg
+}
+
+// hideClosedPackages applies the access rules of private repositories to the packages linked to them
+func hideClosedPackages(ctx *packageAssignmentCtx) error {
+	var jobRepoIDs []int64
+	if taskID, ok := user_model.GetActionsUserTaskID(ctx.Doer); ok {
+		ids, err := packages_model.GetClosedPackageRepoIDs(ctx, ctx.ContextUser.ID)
+		if err != nil {
+			return err
+		}
+		for _, id := range ids {
+			repo, err := repo_model.GetRepositoryByID(ctx, id)
+			if err != nil {
+				return err
+			}
+			permission, err := access_model.GetActionsUserRepoPermission(ctx, repo, ctx.Doer, taskID)
+			if err != nil {
+				return err
+			}
+			if permission.CanRead(unit.TypePackages) || permission.CanRead(unit.TypeCode) {
+				jobRepoIDs = append(jobRepoIDs, id)
+			}
+		}
+	}
+	packages_model.HidePackagesFrom(ctx, ctx.Doer, jobRepoIDs)
+	return nil
 }
 
 // nativeRoutePackage names the package of a registry route, which has no generic path parameters for it

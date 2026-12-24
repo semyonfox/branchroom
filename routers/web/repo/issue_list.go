@@ -128,6 +128,7 @@ func SearchGlobalIssues(ctx *context.Context) {
 		ProjectIDs:          includedProjectIDs,
 		SortBy:              issue_indexer.SortByCreatedDesc,
 	}
+	searchOpt.IsQuestion = common.ParseIssueFilterTypeIsQuestion(ctx.FormString("type"))
 
 	if since != 0 {
 		searchOpt.UpdatedAfterUnix = optional.Some(since)
@@ -269,6 +270,7 @@ func SearchRepoIssuesJSON(ctx *context.Context) {
 		IsClosed: isClosed,
 		SortBy:   issue_indexer.SortByCreatedDesc,
 	}
+	searchOpt.IsQuestion = common.ParseIssueFilterTypeIsQuestion(ctx.FormString("type"))
 
 	projectIDs := parseProjectIDsFromQuery(ctx)
 	if len(projectIDs) == 1 && projectIDs[0] == -1 {
@@ -485,6 +487,9 @@ func prepareIssueFilterAndList(ctx *context.Context, milestoneID int64, projectI
 		PullChecks:        pullChecks,
 		PullReview:        pullReview,
 	}
+	if isPullOption.Has() && !isPullOption.Value() {
+		listOpts.IsQuestion = optional.Some(false)
+	}
 	if isPullOption.Has() && !isPullOption.Value() && !prepareIssueListFields(ctx, repo.ID, sortType, listOpts) {
 		return
 	}
@@ -539,12 +544,13 @@ func prepareIssueFilterAndList(ctx *context.Context, milestoneID int64, projectI
 
 	// prepare pager
 	page := max(ctx.FormInt("page"), 1)
-	pager := context.NewPagerBuilder(ctx).TotalCount(total).PerPageLimit(setting.UI.IssuePagingNum).CurPage(page).Build()
+	pageSize := util.Iif(ctx.Data["IsTableLayout"] == true, issueTablePageSize, setting.UI.IssuePagingNum)
+	pager := context.NewPagerBuilder(ctx).TotalCount(total).PerPageLimit(pageSize).CurPage(page).Build()
 
 	// prepare real issue list:
 	var issues issues_model.IssueList
 	if total > 0 {
-		listOpts.Paginator = &db.ListOptions{Page: pager.Paginator.Current(), PageSize: setting.UI.IssuePagingNum}
+		listOpts.Paginator = &db.ListOptions{Page: pager.Paginator.Current(), PageSize: pageSize}
 		listOpts.IsClosed = isShowClosed
 		listOpts.SortType = sortType
 		searchResult, err := db_indexer.GetIndexer().FindWithIssueOptions(ctx, listOpts)
@@ -661,6 +667,12 @@ func prepareIssueFilterAndList(ctx *context.Context, milestoneID int64, projectI
 		return
 	}
 
+	if err := pinned.LoadQuestions(ctx); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	pinned = slices.DeleteFunc(pinned, func(issue *issues_model.Issue) bool { return issue.Question != nil })
+
 	showArchivedLabels := ctx.FormBool("archived_labels")
 	ctx.Data["ShowArchivedLabels"] = showArchivedLabels
 	ctx.Data["PinnedIssues"] = pinned
@@ -741,5 +753,9 @@ func Issues(ctx *context.Context) {
 		}
 	}
 
+	preparePrivateItems(ctx, isPullList)
+	if ctx.Written() {
+		return
+	}
 	ctx.HTML(http.StatusOK, tplIssues)
 }

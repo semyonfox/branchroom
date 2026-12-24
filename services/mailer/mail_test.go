@@ -20,6 +20,7 @@ import (
 
 	activities_model "gitea.dev/models/activities"
 	"gitea.dev/models/asymkey"
+	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	"gitea.dev/models/gituser"
 	issues_model "gitea.dev/models/issues"
@@ -187,6 +188,39 @@ func TestMailParticipantsOnMentionCustomWatch(t *testing.T) {
 	require.NoError(t, MailParticipantsComment(t.Context(), comment, activities_model.ActionCommentIssue, issue, nil))
 	assert.Contains(t, recipients, customWatcher.Email)
 	assert.NotContains(t, recipients, allWatcher.Email)
+}
+
+func TestMailOnlyWhatNeedsYou(t *testing.T) {
+	doer, _, _, _ := prepareMailerTest(t)
+	defer mockMailTemplates("mail/repo/issue/comment", subjectTpl, bodyTpl)()
+	_, err := db.Exec(t.Context(), "UPDATE `user` SET email_notifications_preference = ?", user_model.EmailNotificationsNeedsYou)
+	require.NoError(t, err)
+	pull := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: 2})
+	author := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: pull.PosterID})
+	mentioned := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5})
+	rejection := &issues_model.Review{Type: issues_model.ReviewTypeReject, IssueID: pull.ID, ReviewerID: doer.ID}
+	require.NoError(t, db.Insert(t.Context(), rejection))
+
+	var recipients []string
+	defer test.MockVariableValue(&SendAsync, func(msgs ...*sender_service.Message) {
+		for _, msg := range msgs {
+			recipients = append(recipients, msg.To)
+		}
+	})()
+	for _, tc := range []struct {
+		comment  *issues_model.Comment
+		mentions []*user_model.User
+		expected []string
+	}{
+		{&issues_model.Comment{Type: issues_model.CommentTypeComment}, nil, nil},
+		{&issues_model.Comment{Type: issues_model.CommentTypeComment}, []*user_model.User{mentioned}, []string{mentioned.Email}},
+		{&issues_model.Comment{Type: issues_model.CommentTypeReview, ReviewID: rejection.ID}, nil, []string{author.Email}},
+	} {
+		recipients = nil
+		tc.comment.Issue, tc.comment.IssueID, tc.comment.Poster, tc.comment.PosterID, tc.comment.Content = pull, pull.ID, doer, doer.ID, "text"
+		require.NoError(t, MailParticipantsComment(t.Context(), tc.comment, activities_model.ActionCommentPull, pull, tc.mentions))
+		assert.Equal(t, tc.expected, recipients)
+	}
 }
 
 func TestMailsSkipBots(t *testing.T) {

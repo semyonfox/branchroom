@@ -114,10 +114,19 @@ func CheckCanCreatePullRequest(doer *user_model.User, perm access_model.Permissi
 
 // PreReceive checks whether the pushed refs are acceptable
 func PreReceive(ctx context.Context, opts *ReceiveOptions) error {
+	if err := checkProposeOnly(opts); err != nil {
+		return err
+	}
 	ourCtx := &preReceiveContext{
 		Context:        ctx,
 		ReceiveOptions: opts,
 		env:            generateGitEnv(&opts.HookOptions), // Generate git environment for checking commits
+	}
+
+	if !opts.IsWiki {
+		if err := checkGitHubOwnsRefs(ourCtx); err != nil {
+			return err
+		}
 	}
 
 	// Iterate across the provided old commit IDs
@@ -126,7 +135,10 @@ func PreReceive(ctx context.Context, opts *ReceiveOptions) error {
 		newCommitID := opts.NewCommitIDs[i]
 		refFullName := opts.RefFullNames[i]
 
-		var err error
+		err := checkPrivateArea(ourCtx, oldCommitID, newCommitID, refFullName)
+		if err != nil {
+			return err
+		}
 		switch {
 		case refFullName.IsBranch():
 			err = preReceiveBranch(ourCtx, oldCommitID, newCommitID, refFullName)

@@ -2,27 +2,34 @@
 
 `cearta` covers a normal day from the terminal: your inbox, starting work on an
 issue, pull requests, CI logs and releases. It is a single static binary for
-Linux, macOS and Windows that talks to the REST API with an access token.
+Linux, macOS and Windows that talks to the REST API.
 
 Build it with `make cearta`. The binaries land in `dist/cli/`.
 
 ## Sign in
 
-Create a token in Settings > Applications, then pipe or paste it in. The token
-is never passed as an argument, so it stays out of shell history and process
-lists.
-
 ```sh
 cearta auth login --host https://git.example.com
-cearta auth setup-git     # let git push and fetch over HTTPS with the same token
+cearta auth setup-git     # let git push and fetch over HTTPS with the same sign-in
 cearta auth status
 ```
 
-The token is stored in `cearta/config.json` in your user config directory, for
+`auth login` shows a link and a code. Open the link in a browser on any device,
+check that the code matches and approve. The approval page calls the client
+gitea-cli and lists what it may do: read your profile, and read and write issues
+and repositories. The sign-in renews itself. To end it everywhere, revoke
+gitea-cli in Settings > Applications.
+
+To use an access token instead, create one in Settings > Applications and paste
+it after `cearta auth login --with-token`, or pipe it in. The client asks for a
+token by itself when the server has browser sign-in turned off. A token is never
+passed as an argument, so it stays out of shell history and process lists.
+
+The sign-in is stored in `cearta/config.json` in your user config directory, for
 example `~/.config/cearta/config.json`, readable only by you. Set
 `CEARTA_CONFIG_DIR` to keep it elsewhere. For CI and other automation, set
 `CEARTA_HOST` and `CEARTA_TOKEN` instead of signing in. `auth logout` forgets
-the token but does not revoke it. Delete it in Settings > Applications for that.
+the sign-in on this machine but does not revoke it.
 
 ## Repository detection
 
@@ -31,6 +38,23 @@ remotes, `origin` first. HTTPS, SSH and `git@host:owner/repo` remotes all work,
 as do remotes with credentials in the URL and servers under a subpath such as
 `https://example.com/git`. Outside a clone, or to pick another repository, pass
 `--repo OWNER/NAME` and, when you are signed in to several servers, `--host`.
+
+## Clone
+
+```sh
+cearta clone alice/demo           # into ./demo, or pass a directory
+cearta clone alice/demo --ssh
+```
+
+An HTTPS clone uses your `cearta` sign-in for pushes and fetches, without
+`auth setup-git`. The token itself is not written into the clone.
+
+## Private branches and folders
+
+`cearta clone` also brings the
+[private branches and folders](private-areas.md) you were given. On a branch that
+starts with `private/`, the `pr` and `ci` commands work on its private pull request
+and runs.
 
 ## A normal day
 
@@ -55,9 +79,32 @@ server refuses the merge if someone pushed or retargeted the pull request in
 the meantime. The reviewed head is `--head`, your local commit when the branch
 is checked out, or otherwise the head the server reports when you run the
 command. If something blocks the merge, it lists what and exits without
-merging. Add `--auto` to merge once checks and approvals pass.
+merging. Add `--auto` to merge once checks and approvals pass. When the target
+branch has a merge queue, the pull request joins it and `pr merge` says so
+instead of reporting a merge.
 
-Other commands: `issue list|view|create|close`, `pr list|diff|checkout`,
+`pr create` takes the title from the commit. With several commits on a branch
+from `cearta start`, it takes the issue's title instead. It adds `Closes #12` to
+the description unless the text already mentions the issue. `--title` and
+`--body` override both.
+
+To look at a pull request without touching your current work, check it out in its
+own folder. The path is printed, so `cd "$(cearta pr checkout 31 --worktree)"`
+works. Without a directory it goes next to the clone, as `demo-pr-31`.
+
+```sh
+cearta pr checkout 31 --worktree
+cearta pr checkout 31 ../review --worktree
+```
+
+`cearta queue` lists the merge queue of the default branch, or of the branch you
+name, in the order it will land. `pr view` shows the place of one pull request.
+
+`cearta agent list 12` shows the [agent runs](task-agents.md) on issue 12.
+`cearta agent stop 12` ends the active one and `cearta agent retry 12` starts it
+again.
+
+Other commands: `issue list|view|create|close`, `pr list|diff`,
 `release list|download|create`, `api` for any other endpoint and `completion`
 for bash, zsh, fish and PowerShell. Read commands take `--json` and print the
 server's JSON.

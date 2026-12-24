@@ -454,6 +454,8 @@ func reqNotAgent(msg string) func(ctx *context.APIContext) {
 	}
 }
 
+const agentKeyRefusal = "agents can't add keys, tokens or applications, ask a person"
+
 const envAgentRefusal = "agents can't change environment rules, values or tokens, ask a person"
 
 // TODO: refactor to use reqRepoAdmin instead of reqAdmin in the future
@@ -957,10 +959,10 @@ func limitedTokenRouteAllowed(ctx *context.APIContext, doer *user_model.User) bo
 		return false
 	}
 	switch ctx.Req.URL.Path {
-	case "/api/v1/user", "/api/v1/user/inbox", "/api/v1/version", "/api/v1/repos/search", "/api/v1/repos/issues/search":
+	case "/api/v1/user", "/api/v1/user/inbox", "/api/v1/version", "/api/v1/meta", "/api/v1/repos/search", "/api/v1/repos/issues/search":
 		return true
 	}
-	if strings.HasPrefix(ctx.Req.URL.Path, "/api/v1/settings/") {
+	if strings.HasPrefix(ctx.Req.URL.Path, "/api/v1/settings/") || limitedTokenOwnerProfile(ctx, doer) {
 		return true
 	}
 	return doer != nil && strings.EqualFold(ctx.PathParam("username"), doer.Name) && ctx.Req.URL.Path == "/api/v1/users/"+ctx.PathParam("username")
@@ -977,7 +979,15 @@ func apiAuth(authMethod auth.Method) func(*context.APIContext) {
 		}
 
 		if len(user_model.GetDoerRepositoryIDs(ar.Doer)) > 0 && !limitedTokenRouteAllowed(ctx, ar.Doer) {
+			if org := ctx.PathParam("org"); org != "" && ctx.Req.Method == http.MethodGet && ctx.Req.URL.Path == "/api/v1/orgs/"+org {
+				ctx.APIErrorNotFound() // Renovate asks whether the owner is an organisation and stops on any other error
+				return
+			}
 			ctx.APIError(http.StatusForbidden, "repository-limited tokens cannot access account or organisation resources or create repositories")
+			return
+		}
+		if user_model.IsProposeOnlyDoer(ar.Doer) && !proposeOnlyRouteAllowed(ctx) {
+			ctx.APIError(http.StatusForbidden, proposeOnlyRefusal)
 			return
 		}
 		ctx.Doer = ar.Doer
@@ -1127,6 +1137,7 @@ func Routes(limiter *common.RateLimiter) (rest, mcp *web.Router) {
 		// Misc (public accessible)
 		m.Group("", func() {
 			m.Get("/version", misc.Version)
+			m.Get("/meta", misc.Meta)
 			m.Get("/signing-key.gpg", misc.SigningKeyGPG)
 			m.Get("/signing-key.pub", misc.SigningKeySSH)
 			m.Post("/markup", reqToken(), bind(api.MarkupOption{}), misc.Markup)
@@ -1182,7 +1193,7 @@ func Routes(limiter *common.RateLimiter) (rest, mcp *web.Router) {
 					reqProjectsUnitAccess(perm.AccessModeRead), shared.ListProjects)
 				m.Group("/tokens", func() {
 					m.Combo("").Get(user.ListAccessTokens).
-						Post(bind(api.CreateAccessTokenOption{}), reqToken(), reqNotAgent("agents can't create access tokens, ask a person"), user.CreateAccessToken)
+						Post(reqToken(), reqNotAgent("agents can't create access tokens, ask a person"), bind(api.CreateAccessTokenOption{}), user.CreateAccessToken)
 					m.Combo("/{id}").Delete(reqToken(), user.DeleteAccessToken)
 				}, reqSelfOrAdmin(), reqBasicOrRevProxyAuth())
 
@@ -1276,7 +1287,7 @@ func Routes(limiter *common.RateLimiter) (rest, mcp *web.Router) {
 			// (admin:public_key scope)
 			m.Group("/keys", func() {
 				m.Combo("").Get(user.ListMyPublicKeys).
-					Post(bind(api.CreateKeyOption{}), reqNotAgent("agents can't add SSH keys, ask a person"), user.CreatePublicKey)
+					Post(reqNotAgent("agents can't add SSH keys, ask a person"), bind(api.CreateKeyOption{}), user.CreatePublicKey)
 				m.Combo("/{id}").Get(user.GetPublicKey).
 					Delete(user.DeletePublicKey)
 			}, rejectPublicOnly())
@@ -1285,22 +1296,22 @@ func Routes(limiter *common.RateLimiter) (rest, mcp *web.Router) {
 			m.Group("/applications", func() {
 				m.Combo("/oauth2").
 					Get(user.ListOauth2Applications).
-					Post(bind(api.CreateOAuth2ApplicationOptions{}), user.CreateOauth2Application)
+					Post(reqNotAgent(agentKeyRefusal), bind(api.CreateOAuth2ApplicationOptions{}), user.CreateOauth2Application)
 				m.Combo("/oauth2/{id}").
 					Delete(user.DeleteOauth2Application).
-					Patch(bind(api.CreateOAuth2ApplicationOptions{}), user.UpdateOauth2Application).
+					Patch(reqNotAgent(agentKeyRefusal), bind(api.CreateOAuth2ApplicationOptions{}), user.UpdateOauth2Application).
 					Get(user.GetOauth2Application)
 			}, rejectPublicOnly())
 
 			// (admin:gpg_key scope)
 			m.Group("/gpg_keys", func() {
 				m.Combo("").Get(user.ListMyGPGKeys).
-					Post(bind(api.CreateGPGKeyOption{}), user.CreateGPGKey)
+					Post(reqNotAgent(agentKeyRefusal), bind(api.CreateGPGKeyOption{}), user.CreateGPGKey)
 				m.Combo("/{id}").Get(user.GetGPGKey).
 					Delete(user.DeleteGPGKey)
 			}, rejectPublicOnly())
 			m.Get("/gpg_key_token", rejectPublicOnly(), user.GetVerificationToken)
-			m.Post("/gpg_key_verify", rejectPublicOnly(), bind(api.VerifyGPGKeyOption{}), user.VerifyUserGPGKey)
+			m.Post("/gpg_key_verify", rejectPublicOnly(), reqNotAgent(agentKeyRefusal), bind(api.VerifyGPGKeyOption{}), user.VerifyUserGPGKey)
 
 			// (repo scope)
 			m.Combo("/repos", tokenRequiresScopes(auth_model.AccessTokenScopeCategoryRepository)).Get(user.ListMyRepos).
@@ -1418,6 +1429,7 @@ func Routes(limiter *common.RateLimiter) (rest, mcp *web.Router) {
 					m.Get("", repo.ListPendingDeployments)
 					m.Post("", reqRepoWriter(unit.TypeActions), bind(api.ReviewPendingDeploymentsOption{}), repo.ReviewPendingDeployments)
 				}, reqToken(), reqRepoReader(unit.TypeActions))
+				m.Put("/previews/{id}", reqToken(), bind(api.ReportPreviewOption{}), repo.ReportPreview)
 
 				m.Group("/actions/jobs", func() {
 					m.Get("/{job_id}", repo.GetWorkflowJob)
@@ -1479,6 +1491,7 @@ func Routes(limiter *common.RateLimiter) (rest, mcp *web.Router) {
 					m.Put("/*", reqToken(), reqRepoWriter(unit.TypeCode), mustNotBeArchived, bind(api.UpdateBranchRepoOption{}), repo.UpdateBranch)
 					m.Patch("/*", reqToken(), reqRepoWriter(unit.TypeCode), mustNotBeArchived, bind(api.RenameBranchRepoOption{}), repo.RenameBranch)
 				}, context.ReferencesGitRepo(), reqRepoReader(unit.TypeCode))
+				m.Get("/private-areas", reqToken(), reqRepoReader(unit.TypeCode), repo.ListPrivateAreas)
 				m.Group("/branch_protections", func() {
 					m.Get("/path_reviewers/*", repo.GetPathReviewerRules)
 					m.Put("/path_reviewers/*", bind(api.SetPathReviewerRulesOptions{}), mustNotBeArchived, repo.SetPathReviewerRules)
@@ -1539,8 +1552,8 @@ func Routes(limiter *common.RateLimiter) (rest, mcp *web.Router) {
 				}, reqRepoReader(unit.TypeActions))
 				m.Group("/keys", func() {
 					m.Combo("").Get(repo.ListDeployKeys).
-						Post(bind(api.CreateKeyOption{}), repo.CreateDeployKey)
-					m.Post("/tokens", bind(api.CreateDeployKeyTokenOption{}), repo.CreateDeployToken)
+						Post(reqNotAgent(agentKeyRefusal), bind(api.CreateKeyOption{}), repo.CreateDeployKey)
+					m.Post("/tokens", reqNotAgent(agentKeyRefusal), bind(api.CreateDeployKeyTokenOption{}), repo.CreateDeployToken)
 					m.Combo("/{id}").Get(repo.GetDeployKey).
 						Delete(repo.DeleteDeployKey)
 				}, reqToken(), reqAdmin())
@@ -1608,10 +1621,11 @@ func Routes(limiter *common.RateLimiter) (rest, mcp *web.Router) {
 					m.Post("/comments/{id}/unresolve", reqToken(), mustNotBeArchived, repo.UnresolvePullReviewComment)
 					m.Group("/{index}", func() {
 						m.Combo("").Get(repo.GetPullRequest).
-							Patch(reqToken(), bind(api.EditPullRequestOption{}), repo.EditPullRequest)
+							Patch(reqToken(), reqOwnProposal(), bind(api.EditPullRequestOption{}), repo.EditPullRequest)
 						m.Get(".{diffType:diff|patch}", repo.DownloadPullDiffOrPatch)
 						m.Post("/update", reqToken(), repo.UpdatePullRequest)
 						m.Get("/commits", repo.GetPullRequestCommits)
+						m.Get("/preview", repo.GetPullPreview)
 						m.Get("/files", repo.GetPullRequestFiles)
 						m.Get("/readiness", repo.GetPullRequestReadiness)
 						m.Get("/stack", repo.GetPullRequestStack)
@@ -1732,6 +1746,8 @@ func Routes(limiter *common.RateLimiter) (rest, mcp *web.Router) {
 				g.MatchPath("GET", "/<ref:*>/statuses", repo.GetCommitStatusesByRef)
 			}, middlewares...)
 		})
+
+		addFindingRoutes(m)
 
 		// Artifacts direct download endpoint authenticates via signed url
 		// it is protected by the "sig" parameter (to help to access private repo), so no need to use other middlewares
@@ -2034,7 +2050,7 @@ func Routes(limiter *common.RateLimiter) (rest, mcp *web.Router) {
 					m.Combo("").Patch(bind(api.EditUserOption{}), admin.EditUser).
 						Delete(admin.DeleteUser)
 					m.Group("/keys", func() {
-						m.Post("", bind(api.CreateKeyOption{}), admin.CreatePublicKey)
+						m.Post("", reqNotAgent(agentKeyRefusal), bind(api.CreateKeyOption{}), admin.CreatePublicKey)
 						m.Delete("/{id}", admin.DeleteUserPublicKey)
 					})
 					m.Get("/orgs", org.ListUserOrgs)

@@ -498,6 +498,14 @@ func TestGiteaUploadSettings(t *testing.T) {
 			{Kind: base.SettingsNoteVariable, Name: "node_version"},
 		},
 	}, report.Report)
+
+	// the source handed over one issue more than there is here
+	here := int64(unittest.GetCount(t, &issues_model.Issue{RepoID: repo.ID}, unittest.Cond("is_pull = ?", false)))
+	reportCounts(ctx, base.NullDownloader{}, &countingUploader{source: map[base.CountKind]int64{base.CountIssues: here + 1}}, repo, base.MigrateOptions{Issues: true})
+	report, err = repo_model.GetMigrationReport(ctx, repo.ID)
+	require.NoError(t, err)
+	assert.Equal(t, []base.SettingsCount{{Kind: base.CountIssues, Source: here + 1, Here: here}}, report.Report.Counts)
+	assert.Equal(t, 1, report.Report.Webhooks, "the rest of the report stays")
 }
 
 func TestGiteaUploadLinkedUserByHost(t *testing.T) {

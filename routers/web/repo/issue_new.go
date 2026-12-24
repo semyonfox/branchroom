@@ -137,6 +137,10 @@ func NewIssue(ctx *context.Context) {
 }
 
 func showNewIssue(ctx *context.Context, status int) {
+	if ctx.Data["IsNewQuestion"] == true {
+		showNewQuestion(ctx, status)
+		return
+	}
 	restriction := ctx.Repo.Repository.MustGetUnit(ctx, unit.TypeIssues).IssuesConfig().CreationRestriction
 	err := issue_service.CheckCreationRestriction(ctx.Repo.Permission, unit.TypeIssues, restriction)
 	if err != nil {
@@ -419,6 +423,7 @@ func NewIssuePost(ctx *context.Context) {
 		Attachments: attachments,
 		AssigneeIDs: assigneeIDs,
 		ProjectIDs:  projectIDs,
+		IsQuestion:  ctx.Data["IsNewQuestion"] == true,
 	}); err != nil {
 		ctx.JSONErrorAuto(err)
 		return

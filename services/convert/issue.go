@@ -138,6 +138,15 @@ func toIssue(ctx context.Context, doer *user_model.User, issue *issues_model.Iss
 	if issue.DeadlineUnix != 0 {
 		apiIssue.Deadline = issue.DeadlineUnix.AsTimePtr()
 	}
+	if err := issue.LoadQuestion(ctx); err != nil {
+		return &api.Issue{}
+	}
+	if issue.Question != nil {
+		apiIssue.Question = &api.IssueQuestion{AnswerCommentID: issue.Question.AnswerCommentID}
+		if issue.Question.IsAnswered() {
+			apiIssue.Question.Answered = issue.Question.AnsweredUnix.AsTimePtr()
+		}
+	}
 
 	return apiIssue
 }
@@ -188,7 +197,7 @@ func loadIssueListForAPI(ctx context.Context, il issues_model.IssueList) error {
 	}
 	for _, load := range []func(context.Context) error{
 		il.LoadPosters, il.LoadLabels, il.LoadMilestones, il.LoadProjects,
-		il.LoadAssignees, il.LoadPullRequests, il.LoadAttachments, il.LoadAgentIdentities,
+		il.LoadAssignees, il.LoadPullRequests, il.LoadAttachments, il.LoadAgentIdentities, il.LoadQuestions,
 	} {
 		if err := load(ctx); err != nil {
 			return err

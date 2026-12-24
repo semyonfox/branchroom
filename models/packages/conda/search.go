@@ -56,7 +56,7 @@ func SearchFiles(ctx context.Context, opts *FileSearchOptions) ([]*packages.Pack
 		Table("package_file").
 		Join("INNER", "package_version", "package_version.id = package_file.version_id").
 		Join("INNER", "package", "package.id = package_version.package_id").
-		Where(cond)
+		Where(cond.And(packages.VisibleCond(ctx)))
 
 	pfs := make([]*packages.PackageFile, 0, 10)
 	return pfs, sess.Find(&pfs)

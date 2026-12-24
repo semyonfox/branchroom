@@ -56,19 +56,21 @@
 		{{$auto := eq $fix.Kind "automerge"}}
 		<button type="button" class="ui primary button forge-queue-merge show-modal" data-modal="#forge-queue-merge" data-queue-key="m">{{svg (Iif $auto "octicon-clock" "octicon-git-merge")}} <span>{{$fix.Label}}</span> <kbd>m</kbd></button>
 		<dialog class="modal-dialog" id="forge-queue-merge">
-			<div class="header">{{if $auto}}{{ctx.Locale.Tr (Iif .ApproveFirst "inbox.queue_approve_automerge_confirm" "inbox.queue_automerge_confirm") $.Repository.Name $.Issue.Index}}{{else}}{{ctx.Locale.Tr (Iif .ApproveFirst "inbox.queue_approve_merge_confirm" "inbox.queue_merge_confirm") $.Repository.Name $.Issue.Index}}{{end}}</div>
+			<div class="header">{{if $auto}}{{ctx.Locale.Tr (Iif .ApproveFirst "inbox.queue_approve_automerge_confirm" "inbox.queue_automerge_confirm") $.Repository.Name $.Issue.Index}}{{else if .OnGitHub}}{{ctx.Locale.Tr "inbox.queue_github_merge_confirm" $.Repository.Name $.Issue.Index}}{{else}}{{ctx.Locale.Tr (Iif .ApproveFirst "inbox.queue_approve_merge_confirm" "inbox.queue_merge_confirm") $.Repository.Name $.Issue.Index}}{{end}}</div>
 			<div class="content">
-				<form class="ui form forge-queue-form forge-queue-merge-form" action="{{$.Issue.Link}}/merge" method="post" data-did="{{Iif $auto "scheduled" "merged"}}" {{if .ApproveFirst}}data-approve-url="{{$.Issue.Link}}/files/reviews/submit" data-approve-commit="{{.HeadSHA}}" data-approve-failed="{{ctx.Locale.Tr "inbox.queue_approve_failed"}}"{{end}}>
+				<form class="ui form forge-queue-form forge-queue-merge-form" action="{{$.Issue.Link}}/merge" method="post" data-did="{{Iif .OnGitHub "github_merge" (Iif $auto "scheduled" "merged")}}" {{if .ApproveFirst}}data-approve-url="{{$.Issue.Link}}/files/reviews/submit" data-approve-commit="{{.HeadSHA}}" data-approve-failed="{{ctx.Locale.Tr "inbox.queue_approve_failed"}}"{{end}}>
 					<input type="hidden" name="head_commit_id" value="{{.HeadSHA}}">
 					<input type="hidden" name="expected_base" value="{{$.Issue.PullRequest.BaseBranch}}">
 					{{if $auto}}<input type="hidden" name="merge_when_checks_succeed" value="true">{{end}}
 					<p>{{.MergeLabel}} · {{ctx.Locale.Tr "inbox.queue_into" $.Issue.PullRequest.BaseBranch}}</p>
 					{{if $auto}}<p class="text light-2">{{ctx.Locale.Tr "inbox.queue_automerge_explain"}}</p>{{end}}
 					{{if .ApproveFirst}}<p class="text light-2">{{ctx.Locale.Tr "inbox.queue_approve_first"}}</p>{{end}}
+					{{if not .OnGitHub}}
 					<div class="field tw-break-anywhere">
 						<label><input type="checkbox" name="delete_branch_after_merge" value="true" {{if .DeleteBranch}}checked{{end}} {{if .DeleteConsequence}}aria-describedby="queue-branch-consequence"{{end}}> {{ctx.Locale.Tr "inbox.queue_delete_branch" $.Issue.PullRequest.HeadBranch}}</label>
 						{{with .DeleteConsequence}}<p class="help" id="queue-branch-consequence">{{.}}</p>{{end}}
 					</div>
+					{{end}}
 					<div class="actions">
 						<button type="button" class="ui cancel button">{{ctx.Locale.Tr "cancel"}}</button>
 						<button type="submit" class="ui primary button" name="do" value="{{.MergeStyle}}" autofocus data-busy="{{ctx.Locale.Tr (Iif $auto "inbox.queue_sending" "inbox.queue_merging")}}">{{$fix.Label}}</button>

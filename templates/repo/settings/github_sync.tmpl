@@ -52,6 +52,13 @@
 					<button type="submit" class="ui primary button">{{ctx.Locale.Tr "repo.settings.update_settings"}}</button>
 				</form>
 			</div>
+			{{if .CanSwitch}}
+				<h4 class="ui top attached header">{{ctx.Locale.Tr "repo.settings.github_sync.switch"}}</h4>
+				<div class="ui attached segment">
+					<p>{{ctx.Locale.Tr "repo.settings.github_sync.switch.desc"}}</p>
+					<a class="ui button" href="{{.RepoLink}}/settings/github_sync/switch">{{ctx.Locale.Tr "repo.settings.github_sync.switch.open"}}</a>
+				</div>
+			{{end}}
 			<h4 class="ui top attached header">{{ctx.Locale.Tr "repo.settings.github_sync.webhook"}}</h4>
 			<div class="ui attached segment">
 				<p>{{ctx.Locale.Tr "repo.settings.github_sync.webhook_desc"}}</p>
@@ -84,10 +91,17 @@
 						<input id="github-sync-token" name="token" type="password" required autocomplete="off">
 						<p class="help">{{ctx.Locale.Tr "repo.settings.github_sync.token_help"}}</p>
 					</div>
-					{{template "repo/settings/github_sync_modes" (dict "Mode" "follow" "IsMirror" .Repository.IsMirror "Modes" .GitHubSyncModes)}}
+					{{template "repo/settings/github_sync_modes" (dict "Mode" "work" "IsMirror" .Repository.IsMirror "Modes" .GitHubSyncModes)}}
 					<button type="submit" class="ui primary button">{{ctx.Locale.Tr "repo.settings.github_sync.connect"}}</button>
 				</form>
 			</div>
+			{{if .CanSwitch}}
+				<h4 class="ui top attached header">{{ctx.Locale.Tr "repo.settings.github_sync.back"}}</h4>
+				<div class="ui attached segment">
+					<p>{{ctx.Locale.Tr "repo.settings.github_sync.back.desc" .GitHubSync.FullName}}</p>
+					<a class="ui button" href="{{.RepoLink}}/settings/github_sync/switch">{{ctx.Locale.Tr "repo.settings.github_sync.back"}}</a>
+				</div>
+			{{end}}
 		{{end}}
 	</div>
 {{template "repo/settings/layout_footer" .}}

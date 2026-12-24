@@ -153,8 +153,8 @@ func environmentBranchPatterns(branches string) []string {
 	return patterns
 }
 
-// AllowsRef reports whether a run on ref may use the environment. Patterns match branch names,
-// or a full ref such as refs/tags/v* for anything else
+// AllowsRef reports whether a run on ref may use the environment. A pattern starting with refs/, such as refs/tags/v*,
+// only matches the full ref, so a branch can't pass for a tag by its name. Any other pattern only matches branch names
 func (env *ActionEnvironment) AllowsRef(ref string) bool {
 	patterns := environmentBranchPatterns(env.Branches)
 	if len(patterns) == 0 {
@@ -166,7 +166,11 @@ func (env *ActionEnvironment) AllowsRef(ref string) bool {
 		if err != nil {
 			continue
 		}
-		if refName.IsBranch() && g.Match(refName.BranchName()) || g.Match(ref) {
+		if strings.HasPrefix(pattern, "refs/") {
+			if g.Match(ref) {
+				return true
+			}
+		} else if refName.IsBranch() && g.Match(refName.BranchName()) {
 			return true
 		}
 	}
@@ -216,19 +220,19 @@ func UpdateEnvironmentSettings(ctx context.Context, env *ActionEnvironment) erro
 }
 
 // DeleteEnvironment removes the environment with its whole history, so its values can't be read again.
-// Jobs waiting for approval would otherwise lose their gate and run unapproved
+// Jobs that have not started would otherwise lose their gate and run unapproved, the ones waiting for other jobs too
 func DeleteEnvironment(ctx context.Context, env *ActionEnvironment) error {
-	var blocked []*ActionRunJob
-	if err := db.GetEngine(ctx).Where("repo_id = ? AND status = ?", env.RepoID, StatusBlocked).Find(&blocked); err != nil {
+	var unstarted []*ActionRunJob
+	if err := db.GetEngine(ctx).Where("repo_id = ?", env.RepoID).In("status", StatusPending, StatusBlocked, StatusWaiting).Find(&unstarted); err != nil {
 		return err
 	}
-	for _, job := range blocked {
-		jobEnv, hold, _, err := CheckJobEnvironment(ctx, job)
+	for _, job := range unstarted {
+		jobEnv, found, err := JobEnvironment(ctx, job)
 		if err != nil {
 			return err
 		}
-		if hold && jobEnv.ID == env.ID {
-			return util.NewInvalidArgumentErrorf("deployments are waiting on %s, approve, reject or cancel them first", env.Name)
+		if found && jobEnv.ID == env.ID {
+			return util.NewInvalidArgumentErrorf("jobs that deploy to %s have not started, approve, reject or cancel them first", env.Name)
 		}
 	}
 	return deleteEnvironment(ctx, env)
@@ -477,6 +481,11 @@ func CreateEnvironmentToken(ctx context.Context, env *ActionEnvironment, doerID 
 func FindEnvironmentTokens(ctx context.Context, envID int64) ([]*ActionEnvironmentToken, error) {
 	var tokens []*ActionEnvironmentToken
 	return tokens, db.GetEngine(ctx).Where("environment_id = ?", envID).Desc("id").Find(&tokens)
+}
+
+func FindEnvironmentTokensByCreator(ctx context.Context, userID int64) ([]*ActionEnvironmentToken, error) {
+	var tokens []*ActionEnvironmentToken
+	return tokens, db.GetEngine(ctx).Where("created_by_id = ?", userID).Find(&tokens)
 }
 
 func DeleteEnvironmentToken(ctx context.Context, envID, tokenID int64) error {

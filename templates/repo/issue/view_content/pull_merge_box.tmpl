@@ -16,10 +16,12 @@
 			<div class="merge-section flex-divided-list items-with-main">
 			{{if $mergeBoxData.ReviewSection}}
 				<div class="item">{{template "repo/issue/view_content/pull_merge_section" (dict "MergeBoxSection" $mergeBoxData.ReviewSection)}}</div>
+				{{if $mergeBoxData.Approvers}}{{template "repo/issue/view_content/pull_approvers" (dict "Approvers" $mergeBoxData.Approvers)}}{{end}}
 			{{end}}
 			{{if $mergeBoxData.StatusCheckData}}
 				{{template "repo/issue/view_content/pull_merge_status_checks" (dict "StatusCheckData" $mergeBoxData.StatusCheckData)}}
 			{{end}}
+			{{template "repo/issue/view_content/pull_preview" $}}
 			<div class="item">
 				{{template "repo/issue/view_content/pull_merge_section" (dict "MergeBoxSection" $mergeBoxData.MergeSection)}}
 				{{if and $mergeBoxData.ShowUpdatePullInfo $mergeBoxData.UpdatePrimaryAction}}{{template "repo/issue/view_content/update_branch_by_merge" (dict "UpdatePrimaryAction" $mergeBoxData.UpdatePrimaryAction "UpdateStyleOptions" $mergeBoxData.UpdateStyleOptions)}}{{end}}

@@ -82,6 +82,7 @@ var placeholder = regexp.MustCompile(`(?i)example|x{8,}|0{16,}`)
 type Finding struct {
 	Commit string
 	Path   string
+	Line   int // in the file the commit leaves behind
 	Kind   string
 	// Redacted keeps only the first characters of the match, safe to print back to the pusher
 	Redacted string
@@ -126,6 +127,7 @@ func (s *Scanner) Patch(r io.Reader, limit int) ([]Finding, error) {
 func (s *Scanner) PatchWithBlobs(r io.Reader, limit int, readBlob func(string) ([]byte, error)) ([]Finding, error) {
 	var findings []Finding
 	var commit, path, renameTo, beforeOIDs, afterOID, addedPrefix string
+	var newLine int
 	reader := bufio.NewReaderSize(r, 64*1024)
 	for {
 		line, readErr := reader.ReadString('\n')
@@ -143,13 +145,17 @@ func (s *Scanner) PatchWithBlobs(r io.Reader, limit int, readBlob func(string) (
 			path = unquotePatchPath(strings.TrimPrefix(line, "diff --combined "))
 			renameTo, beforeOIDs, afterOID, addedPrefix = "", "", "", ""
 		case strings.HasPrefix(line, "@@"):
-			columns, _, _ := strings.Cut(line, " ")
+			columns, ranges, _ := strings.Cut(line, " ")
 			addedPrefix = strings.Repeat("+", len(columns)-1)
+			newLine = hunkNewStart(ranges)
 		case addedPrefix != "":
 			if added, ok := strings.CutPrefix(line, addedPrefix); ok {
 				if kind, match := s.Line(added); kind != "" {
-					findings = append(findings, Finding{Commit: commit, Path: path, Kind: kind, Redacted: redact(match)})
+					findings = append(findings, Finding{Commit: commit, Path: path, Line: newLine, Kind: kind, Redacted: redact(match)})
 				}
+			}
+			if columns := line[:min(len(line), len(addedPrefix))]; !strings.ContainsAny(columns, `-\`) {
+				newLine++
 			}
 		case strings.HasPrefix(line, "rename to "), strings.HasPrefix(line, "copy to "):
 			_, renameTo, _ = strings.Cut(line, " to ")
@@ -174,6 +180,15 @@ func (s *Scanner) PatchWithBlobs(r io.Reader, limit int, readBlob func(string) (
 			return findings, nil
 		}
 	}
+}
+
+// hunkNewStart reads the line number after the + in "-1,2 +3,4 @@"
+func hunkNewStart(ranges string) int {
+	_, after, _ := strings.Cut(ranges, "+")
+	start, _, _ := strings.Cut(after, " ")
+	start, _, _ = strings.Cut(start, ",")
+	n, _ := strconv.Atoi(start)
+	return n
 }
 
 func binaryPatchPath(line, renameTo string) string {
@@ -240,14 +255,16 @@ func (s *Scanner) scanUTF16Change(path, commit, beforeOIDs, afterOID string, lim
 	}
 
 	var findings []Finding
+	number := 0
 	for line := range strings.SplitSeq(scanBlobUTF16(after), "\n") {
+		number++
 		line = strings.TrimSuffix(line, "\r")
 		if previous[line] > 0 {
 			previous[line]--
 			continue
 		}
 		if kind, match := s.Line(line); kind != "" {
-			findings = append(findings, Finding{Commit: commit, Path: path, Kind: kind, Redacted: redact(match)})
+			findings = append(findings, Finding{Commit: commit, Path: path, Line: number, Kind: kind, Redacted: redact(match)})
 			if len(findings) >= limit {
 				break
 			}

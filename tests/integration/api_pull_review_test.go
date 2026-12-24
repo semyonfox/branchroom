@@ -151,10 +151,10 @@ func testAPIPullReviewGeneral(t *testing.T) {
 				OldLineNum: 1,
 				NewLineNum: 0,
 			}, {
-				Path:       "iso-8859-1.txt",
-				Body:       "this line contains a non-utf-8 character",
+				Path:       "README.md",
+				Body:       "second new line",
 				OldLineNum: 0,
-				NewLineNum: 1,
+				NewLineNum: 2,
 			},
 		},
 	}).AddTokenAuth(token)

@@ -4,18 +4,30 @@
 package integration
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/binary"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/unittest"
+	"gitea.dev/modules/json"
+	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 	"gitea.dev/tests"
 
 	"github.com/go-webauthn/webauthn/protocol"
+	"github.com/go-webauthn/webauthn/protocol/webauthncbor"
+	"github.com/go-webauthn/webauthn/protocol/webauthncose"
 	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -44,6 +56,58 @@ func TestWebAuthnUserVerification(t *testing.T) {
 	// a malformed response used to dereference a nil user
 	req = NewRequestWithJSON(t, "POST", "/user/webauthn/passkey/login", map[string]string{"bogus": "1"})
 	session.MakeRequest(t, req, http.StatusForbidden)
+}
+
+func TestWebAuthnPasskeyRememberMe(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	point, err := key.PublicKey.Bytes()
+	require.NoError(t, err)
+	publicKey, err := webauthncbor.Marshal(webauthncose.EC2PublicKeyData{
+		PublicKeyData: webauthncose.PublicKeyData{KeyType: int64(webauthncose.EllipticKey), Algorithm: int64(webauthncose.AlgES256)},
+		Curve:         int64(webauthncose.P256), XCoord: point[1:33], YCoord: point[33:],
+	})
+	require.NoError(t, err)
+	credentialID := []byte("remember-me-passkey")
+	_, err = auth_model.CreateCredential(t.Context(), 2, "Passkey", &webauthn.Credential{ID: credentialID, PublicKey: publicKey})
+	require.NoError(t, err)
+
+	userHandle := make([]byte, 8)
+	binary.PutVarint(userHandle, 2)
+
+	signIn := func(t *testing.T, query string) *TestSession {
+		session := emptyTestSession(t)
+		assertion := DecodeJSON(t, session.MakeRequest(t, NewRequest(t, "GET", "/user/webauthn/passkey/assertion"), http.StatusOK), &protocol.CredentialAssertion{})
+
+		clientData, err := json.Marshal(map[string]string{
+			"type": "webauthn.get", "challenge": assertion.Response.Challenge.String(), "origin": strings.TrimSuffix(setting.AppURL, "/"),
+		})
+		require.NoError(t, err)
+		rpIDHash := sha256.Sum256([]byte(assertion.Response.RelyingPartyID))
+		authData := append(rpIDHash[:], byte(protocol.FlagUserPresent|protocol.FlagUserVerified), 0, 0, 0, 0)
+		clientDataHash := sha256.Sum256(clientData)
+		digest := sha256.Sum256(append(slices.Clone(authData), clientDataHash[:]...))
+		signature, err := ecdsa.SignASN1(rand.Reader, key, digest[:])
+		require.NoError(t, err)
+
+		encode := base64.RawURLEncoding.EncodeToString
+		session.MakeRequest(t, NewRequestWithJSON(t, "POST", "/user/webauthn/passkey/login"+query, map[string]any{
+			"id": encode(credentialID), "rawId": encode(credentialID), "type": "public-key",
+			"response": map[string]string{
+				"authenticatorData": encode(authData),
+				"clientDataJSON":    encode(clientData),
+				"signature":         encode(signature),
+				"userHandle":        encode(userHandle),
+			},
+		}), http.StatusOK)
+		session.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusOK)
+		return session
+	}
+
+	assert.Nil(t, signIn(t, "?remember=false").GetRawCookie(setting.CookieRememberName))
+	assertRememberedUntilSignOut(t, signIn(t, "?remember=true"))
 }
 
 func TestWebAuthnRename(t *testing.T) {

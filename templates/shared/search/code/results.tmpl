@@ -25,6 +25,7 @@
 						{{if $repo.IsArchived}}
 							<span class="ui basic label">{{ctx.Locale.Tr "repo.desc.archived"}}</span>
 						{{end}}
+						{{if $repo.DefaultBranch}}<span class="ui basic label" title="{{ctx.Locale.Tr "repo.default_branch"}}">{{svg "octicon-git-branch" 12}} {{$repo.DefaultBranch}}</span>{{end}}
 						- {{.Filename}}
 					</span>
 				{{else}}

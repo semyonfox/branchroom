@@ -432,7 +432,7 @@ func branchroomGitHTTPTokenCanWrite(ctx *context.Context) bool {
 		return true
 	}
 	publicOnly, err := scope.PublicOnly()
-	if err != nil || publicOnly {
+	if err != nil || publicOnly || user_model.IsProposeOnlyDoer(ctx.Doer) {
 		return false
 	}
 	hasScope, err := scope.HasAnyScope(auth_model.GetRequiredScopes(auth_model.Write, auth_model.AccessTokenScopeCategoryRepository)...)

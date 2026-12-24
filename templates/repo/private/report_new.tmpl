@@ -1,0 +1,25 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository private-areas">
+	{{template "repo/header" .}}
+	<div class="ui container">
+		{{template "base/alert" .}}
+		<h1 class="tw-text-xl">{{ctx.Locale.Tr "repo.private.report"}}</h1>
+		<p>{{ctx.Locale.Tr "repo.private.report_desc"}}</p>
+		<form class="ui form" action="{{.RepoLink}}/-/reports" method="post">
+			<div class="required field">
+				<label>{{ctx.Locale.Tr "repo.milestones.title"}}</label>
+				<input name="title" required maxlength="255" value="{{.ReportTitle}}">
+			</div>
+			<div class="required field">
+				<label>{{ctx.Locale.Tr "repo.private.report_body"}}</label>
+				<textarea name="content" required rows="12">{{.ReportBody}}</textarea>
+			</div>
+			<div class="field">
+				<label>{{ctx.Locale.Tr "repo.private.report_version"}}</label>
+				<input name="version" maxlength="255" value="{{.ReportVersion}}">
+			</div>
+			<button class="ui primary button">{{ctx.Locale.Tr "repo.private.report_send"}}</button>
+		</form>
+	</div>
+</div>
+{{template "base/footer" .}}

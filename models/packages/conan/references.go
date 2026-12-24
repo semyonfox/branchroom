@@ -66,7 +66,7 @@ func findPropertyValues(ctx context.Context, propertyName string, ownerID int64,
 		From("package_file").
 		InnerJoin("package_version", "package_version.id = package_file.version_id").
 		InnerJoin("package", "package.id = package_version.package_id").
-		Where(cond)
+		Where(cond.And(packages.VisibleCond(ctx)))
 
 	query := builder.
 		Select("package_property.value, MAX(package_file.created_unix) AS created_unix").

@@ -252,7 +252,11 @@ func TestPackageComposer(t *testing.T) {
 		assert.Equal(t, "git", pkgs[0].Source.Type)
 		assert.Equal(t, packageVersion, pkgs[0].Source.Reference)
 
-		// Callers without repository access still get the package metadata, but not the private source URL.
+		// Callers without repository access get nothing, or the metadata without the private source URL if the package was kept open.
+		MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("%s/p2/%s/%s.json", url, vendorName, projectName)).AddBasicAuth(otherUser.Name), http.StatusNotFound)
+		linked, err := packages.GetPackageByID(t.Context(), userPkgs[0].ID)
+		assert.NoError(t, err)
+		assert.NoError(t, packages.SetPackageClosed(t.Context(), linked, false))
 		req = NewRequest(t, "GET", fmt.Sprintf("%s/p2/%s/%s.json", url, vendorName, projectName)).
 			AddBasicAuth(otherUser.Name)
 		resp = MakeRequest(t, req, http.StatusOK)

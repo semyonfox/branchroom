@@ -24,8 +24,8 @@ const (
 	stateFile = "branchroom-stack.json"
 )
 
-// Command is the stack command. connect returns the server URL and an access token with write:repository.
-func Command(connect func(ctx context.Context) (baseURL, token string, err error)) *cli.Command {
+// Command is the stack command. connect resolves the server and an access token with write:repository.
+func Command(connect func(ctx context.Context) (API, error)) *cli.Command {
 	flags := func(extra ...cli.Flag) []cli.Flag {
 		return append([]cli.Flag{
 			&cli.StringFlag{Name: "repo", Usage: "owner/name on the server, read from the remote by default"},
@@ -70,7 +70,7 @@ type session struct {
 	mergedBranches []string
 }
 
-func open(ctx context.Context, cmd *cli.Command, connect func(context.Context) (string, string, error)) (*session, error) {
+func open(ctx context.Context, cmd *cli.Command, connect func(context.Context) (API, error)) (*session, error) {
 	wd, err := os.Getwd()
 	if err != nil {
 		return nil, err
@@ -93,11 +93,11 @@ func open(ctx context.Context, cmd *cli.Command, connect func(context.Context) (
 	} else {
 		return nil, fmt.Errorf("--repo must be owner/name, not %q", repo)
 	}
-	baseURL, token, err := connect(ctx)
+	server, err := connect(ctx)
 	if err != nil {
 		return nil, err
 	}
-	s := &session{vcs: vcs, c: &client{baseURL: baseURL, token: token, repo: repo}, dry: cmd.Bool("dry-run"), style: cmd.String("style")}
+	s := &session{vcs: vcs, c: &client{api: server, repo: repo}, dry: cmd.Bool("dry-run"), style: cmd.String("style")}
 	info, err := s.c.repository(ctx)
 	if err != nil {
 		return nil, err
@@ -427,25 +427,33 @@ func (s *session) merge(ctx context.Context) error {
 	}
 	pr := pulls[layers[0].Branch]
 	if pr == nil {
-		return errors.New("the bottom layer has no open pull request, run submit first")
+		return fmt.Errorf("%w: the bottom layer has no open pull request, run submit first", ErrBlocked)
 	}
 	st, err := s.c.stack(ctx, pr.Index)
 	if err != nil {
 		return err
 	}
-	if len(st.Layers) == 0 || st.Layers[0].Index != pr.Index {
-		return fmt.Errorf("#%d isn't the bottom of the stack on the server, check %s stack status", pr.Index, cliName)
+	bottom := api.PullRequestStackLayer{HeadSHA: pr.Head.Sha, Base: pr.Base.Ref} // the last layer is no stack to the server any more
+	if len(st.Layers) > 0 || st.Partial {
+		if len(st.Layers) == 0 || st.Layers[0].Index != pr.Index {
+			return fmt.Errorf("%w: #%d isn't the bottom of the stack on the server, check %s stack status", ErrBlocked, pr.Index, cliName)
+		}
+		bottom = st.Layers[0]
 	}
-	bottom := st.Layers[0]
 	if bottom.HeadSHA != layers[0].Commit {
-		return fmt.Errorf("#%d on the server is at %s but your layer is at %s, run submit first", pr.Index, short(bottom.HeadSHA), short(layers[0].Commit))
+		return fmt.Errorf("%w: #%d on the server is at %s but your layer is at %s, run submit first", ErrBlocked, pr.Index, short(bottom.HeadSHA), short(layers[0].Commit))
 	}
 	if s.dry {
 		printf("would %s #%d into %s at %s\n", s.style, pr.Index, bottom.Base, short(bottom.HeadSHA))
 		return nil
 	}
-	if err := s.c.merge(ctx, pr.Index, s.style, bottom.HeadSHA, bottom.Base); err != nil {
+	merged, err := s.c.merge(ctx, pr.Index, s.style, bottom.HeadSHA, bottom.Base)
+	if err != nil {
 		return fmt.Errorf("merge #%d: %w", pr.Index, err)
+	}
+	if !merged {
+		printf("#%d is waiting to merge into %s, run %s queue to see its place and %s stack sync once it has merged\n", pr.Index, bottom.Base, cliName, cliName)
+		return nil
 	}
 	printf("merged #%d into %s, run %s stack sync to move the rest onto it\n", pr.Index, bottom.Base, cliName)
 	return nil

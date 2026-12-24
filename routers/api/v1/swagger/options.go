@@ -77,6 +77,13 @@ type swaggerParameterBodies struct {
 	ReportAgentRunOption api.ReportAgentRunOption
 
 	// in:body
+	ReplaceFindingsOption api.ReplaceFindingsOption
+	// in:body
+	EditFindingOption api.EditFindingOption
+	// in:body
+	UploadSARIFOption api.UploadSARIFOption
+
+	// in:body
 	MarkupOption api.MarkupOption
 	// in:body
 	MarkdownOption api.MarkdownOption
@@ -260,6 +267,9 @@ type swaggerParameterBodies struct {
 
 	// in:body
 	ReviewPendingDeploymentsOption api.ReviewPendingDeploymentsOption
+
+	// in:body
+	ReportPreviewOption api.ReportPreviewOption
 
 	// in:body
 	UserBadgeOption api.UserBadgeOption

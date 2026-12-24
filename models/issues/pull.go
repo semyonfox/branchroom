@@ -866,10 +866,7 @@ func MergeBlockedByOfficialReviewRequests(ctx context.Context, protectBranch *gi
 	if !protectBranch.BlockOnOfficialReviewRequests {
 		return false
 	}
-	has, err := db.GetEngine(ctx).Where("issue_id = ?", pr.IssueID).
-		And("type = ?", ReviewTypeRequest).
-		And("official = ?", true).
-		Exist(new(Review))
+	has, err := hasOpenOfficialRequest(ctx, pr.IssueID)
 	if err != nil {
 		log.Error("MergeBlockedByOfficialReviewRequests: %v", err)
 		return true

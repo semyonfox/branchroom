@@ -24,7 +24,7 @@
   font-weight: var(--font-weight-semibold);
 }
 .forge-inbox-main { min-width: 0; }
-.forge-inbox-form {
+.forge-inbox-list {
   border: 1px solid var(--color-secondary);
   border-radius: var(--border-radius);
   background: var(--color-box-body);
@@ -35,15 +35,26 @@
   align-items: center;
   gap: 8px;
   padding: 12px;
+  margin-bottom: 8px;
+  border: 1px solid var(--color-secondary);
+  border-radius: var(--border-radius);
   background: var(--color-box-header);
 }
+.forge-inbox-bulk:not(.tw-hidden) {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.forge-inbox-keys { margin: 0 0 8px; font-size: 12px; }
+.forge-inbox-why { color: var(--color-text); }
+.forge-inbox-more { display: inline-flex; align-items: center; gap: 4px; margin-top: 12px; }
 .forge-inbox-row {
   display: flex;
   align-items: center;
   gap: 12px;
   padding: 8px 12px;
-  border-top: 1px solid var(--color-secondary);
 }
+.forge-inbox-row + .forge-inbox-row { border-top: 1px solid var(--color-secondary); }
 .forge-inbox-row:focus {
   outline: 2px solid var(--color-primary);
   outline-offset: -2px;
@@ -85,6 +96,7 @@
 @media (max-width: 767px) {
   .forge-inbox-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .forge-inbox-views { flex-direction: row; overflow-x: auto; }
+  .forge-inbox-keys { display: none; }
   .forge-inbox-views a { flex: 0 0 auto; }
   .forge-inbox-row { flex-wrap: wrap; }
   .forge-inbox-content { flex-basis: calc(100% - 68px); }

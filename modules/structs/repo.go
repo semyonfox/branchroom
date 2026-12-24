@@ -35,6 +35,8 @@ type InternalTracker struct {
 	EnableIssueDependencies bool `json:"enable_issue_dependencies"`
 	// who is allowed to create issues: "reader" (default, any user with read access), "member" (must be a collaborator with read access) or "writer" (must be a collaborator with write access).
 	CreationRestriction *string `json:"creation_restriction" binding:"In(,reader,member,writer)"`
+	// Let people ask questions, which are kept apart from the issues
+	EnableQuestions *bool `json:"enable_questions"`
 }
 
 // ExternalTracker represents settings for external tracker
@@ -251,8 +253,8 @@ type EditRepoOption struct {
 	SquashMergeCommitMessage *string `json:"squash_merge_commit_message,omitempty"`
 	// set to `true` to allow edits from maintainers by default
 	DefaultAllowMaintainerEdit *bool `json:"default_allow_maintainer_edit,omitempty"`
-	// who is allowed to create pull requests: "reader" (default, any user with read access), "member" (must be a collaborator with read access) or "writer" (must be a collaborator with write access).
-	PullRequestsCreationRestriction *string `json:"pull_requests_creation_restriction,omitempty" binding:"In(,reader,member,writer)"`
+	// who is allowed to create pull requests: "reader" (default, any user with read access), "people" (like "reader", but agents need write access), "known" (a collaborator, or anyone with a merged pull request in this repository), "member" (must be a collaborator with read access) or "writer" (must be a collaborator with write access).
+	PullRequestsCreationRestriction *string `json:"pull_requests_creation_restriction,omitempty" binding:"In(,reader,people,known,member,writer)"`
 	// set to `true` to archive this repository.
 	Archived *bool `json:"archived,omitempty"`
 	// set to a string like `8h30m0s` to set the mirror interval time

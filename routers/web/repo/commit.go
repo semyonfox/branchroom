@@ -7,6 +7,7 @@ package repo
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	asymkey_model "gitea.dev/models/asymkey"
@@ -17,6 +18,7 @@ import (
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/renderhelper"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/base"
 	"gitea.dev/modules/container"
@@ -159,6 +161,13 @@ func Graph(ctx *context.Context) {
 	}
 
 	ctx.Data["Graph"] = graph
+	shas := make([]string, 0, len(graph.Commits))
+	for _, c := range graph.Commits {
+		if !c.OnlyRelation() {
+			shas = append(shas, c.Rev)
+		}
+	}
+	prepareCommitOrigins(ctx, ctx.Repo.Repository, shas)
 
 	gitRefs, err := ctx.Repo.GitRepo.GetRefs(ctx)
 	if err != nil {
@@ -431,6 +440,9 @@ func Diff(ctx *context.Context) {
 		ctx.HTML(http.StatusOK, tplCommitDiff)
 		return
 	}
+	if ctx.Data["PageIsWiki"] == nil {
+		preparePushReceipts(ctx, ctx.Repo.Repository, []*git.Commit{commit})
+	}
 	ctx.HTML(http.StatusOK, tplCommitPage)
 }
 
@@ -488,4 +500,16 @@ func preparePushReceipts(ctx *context.Context, repo *repo_model.Repository, gitC
 		return
 	}
 	ctx.Data["CommitsPushReceipts"] = receipts
+	prepareCommitOrigins(ctx, repo, slices.DeleteFunc(shas, func(sha string) bool { return receipts[sha] != nil })) // a receipt says more
+}
+
+// prepareCommitOrigins fills the agent markers of the commits
+func prepareCommitOrigins(ctx *context.Context, repo *repo_model.Repository, shas []string) {
+	withPulls := repo.ID == ctx.Repo.Repository.ID && ctx.Repo.Permission.CanRead(unit.TypePullRequests)
+	origins, err := repo_service.CommitOrigins(ctx, repo, shas, withPulls)
+	if err != nil {
+		log.Error("CommitOrigins: %v", err)
+		return
+	}
+	ctx.Data["CommitOrigins"] = origins
 }

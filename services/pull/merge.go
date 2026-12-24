@@ -315,6 +315,9 @@ func Merge(outerCtx context.Context, checked *issues_model.PullRequest, doer *us
 		if err != nil {
 			return err
 		}
+		if err := repo_model.CheckLocalMergeAllowed(ctx, pr.BaseRepoID); err != nil {
+			return err
+		}
 		if approved := checked.ApprovedHeadCommitID; approved != "" {
 			if expectedHeadCommitID != "" && expectedHeadCommitID != approved {
 				return ErrSHADoesNotMatch{GivenSHA: expectedHeadCommitID, CurrentSHA: approved}
@@ -775,11 +778,13 @@ func CheckPullBranchProtections(ctx context.Context, pr *issues_model.PullReques
 	return nil
 }
 
-// resolveApprovalHead returns the head that approvals must cover, empty if the rule accepts stale ones.
+// resolveApprovalHead returns the head that approvals and required checks must cover, empty if the rule asks for neither.
 // Merges take the head branch but changed files are read from the pull ref, which follows a push later, so both must agree
 func resolveApprovalHead(ctx context.Context, pb *git_model.ProtectedBranch, pr *issues_model.PullRequest) (string, error) {
-	if !pb.RejectsStaleApprovals() {
-		return "", nil
+	if !pb.RejectsStaleApprovals() && !pb.EnableStatusCheck {
+		if required, err := EffectiveRequiredContexts(ctx, pr.BaseRepo, pb); err != nil || len(required) == 0 {
+			return "", err
+		}
 	}
 	headCommitID, err := GetHeadCommitID(ctx, pr)
 	if errors.Is(err, util.ErrNotExist) {
@@ -812,6 +817,9 @@ func MergedManually(ctx context.Context, checked *issues_model.PullRequest, doer
 	return globallock.LockAndDo(ctx, getPullWorkingLockKey(checked.ID), func(ctx context.Context) error {
 		pr, err := checkedPullTarget(ctx, checked)
 		if err != nil {
+			return err
+		}
+		if err := repo_model.CheckLocalMergeAllowed(ctx, pr.BaseRepoID); err != nil {
 			return err
 		}
 		if err := pr.LoadBaseRepo(ctx); err != nil {

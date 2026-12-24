@@ -9,9 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"html/template"
+	"maps"
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strconv"
 
 	"gitea.dev/models/gituser"
@@ -29,6 +31,7 @@ import (
 type blameRow struct {
 	RowNumber int
 
+	Sha            string
 	PreviousSha    string
 	PreviousShaURL string
 	CommitURL      string
@@ -108,6 +111,7 @@ func RefBlame(ctx *context.Context) {
 	}
 
 	renderBlame(ctx, result.Parts, commitNames)
+	prepareCommitOrigins(ctx, ctx.Repo.Repository, slices.Collect(maps.Keys(commitNames)))
 	SetEditorconfigIfExists(ctx)
 
 	ctx.HTML(http.StatusOK, tplName)
@@ -235,6 +239,7 @@ func processBlameParts(ctx *context.Context, blameParts []*git.BlamePart) map[st
 
 func renderBlameFillFirstBlameRow(repoLink string, part *git.BlamePart, commit *gituser.UserCommit, br *blameRow) {
 	br.AvatarStackData = commit.AvatarStackData
+	br.Sha = part.Sha
 	br.PreviousSha = part.PreviousSha
 	br.PreviousShaURL = fmt.Sprintf("%s/blame/commit/%s/%s", repoLink, url.PathEscape(part.PreviousSha), util.PathEscapeSegments(part.PreviousPath))
 	br.CommitURL = fmt.Sprintf("%s/commit/%s", repoLink, url.PathEscape(part.Sha))

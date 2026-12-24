@@ -1,0 +1,10 @@
+{{/* a view holds the 25 newest, these are the complete lists */}}
+{{if eq . "assigned"}}
+	<a class="forge-inbox-more" href="{{AppSubUrl}}/issues?type=assigned">{{ctx.Locale.Tr "home.all_assigned"}} {{svg "octicon-arrow-right" 14}}</a>
+{{else if or (eq . "waiting") (eq . "yours")}}
+	<a class="forge-inbox-more" href="{{AppSubUrl}}/pulls?type=created_by">{{ctx.Locale.Tr "home.all_pulls"}} {{svg "octicon-arrow-right" 14}}</a>
+{{else if eq . "needs"}}
+	<a class="forge-inbox-more" href="{{AppSubUrl}}/pulls?type=review_requested">{{ctx.Locale.Tr "inbox.all_review_requests"}} {{svg "octicon-arrow-right" 14}}</a>
+{{else if eq . "updates"}}
+	<a class="forge-inbox-more" href="{{AppSubUrl}}/notifications">{{ctx.Locale.Tr "inbox.all_notifications"}} {{svg "octicon-arrow-right" 14}}</a>
+{{end}}

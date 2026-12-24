@@ -52,6 +52,22 @@ func testRepoWikiPages(t *testing.T) {
 		assert.Equal(t, expectedPagePaths, actualPagePaths)
 	})
 
+	t.Run("Search", func(t *testing.T) {
+		search := func(session *TestSession, link string) *HTMLDoc {
+			return NewHTMLParser(t, session.MakeRequest(t, NewRequest(t, "GET", link), http.StatusOK).Body)
+		}
+		session := emptyTestSession(t)
+		doc := search(session, "/user2/repo1/wiki/?action=_search&q=HOME+page")
+		result := doc.Find(".wiki-search-results .item").First()
+		assert.Equal(t, "/user2/repo1/wiki/Home", result.Find("a").AttrOr("href", ""))
+		assert.Contains(t, result.Find(".wiki-search-snippet mark").Text(), "home")
+		// by title, and files that are not pages stay out
+		assert.Equal(t, "Page-With-Spaced-Name", strings.TrimSpace(search(session, "/user2/repo1/wiki/?action=_search&q=spaced").Find(".wiki-search-results a").First().Text()))
+		assert.Zero(t, search(session, "/user2/repo1/wiki/?action=_search&q=jpeg.jpg").Find(`.wiki-search-results a[href$="jpeg.jpg"]`).Length())
+		// words that code search reads as qualifiers are only words here
+		assert.Zero(t, search(session, "/user2/repo1/wiki/?action=_search&q=repo:user2/repo2+home").Find(".wiki-search-results .item").Length())
+	})
+
 	t.Run("BlobExcerpt", func(t *testing.T) {
 		req := NewRequest(t, "GET", "/user2/repo1/wiki/blob_excerpt/a5bbc0fd39a696feabed2d4cccaf05abbcaf3b02?last_left=0&last_right=0&left=2&right=2&left_hunk_size=2&right_hunk_size=2&path=Home.md&style=split&direction=up")
 		MakeRequest(t, req, http.StatusOK)

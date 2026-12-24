@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	actions_model "gitea.dev/models/actions"
+	audit_model "gitea.dev/models/audit"
 	branchroom_model "gitea.dev/models/branchroom"
 	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
@@ -20,6 +21,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/util"
+	"gitea.dev/services/audit"
 	secret_service "gitea.dev/services/secrets"
 
 	"go.yaml.in/yaml/v4"
@@ -149,6 +151,10 @@ func DecideDeployment(ctx context.Context, run *actions_model.ActionRun, envName
 	}); err != nil {
 		return err
 	}
+	if err := run.LoadRepo(ctx); err != nil {
+		return err
+	}
+	audit.RecordAs(ctx, doer, util.Iif(approve, audit_model.EnvironmentApprove, audit_model.EnvironmentReject), run.Repo, "run", run.Index, "environment", pending[i].Environment.Name)
 	return EmitJobsIfReadyByRun(run.ID)
 }
 

@@ -252,8 +252,17 @@ func TestAdminBotUser(t *testing.T) {
 		assert.Equal(t, 0, unittest.GetCount(t, &auth_model.AccessToken{UID: bot.ID}))
 
 		resp = session.MakeRequest(t, NewRequestWithValues(t, "POST", tokenURL, map[string]string{
+			"name":             "nobody",
+			"scope-repository": "write:repository",
+		}), http.StatusBadRequest)
+		assert.Contains(t, resp.Body.String(), "person responsible")
+		assert.Equal(t, 0, unittest.GetCount(t, &auth_model.AccessToken{UID: bot.ID}))
+
+		resp = session.MakeRequest(t, NewRequestWithValues(t, "POST", tokenURL, map[string]string{
 			"name":             "ci",
 			"scope-repository": "write:repository",
+			"agent":            "ci-agent",
+			"sponsor":          "user2",
 		}), http.StatusOK)
 		panel := NewHTMLParser(t, resp.Body)
 		assert.NotEmpty(t, panel.Find("#new-access-token-value").Text())
@@ -290,7 +299,7 @@ func TestAdminBotUser(t *testing.T) {
 		bot := unittest.AssertExistsAndLoadBean(t, &user_model.User{LowerName: "bot-user"})
 		bot.IsActive, bot.MustChangePassword = true, true
 		require.NoError(t, user_model.UpdateUserCols(t.Context(), bot, "is_active", "must_change_password"))
-		token := &auth_model.AccessToken{UID: bot.ID, Name: "git", Scope: auth_model.AccessTokenScopeAll}
+		token := &auth_model.AccessToken{UID: bot.ID, Name: "git", Scope: auth_model.AccessTokenScopeAll, AgentIdentity: &api.AgentIdentity{Agent: "git-agent", Sponsor: "user2"}}
 		require.NoError(t, auth_model.NewAccessToken(t.Context(), token))
 
 		MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo1").AddTokenAuth(token.Token), http.StatusOK)

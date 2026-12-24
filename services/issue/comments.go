@@ -64,6 +64,9 @@ func CreateRefComment(ctx context.Context, doer *user_model.User, issue *issues_
 
 // CreateIssueComment creates a plain issue comment.
 func CreateIssueComment(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, issue *issues_model.Issue, content string, attachments []string) (*issues_model.Comment, error) {
+	if err := repo_model.CheckGitHubActor(ctx, repo.ID, doer.ID); err != nil {
+		return nil, err
+	}
 	comment, mentions, err := createIssueComment(ctx, doer, repo, issue, content, attachments)
 	if err != nil {
 		return nil, err
@@ -106,6 +109,9 @@ func UpdateComment(ctx context.Context, c *issues_model.Comment, contentVersion 
 		return err
 	}
 	if err := c.Issue.LoadRepo(ctx); err != nil {
+		return err
+	}
+	if err := repo_model.CheckGitHubActor(ctx, c.Issue.RepoID, doer.ID); err != nil {
 		return err
 	}
 

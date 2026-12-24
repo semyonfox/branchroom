@@ -11,7 +11,9 @@ import (
 	activities_model "gitea.dev/models/activities"
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
+	"gitea.dev/models/unit"
 	"gitea.dev/modules/log"
+	"gitea.dev/modules/setting"
 	"gitea.dev/services/context"
 	inbox_service "gitea.dev/services/inbox"
 )
@@ -84,6 +86,8 @@ type pageGlobalDataType struct {
 	IsSigned    bool
 	IsSiteAdmin bool
 
+	CodeSearchEnabled bool
+
 	GetNotificationUnreadCount func() int64
 	GetInboxNeedsCount         func() int
 	GetActiveStopwatch         func() *StopwatchTmplInfo
@@ -93,6 +97,7 @@ func PageGlobalData(ctx *context.Context) {
 	var data pageGlobalDataType
 	data.IsSigned = ctx.Doer != nil
 	data.IsSiteAdmin = ctx.Doer != nil && ctx.Doer.IsAdmin
+	data.CodeSearchEnabled = setting.Indexer.RepoIndexerEnabled && !setting.Service.Explore.DisableCodePage && !unit.TypeCode.UnitGlobalDisabled()
 	data.GetNotificationUnreadCount = sync.OnceValue(func() int64 { return notificationUnreadCount(ctx) })
 	data.GetInboxNeedsCount = sync.OnceValue(func() int { return inboxNeedsCount(ctx) })
 	data.GetActiveStopwatch = sync.OnceValue(func() *StopwatchTmplInfo { return getActiveStopwatch(ctx) })

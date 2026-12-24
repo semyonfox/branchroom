@@ -4,9 +4,12 @@
 package user
 
 import (
+	"errors"
 	"net/http"
 
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/translation"
+	"gitea.dev/modules/util"
 	"gitea.dev/modules/web"
 	"gitea.dev/services/context"
 	inbox_service "gitea.dev/services/inbox"
@@ -23,7 +26,7 @@ func GetInbox(ctx *context.APIContext) {
 	//   in: query
 	//   description: inbox group to return, or omit for the default inbox
 	//   type: string
-	//   enum: [needs, triage, yours, agents, mentions, snoozed, done]
+	//   enum: [needs, assigned, waiting, updates, triage, yours, agents, mentions, snoozed, done]
 	// produces:
 	// - application/json
 	// responses:
@@ -33,28 +36,18 @@ func GetInbox(ctx *context.APIContext) {
 	//     "$ref": "#/responses/error"
 	var result *api.Inbox
 	var err error
-	if ctx.FormString("view") == "" {
+	if view := ctx.FormString("view"); view == "" {
 		result, err = inbox_service.Get(ctx, ctx.Doer)
 	} else {
-		result, err = inbox_service.GetViews(ctx, ctx.Doer)
+		result, err = inbox_service.GetView(ctx, translation.NewLocale("en-US"), ctx.Doer, view)
+	}
+	if errors.Is(err, util.ErrNotExist) {
+		ctx.APIError(http.StatusBadRequest, "unknown or unavailable inbox view")
+		return
 	}
 	if err != nil {
 		ctx.APIErrorInternal(err)
 		return
-	}
-	if view := ctx.FormString("view"); view != "" {
-		found := false
-		for _, group := range result.Groups {
-			if group.Kind == view && (view != "triage" || result.CanTriage) {
-				result.Groups = []api.InboxGroup{group}
-				found = true
-				break
-			}
-		}
-		if !found {
-			ctx.APIError(http.StatusBadRequest, "unknown or unavailable inbox view")
-			return
-		}
 	}
 	ctx.JSON(http.StatusOK, result)
 }
@@ -81,5 +74,5 @@ func SetInboxState(ctx *context.APIContext) {
 		ctx.APIError(http.StatusBadRequest, "select between 1 and 100 items")
 		return
 	}
-	ctx.JSON(http.StatusOK, inbox_service.Apply(ctx, ctx.Doer, *opts))
+	ctx.JSON(http.StatusOK, inbox_service.Apply(ctx, translation.NewLocale("en-US"), ctx.Doer, *opts))
 }

@@ -12,6 +12,7 @@ import (
 	auth_model "gitea.dev/models/auth"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/setting"
+	api "gitea.dev/modules/structs"
 	"gitea.dev/services/audit"
 
 	"github.com/urfave/cli/v3"
@@ -42,9 +43,24 @@ func newUserGenerateAccessTokenCommand() *cli.Command {
 				Value: "all",
 				Usage: `Comma separated list of scopes to apply to access token, examples: "all", "public-only,read:issue", "write:repository,write:user"`,
 			},
+			&cli.StringFlag{
+				Name:  "agent",
+				Usage: "Name of the agent that uses the token, required for bot accounts",
+			},
+			&cli.StringFlag{
+				Name:  "responsible",
+				Usage: "Username of the person responsible for the agent, required for bot accounts",
+			},
 		},
 		Action: runGenerateAccessToken,
 	}
+}
+
+func agentIdentityFromFlags(agent, responsible string) *api.AgentIdentity {
+	if agent == "" && responsible == "" {
+		return nil
+	}
+	return &api.AgentIdentity{Agent: agent, Sponsor: responsible}
 }
 
 func runGenerateAccessToken(ctx context.Context, c *cli.Command) error {
@@ -86,6 +102,7 @@ func runGenerateAccessToken(ctx context.Context, c *cli.Command) error {
 		return errors.New("access token does not have any permission")
 	}
 	t.Scope = accessTokenScope
+	t.AgentIdentity = agentIdentityFromFlags(c.String("agent"), c.String("responsible"))
 
 	// create the token
 	if err := auth_model.NewAccessToken(ctx, t); err != nil {

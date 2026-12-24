@@ -2,28 +2,41 @@
 <div role="main" aria-label="{{.Title}}" class="page-content dashboard forge-home">
 	<div class="ui container forge-home-layout">
 		<aside class="forge-home-repos" aria-label="{{ctx.Locale.Tr "home.my_repos"}}">
+			{{if .Inbox}}{{template "user/inbox/nav" .}}{{end}}
 			{{template "user/dashboard/repolist" .}}
 		</aside>
 		<div class="forge-home-main">
 			{{template "base/alert" .}}
-			<section aria-labelledby="home-work-heading">
-				<div class="forge-home-heading"><h1 id="home-work-heading">{{ctx.Locale.Tr "home.your_work"}}</h1>
-					<a href="{{AppSubUrl}}/inbox?view=yours">{{ctx.Locale.Tr "home.open_inbox"}} {{svg "octicon-arrow-right" 14}}</a></div>
-				<div class="forge-home-work">
-					{{range $card := .HomeWork}}
-						<article class="forge-home-work-card">
-							<div class="forge-home-work-meta"><a class="forge-home-repo-chip" href="{{$card.Issue.Repo.Link}}">{{svg "octicon-repo" 12}} {{$card.Issue.Repo.FullName}}</a><span class="muted">{{DateUtils.TimeSince $card.Issue.UpdatedUnix}}</span></div>
-							<a class="forge-home-work-title" href="{{$card.Issue.Link}}">{{if $card.Issue.IsPull}}{{svg "octicon-git-pull-request" 16}}{{else}}{{svg "octicon-issue-opened" 16}}{{end}}<span>{{$card.Issue.Title}} <span class="muted">#{{$card.Issue.Index}}</span></span></a>
-							<div class="forge-home-work-meta">{{if $card.Issue.PullRequest}}<code class="forge-home-branch">{{$card.Issue.PullRequest.HeadBranch}}</code>{{end}}<span class="forge-home-state forge-home-state-{{$card.State}}">{{ctx.Locale.Tr (printf "home.work_state.%s" $card.State)}}</span></div>
-						</article>
-					{{else}}
-						<div class="forge-home-empty"><p>{{ctx.Locale.Tr "home.work_empty"}}</p><a href="{{AppSubUrl}}/repo/create">{{ctx.Locale.Tr "new_repo"}}</a></div>
+			{{if .Inbox}}
+				{{template "user/inbox/results" .}}
+				<form method="post" action="{{AppSubUrl}}/inbox/state" class="forge-inbox forge-inbox-form">
+					{{range $group := .Inbox.Groups}}
+						{{if or $group.Items (eq $group.Kind "needs")}}
+							<section class="forge-home-section" aria-labelledby="home-{{$group.Kind}}-heading">
+								<div class="forge-home-heading">
+									{{if eq $group.Kind "needs"}}
+										<h1 id="home-needs-heading">{{ctx.Locale.Tr "inbox.view_needs"}} <span class="muted">{{$group.Count}}</span></h1>
+										{{if $group.Items}}<a class="ui small primary button" href="{{AppSubUrl}}/inbox/next?view=needs" data-palette-action="{{ctx.Locale.Tr "inbox.queue_start"}}">{{svg "octicon-play"}} {{ctx.Locale.Tr "inbox.queue_start"}}</a>{{end}}
+									{{else}}
+										<h2 id="home-{{$group.Kind}}-heading">{{ctx.Locale.Tr (printf "inbox.view_%s" $group.Kind)}} <span class="muted">{{$group.Count}}</span></h2>
+										<a href="{{AppSubUrl}}/inbox?view={{$group.Kind}}">{{ctx.Locale.Tr "inbox.see_all"}} {{svg "octicon-arrow-right" 14}}</a>
+									{{end}}
+								</div>
+								{{if eq $group.Kind "needs"}}{{template "user/inbox/keys" $}}{{template "user/inbox/bulk" $}}{{end}}
+								<div class="forge-inbox-list">
+									{{range $i, $item := $group.Items}}
+										{{if or (eq $group.Kind "needs") (lt $i 8)}}{{template "user/inbox/row" (dict "Item" $item "View" $group.Kind)}}{{end}}
+									{{else}}
+										<div class="forge-inbox-empty"><p>{{ctx.Locale.Tr "inbox.nothing_needs_you"}}</p></div>
+									{{end}}
+								</div>
+							</section>
+						{{end}}
 					{{end}}
-				</div>
-				<div class="forge-home-work-links"><a href="{{AppSubUrl}}/pulls?type=created_by">{{ctx.Locale.Tr "home.all_pulls"}}</a><a href="{{AppSubUrl}}/issues?type=assigned">{{ctx.Locale.Tr "home.all_assigned"}}</a></div>
-			</section>
-			<section class="forge-home-updates" aria-labelledby="home-updates-heading">
-				<h2 id="home-updates-heading">{{ctx.Locale.Tr "home.updates"}}</h2>
+				</form>
+			{{end}}
+			<section class="forge-home-updates" aria-labelledby="home-activity-heading">
+				<h2 id="home-activity-heading">{{ctx.Locale.Tr "home.updates"}}</h2>
 				<ul class="forge-home-update-list">
 					{{range $update := .HomeUpdates}}
 						{{$action := $update.Action}}

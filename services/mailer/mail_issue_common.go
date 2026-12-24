@@ -61,6 +61,9 @@ func composeIssueCommentMessages(ctx context.Context, comment *mailComment, lang
 	} else {
 		link = comment.Issue.HTMLURL(ctx)
 	}
+	if comment.Issue.Repo.IsPrivateArea() {
+		return composePrivateAreaMessages(lang, link, recipients), nil
+	}
 
 	reviewType := issues_model.ReviewTypeComment
 	if comment.Comment != nil && comment.Comment.Review != nil {

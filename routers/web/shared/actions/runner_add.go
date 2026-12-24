@@ -25,7 +25,7 @@ const runnerJobLimits = "--memory=4g --memory-swap=4g --cpus=2 --pids-limit=4096
 
 // runnerConfig keeps the Docker socket out of jobs, the runner mounts it into every job container by default
 const runnerConfig = `runner:
-  capacity: 2
+  capacity: 1 # jobs at the same time
 container:
   docker_host: "-"
   options: "` + runnerJobLimits + `"
@@ -102,10 +102,23 @@ func RunnerAdd(ctx *context.Context) {
 	ctx.Data["RunnersLink"] = rCtx.RedirectLink
 	ctx.Data["RunnerVersion"] = actions_module.RunnerRelease.Version
 	ctx.Data["RunnerJobLimits"] = runnerJobLimits
+	if group := runnerAddGroup(ctx, rCtx); ctx.Written() {
+		return
+	} else if group != nil {
+		ctx.Data["RunnerAddGroup"] = group
+	}
 	if ctx.FormString("token") != "" {
 		token := findOneTimeRunnerToken(ctx, rCtx)
 		if ctx.Written() {
 			return
+		}
+		if token.GroupID != 0 {
+			group, _, err := db.GetByID[actions_model.ActionRunnerGroup](ctx, token.GroupID)
+			if err != nil {
+				ctx.ServerErrorAuto(err)
+				return
+			}
+			ctx.Data["RunnerAddGroup"] = group
 		}
 		ctx.Data["RunnerAddToken"] = token
 		ctx.Data["RunnerAddCommands"] = newRunnerAddCommands(token.Token)
@@ -123,12 +136,21 @@ func RunnerAddPost(ctx *context.Context) {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	token, err := actions_model.NewOneTimeRunnerToken(ctx, rCtx.OwnerID, rCtx.RepoID)
+	group := runnerAddGroup(ctx, rCtx)
+	if ctx.Written() {
+		return
+	}
+	var token *actions_model.ActionRunnerToken
+	if group != nil {
+		token, err = actions_model.NewOneTimeRunnerGroupToken(ctx, group)
+	} else {
+		token, err = actions_model.NewOneTimeRunnerToken(ctx, rCtx.OwnerID, rCtx.RepoID)
+	}
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
-	audit.RecordScopedByID(ctx, rCtx.OwnerID, rCtx.RepoID, audit.RunnerToken, "one_time", true)
+	audit.RecordScopedByID(ctx, rCtx.OwnerID, rCtx.RepoID, audit.RunnerToken, "one_time", true, "runner_group_id", token.GroupID)
 	ctx.Redirect(rCtx.RedirectLink + "new?token=" + strconv.FormatInt(token.ID, 10))
 }
 
@@ -148,8 +170,28 @@ func RunnerAddStatus(ctx *context.Context) {
 	}
 }
 
+// runnerAddGroup returns the group the new runner joins, nil if none was asked for
+func runnerAddGroup(ctx *context.Context, rCtx *runnersCtx) *actions_model.ActionRunnerGroup {
+	if ctx.FormString("group") == "" {
+		return nil
+	}
+	group, _, err := db.GetByID[actions_model.ActionRunnerGroup](ctx, ctx.FormInt64("group"))
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return nil
+	}
+	if group == nil || rCtx.RepoID != 0 || group.OwnerID != rCtx.OwnerID { // repositories have no groups of their own
+		ctx.NotFound()
+		return nil
+	}
+	return group
+}
+
 func findOneTimeRunnerToken(ctx *context.Context, rCtx *runnersCtx) *actions_model.ActionRunnerToken {
 	token, err := actions_model.GetOneTimeRunnerToken(ctx, ctx.FormInt64("token"), rCtx.OwnerID, rCtx.RepoID)
+	if errors.Is(err, util.ErrNotExist) && rCtx.RepoID == 0 {
+		token, err = actions_model.GetOneTimeRunnerGroupToken(ctx, ctx.FormInt64("token"), rCtx.OwnerID)
+	}
 	if errors.Is(err, util.ErrNotExist) {
 		ctx.NotFound()
 		return nil

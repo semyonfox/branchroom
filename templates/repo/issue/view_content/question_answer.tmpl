@@ -1,0 +1,19 @@
+{{$answer := .AnswerComment}}
+<section class="question-answer" aria-labelledby="question-answer-title">
+	<div class="question-answer-header flex-text-block tw-flex-wrap">
+		<h2 id="question-answer-title" class="flex-text-inline">
+			{{svg "octicon-check-circle-fill" 16 "tw-text-green"}}
+			{{if $answer.OriginalAuthor}}
+				{{ctx.Locale.Tr "repo.questions.answered_by" $answer.OriginalAuthor}}
+			{{else}}
+				{{ctx.Locale.Tr "repo.questions.answered_by" $answer.Poster.GetDisplayName}}
+			{{end}}
+		</h2>
+		<span class="tw-text-text-light">{{ctx.Locale.Tr "repo.questions.chosen_by" .AnsweredBy.GetDisplayName (DateUtils.TimeSince .Issue.Question.AnsweredUnix)}}</span>
+		<a class="tw-ml-auto" href="#{{$answer.HashTag}}">{{ctx.Locale.Tr "repo.questions.go_to_answer"}}</a>
+	</div>
+	{{/* the box scrolls when the answer is long, so the keyboard has to reach it */}}
+	<div class="render-content markup question-answer-body" role="region" tabindex="0" aria-labelledby="question-answer-title">
+		{{if $answer.RenderedContent}}{{$answer.RenderedContent}}{{else}}<span class="no-content">{{ctx.Locale.Tr "repo.issues.no_content"}}</span>{{end}}
+	</div>
+</section>

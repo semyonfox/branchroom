@@ -31,4 +31,7 @@ const (
 	SettingsKeyManagedSSHKey = "managed_ssh.key"
 
 	SettingsKeyActionsConfig = "actions.config"
+
+	// SettingsKeySessionsEnded is set once an administrator ended every session of the account
+	SettingsKeySessionsEnded = "auth.sessions_ended"
 )

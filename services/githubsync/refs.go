@@ -66,7 +66,10 @@ type refSync struct {
 	pulled   []pulledRef
 }
 
-type pulledRef struct{ name, old, new string }
+type pulledRef struct {
+	name, old, new string
+	forced         bool
+}
 
 // syncRefs fast-forwards branches and tags whichever side is behind. A ref that moved on both sides stops and keeps
 // both, nothing is force-pushed and nothing is deleted on GitHub.
@@ -186,6 +189,8 @@ func (rs *refSync) syncRef(ctx context.Context, st *repo_model.GitHubSyncRef, l,
 		return rs.stop(ctx, st, repo_model.GitHubRefChangedAndGone, l, "")
 	case strings.HasPrefix(st.RefName, git.TagPrefix):
 		return rs.stop(ctx, st, repo_model.GitHubRefDiverged, l, r) // a tag never moves on its own
+	case !rs.writes && b == l && !isAncestor(ctx, rs.repo, l, r):
+		return rs.follow(ctx, st, l, r) // rewritten on GitHub, and nothing here would be lost
 	case isAncestor(ctx, rs.repo, l, r):
 		return rs.pull(ctx, st, l, r)
 	case isAncestor(ctx, rs.repo, r, l):
@@ -195,6 +200,25 @@ func (rs *refSync) syncRef(ctx context.Context, st *repo_model.GitHubSyncRef, l,
 		return nil // ahead here and nothing is written to GitHub while following it
 	}
 	return rs.stop(ctx, st, repo_model.GitHubRefDiverged, l, r)
+}
+
+// follow takes a force-push made on GitHub, a protected branch here has to allow it
+func (rs *refSync) follow(ctx context.Context, st *repo_model.GitHubSyncRef, l, r string) error {
+	rule, err := git_model.GetFirstMatchProtectedBranchRule(ctx, rs.repo.ID, git.RefName(st.RefName).BranchName())
+	if err != nil {
+		return err
+	}
+	if rule != nil && !rule.CanUserForcePush(ctx, rs.doer, rs.perm) {
+		return rs.stop(ctx, st, repo_model.GitHubRefDiverged, l, r)
+	}
+	before := len(rs.pulled)
+	if err := rs.pull(ctx, st, l, r); err != nil {
+		return err
+	}
+	if len(rs.pulled) > before {
+		rs.pulled[before].forced = true
+	}
+	return nil
 }
 
 // pull moves a ref here as if the person who connected sync pushed it, with this side's push rules
@@ -291,7 +315,7 @@ func (rs *refSync) afterPull(ctx context.Context) error {
 		}
 		pull_service.AddTestPullRequestTask(pull_service.TestPullRequestOptions{
 			RepoID: rs.repo.ID, Doer: user_model.NewActionsUser(), Branch: name.BranchName(),
-			IsSync: true, OldCommitID: p.old, NewCommitID: p.new,
+			IsSync: true, IsForcePush: p.forced, OldCommitID: p.old, NewCommitID: p.new,
 		})
 	}
 	return nil

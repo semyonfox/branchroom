@@ -129,6 +129,17 @@ func CreateIssueDependency(ctx context.Context, user *user_model.User, issue, de
 	if issue.ID == dep.ID {
 		return util.NewInvalidArgumentErrorf("issue cannot depend on itself")
 	}
+	if issue.RepoID != dep.RepoID {
+		if err := issue.LoadRepo(ctx); err != nil {
+			return err
+		}
+		if err := dep.LoadRepo(ctx); err != nil {
+			return err
+		}
+		if issue.Repo.IsPrivateArea() || dep.Repo.IsPrivateArea() {
+			return util.NewInvalidArgumentErrorf("private items can only depend on items of the same private area")
+		}
+	}
 	return db.WithTx(ctx, func(ctx context.Context) error {
 		// Check if it already exists
 		exists, err := issueDepExists(ctx, issue.ID, dep.ID)

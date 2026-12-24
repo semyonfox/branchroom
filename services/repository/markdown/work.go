@@ -80,6 +80,14 @@ func Work(ctx context.Context, issue *issues_model.Issue, perm *access_model.Per
 		fmt.Fprintf(&out, "- Head: %s\n- Base: %s\n", text(pr.HeadBranch), text(pr.BaseBranch))
 		fmt.Fprintf(&out, "- [Readiness](%s/readiness.md) · [Diff](%s/diff.md)\n", source, source)
 	} else {
+		if err := issue.LoadQuestion(ctx); err != nil {
+			return "", err
+		}
+		if issue.Question.IsAnswered() {
+			fmt.Fprintf(&out, "- Question: [accepted answer](%s#issuecomment-%d)\n", source, issue.Question.AnswerCommentID)
+		} else if issue.Question != nil {
+			out.WriteString("- Question: not answered yet\n")
+		}
 		meta, err := issues_model.GetIssueTaskMeta(ctx, issue.ID)
 		if err != nil {
 			return "", err

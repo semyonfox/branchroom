@@ -17,6 +17,7 @@ type BranchroomConfig struct {
 	DefaultGrantDuration   time.Duration
 	MaxGrantDuration       time.Duration
 	Enabled                bool
+	PrivateAreas           bool // private branches, pull requests, issues and folders inside a repository
 	RestrictedRepoRootPath string
 	MaxWorkspacesPerOwner  int
 	MaxGitRequestSize      int64
@@ -63,6 +64,7 @@ func loadBranchroomFrom(rootCfg ConfigProvider) error {
 	Branchroom = BranchroomConfig{
 		DefaultGrantDuration:  sec.Key("DEFAULT_GRANT_DURATION").MustDuration(90 * 24 * time.Hour),
 		Enabled:               sec.Key("ENABLED").MustBool(false),
+		PrivateAreas:          sec.Key("PRIVATE_AREAS").MustBool(false),
 		MaxWorkspacesPerOwner: sec.Key("MAX_WORKSPACES_PER_OWNER").MustInt(10),
 		MaxGitRequestSize:     sec.Key("MAX_GIT_REQUEST_SIZE").MustInt64(defaultBranchroomMaxGitRequestSize),
 		GitRequestTimeout:     sec.Key("GIT_REQUEST_TIMEOUT").MustDuration(defaultBranchroomGitRequestTimeout),

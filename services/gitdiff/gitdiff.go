@@ -766,6 +766,8 @@ type Diff struct {
 	Start, End   string
 	Files        []*DiffFile
 	IsIncomplete bool
+
+	CodeComments issues_model.CodeComments // filled by LoadComments, also has the files outside of the diff
 }
 
 // LoadComments loads comments into each line
@@ -774,6 +776,7 @@ func (diff *Diff) LoadComments(ctx context.Context, issue *issues_model.Issue, c
 	if err != nil {
 		return err
 	}
+	diff.CodeComments = allComments
 	for _, file := range diff.Files {
 		if lineCommits, ok := allComments[file.Name]; ok {
 			for _, section := range file.Sections {
@@ -1506,7 +1509,7 @@ func GetDiffForRender(ctx context.Context, repoLink string, gitRepo *git.Reposit
 		diffFile.IsGenerated = isGenerated.Value()
 		diffFile.skipHighlight = attrDiff.Value() != ""
 	}
-	markOmittedDiffBodies(diff.Files, len(files) > 0)
+	markOmittedDiffBodies(diff.Files, len(files) == 1 || len(files) == 2) // two names for a rename
 
 	for _, diffFile := range diff.Files {
 		if diffFile.OmitRenderedBody {
@@ -1575,12 +1578,12 @@ func highlightCodeLines(name, lang string, sections []*DiffSection, isLeft bool,
 
 type DiffShortStat = git.DiffShortStat
 
-func GetDiffShortStat(ctx context.Context, gitRepo *git.Repository, opts *DiffCommonOptions) (*DiffShortStat, error) {
+func GetDiffShortStat(ctx context.Context, gitRepo *git.Repository, opts *DiffCommonOptions, files ...string) (*DiffShortStat, error) {
 	_, actualBeforeCommitID, afterCommit, err := prepareDiffCommits(ctx, gitRepo, opts)
 	if err != nil {
 		return nil, err
 	}
-	return git.GetDiffShortStat(ctx, gitRepo, actualBeforeCommitID.String(), afterCommit.ID.String(), opts.WhitespaceBehavior)
+	return git.GetDiffShortStat(ctx, gitRepo, actualBeforeCommitID.String(), afterCommit.ID.String(), opts.WhitespaceBehavior, files...)
 }
 
 // SyncUserSpecificDiff inserts user-specific data such as which files the user has already viewed on the given diff
@@ -1599,14 +1602,17 @@ func SyncUserSpecificDiff(ctx context.Context, userID int64, pull *issues_model.
 		latestCommit = pull.HeadBranch // opts.AfterCommitID is preferred because it handles PRs from forks correctly and the branch name doesn't
 	}
 
-	changedFiles, errIgnored := gitRepo.GetFilesChangedBetween(ctx, review.CommitSHA, latestCommit)
-	// There are way too many possible errors.
-	// Examples are various git errors such as the commit the review was based on was gc'ed and hence doesn't exist anymore as well as unrecoverable errors where we should serve a 500 response
-	// Due to the current architecture and physical limitation of needing to compare explicit error messages, we can only choose one approach without the code getting ugly
-	// For SOME of the errors such as the gc'ed commit, it would be best to mark all files as changed
-	// But as that does not work for all potential errors, we simply mark all files as unchanged and drop the error which always works, even if not as good as possible
-	if errIgnored != nil {
-		log.Error("Could not get changed files between %s and %s for pull request %d in repo with path %s. Assuming no changes. Error: %w", review.CommitSHA, latestCommit, pull.Index, gitRepo.LogString(), err)
+	changedFiles, err := gitRepo.GetFilesChangedBetween(ctx, review.CommitSHA, latestCommit)
+	if err != nil {
+		if _, errCommit := gitRepo.GetCommit(ctx, review.CommitSHA); !git.IsErrNotExist(errCommit) {
+			return nil, fmt.Errorf("SyncUserSpecificDiff: %w", err)
+		}
+		// the reviewed commit was collected after a force push, nothing proves a viewed file is still the same
+		for name, state := range review.UpdatedFiles {
+			if state == pull_model.Viewed {
+				changedFiles = append(changedFiles, name)
+			}
+		}
 	}
 	changedFilesSet := make(map[string]struct{}, len(changedFiles))
 	for _, changedFile := range changedFiles {

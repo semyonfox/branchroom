@@ -49,6 +49,32 @@ type ServCommandResults struct {
 	UserExtDoerData string
 
 	RepoStoragePath string
+	PrivateViewPath string // set when the user can see private branches of this repository
+}
+
+// ServPrivatePushOptions is a push the SSH command already stored in the user's private view
+type ServPrivatePushOptions struct {
+	RepoID   int64
+	UserID   int64
+	ViewName string
+	Request  []byte
+	Remote   string
+}
+
+// ServPrivatePush hands the push on and returns what receive-pack answered
+func ServPrivatePush(ctx context.Context, opts ServPrivatePushOptions) ([]byte, ResponseExtra) {
+	opts.Remote, _, _ = strings.Cut(os.Getenv("SSH_CONNECTION"), " ")
+	req := newInternalRequestAPI(ctx, setting.LocalURL+"api/internal/serv/private-push", "POST", opts)
+	req.SetReadWriteTimeout(0) // the hooks of a large push take their time
+	answer, extra := requestJSONResp(req, &ServPrivatePushAnswer{})
+	if extra.HasError() {
+		return nil, extra
+	}
+	return answer.Output, extra
+}
+
+type ServPrivatePushAnswer struct {
+	Output []byte
 }
 
 // ServCommand preps for a serv call

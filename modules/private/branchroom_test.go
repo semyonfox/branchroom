@@ -24,7 +24,7 @@ func TestBranchroomPreReceiveRequestJSON(t *testing.T) {
 		SessionKey:                 "session-key",
 		BearerSecret:               []byte("bearer"),
 		Updates:                    []byte("update"),
-		AllowSecrets:               true,
+		AllowSecrets:               "a test key",
 		ObjectDirectory:            "/store.git/objects/incoming-quarantine",
 		AlternateObjectDirectories: "/store.git/objects",
 		QuarantinePath:             "/store.git/objects/incoming-quarantine",
@@ -51,7 +51,7 @@ func TestBranchroomPreReceiveRequestJSON(t *testing.T) {
 	assert.Equal(t, req.SessionKey, got.SessionKey)
 	assert.True(t, bytes.Equal(req.BearerSecret, got.BearerSecret))
 	assert.True(t, bytes.Equal(req.Updates, got.Updates))
-	assert.True(t, got.AllowSecrets)
+	assert.Equal(t, req.AllowSecrets, got.AllowSecrets)
 	assert.Equal(t, req.ObjectDirectory, got.ObjectDirectory)
 	assert.Equal(t, req.AlternateObjectDirectories, got.AlternateObjectDirectories)
 	assert.Equal(t, req.QuarantinePath, got.QuarantinePath)

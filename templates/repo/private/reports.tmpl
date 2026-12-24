@@ -1,0 +1,24 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository private-areas">
+	{{template "repo/header" .}}
+	<div class="ui container">
+		{{template "base/alert" .}}
+		<div class="flex-left-right tw-flex-wrap">
+			<h1 class="tw-text-xl">{{ctx.Locale.Tr "repo.private.reports"}}</h1>
+			{{if .CanSendReport}}<a class="ui small primary button" href="{{.RepoLink}}/-/reports/new">{{ctx.Locale.Tr "repo.private.report"}}</a>{{end}}
+		</div>
+		<div class="flex-divided-list items-with-main">
+			{{range .Reports}}
+				<div class="item">
+					<div class="item-main">
+						<a class="muted tw-break-anywhere" href="{{$.RepoLink}}/-/reports/{{.PublicKey}}">{{.Title}}</a>
+						<div class="item-body">{{ctx.Locale.Tr (print "repo.private.report_state." .State)}} · {{DateUtils.TimeSince .CreatedUnix}}</div>
+					</div>
+				</div>
+			{{else}}
+				<p>{{ctx.Locale.Tr "repo.private.no_reports"}}</p>
+			{{end}}
+		</div>
+	</div>
+</div>
+{{template "base/footer" .}}

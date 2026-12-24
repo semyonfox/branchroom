@@ -4,6 +4,7 @@
 	<div class="ui container fluid padded">
 		{{template "repo/issue/view_title" .}}
 		{{template "repo/pulls/tab_menu" .}}
+		{{if .FindingGroups}}{{template "repo/pulls/findings" .}}{{end}}
 		{{template "repo/diff/box" .}}
 	</div>
 </div>

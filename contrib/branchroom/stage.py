@@ -61,6 +61,7 @@ RUN_MODE = prod
 [database]
 DB_TYPE = sqlite3
 PATH = {work}/data/gitea.db
+SQLITE_JOURNAL_MODE = WAL
 [server]
 HTTP_ADDR = {BIND_ADDRESS}
 HTTP_PORT = {port}

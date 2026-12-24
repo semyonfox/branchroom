@@ -80,8 +80,7 @@ func (prc *PullRequestContext) CanCreateNewPull() bool {
 			log.Error("CanCreateNewPull: %v", err)
 			return false
 		}
-		restriction := prc.baseRepo.MustGetUnit(ctx, unit_model.TypePullRequests).PullRequestsConfig().CreationRestriction
-		can = issue.CheckCreationRestriction(basePerm, unit_model.TypePullRequests, restriction) == nil &&
+		can = issue.CheckPullOpener(ctx, prc.baseRepo, basePerm, ctx.Doer) == nil &&
 			(basePerm.CanWrite(unit_model.TypePullRequests) || headPerm.CanWrite(unit_model.TypeCode) || repo_model.HasForkedRepo(ctx, ctx.Doer.ID, prc.baseRepo.ID))
 	}
 	prc.canCreateNewPull = &can
@@ -668,6 +667,17 @@ func repoAssignmentPrepareTemplateData(ctx *Context, data *repoAssignmentPrepare
 	if err != nil {
 		ctx.ServerErrorAuto(err)
 		return
+	}
+
+	if ctx.Repo.Permission.CanRead(unit_model.TypeIssues) {
+		questions, err := issues_model.GetQuestionStats(ctx, repo.ID)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		ctx.Data["QuestionStats"] = questions
+		ctx.Data["ShowQuestionsTab"] = questions.Total > 0 || repo.MustGetUnit(ctx, unit_model.TypeIssues).IssuesConfig().EnableQuestions
+		ctx.Data["NumOpenIssues"] = int64(repo.NumOpenIssues) - questions.Open
 	}
 
 	// readers skip tabs with nothing in them, writers keep them so they can add the first item

@@ -41,7 +41,7 @@ func oauth2SignInSync(ctx *context.Context, source *oauth2.Source, u *user_model
 	}
 
 	// sync user flags (admin/restricted)
-	isAdmin, isRestricted := getUserAdminAndRestrictedFromGroupClaims(source, gothUser)
+	isAdmin, isRestricted := source.AdminAndRestricted(gothUser)
 	if isAdmin.Has() || isRestricted.Has() {
 		if err := user_service.UpdateUser(audit.WithDoer(ctx, user_model.NewAuthSourceUser()), u, &user_service.UpdateOptions{IsAdmin: isAdmin, IsRestricted: isRestricted}); err != nil {
 			log.Error("Unable to sync OAuth2 user admin or restricted status %s: %v", gothUser.Provider, err)

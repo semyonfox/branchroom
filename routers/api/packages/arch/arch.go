@@ -190,7 +190,7 @@ func GetPackageOrRepositoryFile(ctx *context.Context) {
 
 		pv, err := arch_service.GetOrCreateRepositoryVersion(ctx, ctx.Package.Owner.ID)
 		if err != nil {
-			apiError(ctx, http.StatusInternalServerError, err)
+			apiError(ctx, helper.PackageErrorStatus(err), err)
 			return
 		}
 		opts.VersionID = pv.ID

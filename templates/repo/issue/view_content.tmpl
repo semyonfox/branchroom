@@ -64,14 +64,19 @@
 				</div>
 			</div>
 
+			{{if .AnswerComment}}{{template "repo/issue/view_content/question_answer" .}}{{end}}
 			{{template "repo/issue/view_content/sub_issues" .}}
 
 			{{template "repo/issue/view_content/comments" .}}
 			<div class="timeline-item tw-hidden" id="timeline-comments-end"></div>
 
-			{{if and .Issue.IsPull (not $.Repository.IsArchived)}}
+			{{$privateArea := .Repository.PrivateArea ctx}}
+			{{if and .Issue.IsPull $privateArea ($privateArea.Publishes .Issue.PullRequest.BaseBranch)}}
+				<a class="ui primary button tw-my-4" id="private-publish" href="{{$.RepoLink}}/-/publish/{{.Issue.Index}}">{{svg "octicon-lock"}} {{ctx.Locale.Tr "repo.private.publish"}}</a>
+			{{else if and .Issue.IsPull (not $.Repository.IsArchived)}}
 				{{template "repo/issue/view_content/pull_merge_box" (dict
 					"PullMergeBoxData" $.PullMergeBoxData
+					"PullPreview" $.PullPreview
 					"Issue" $.Issue
 					"DeleteBranchLink" $.DeleteBranchLink
 					"HasIssuesOrPullsWritePermission" $.HasIssuesOrPullsWritePermission

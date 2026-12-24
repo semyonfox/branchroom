@@ -133,6 +133,8 @@ func WikiGeneral(ctx *context.Context) {
 		wikiPages(ctx, ctxWiki)
 	case "_revision":
 		wikiRevision(ctx, ctxWiki)
+	case "_search":
+		wikiSearch(ctx, ctxWiki)
 	default:
 		wikiView(ctx, ctxWiki)
 	}

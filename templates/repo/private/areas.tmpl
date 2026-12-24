@@ -1,0 +1,96 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository private-areas">
+	{{template "repo/header" .}}
+	<div class="ui container">
+		{{template "base/alert" .}}
+		<h1 class="tw-text-xl">{{ctx.Locale.Tr "repo.private"}}</h1>
+		<p>{{ctx.Locale.Tr "repo.private.desc"}}</p>
+		{{range $area := .PrivateAreas}}
+			<section aria-labelledby="private-area-{{$area.ID}}">
+				<h2 id="private-area-{{$area.ID}}" class="ui top attached header flex-text-block tw-flex-wrap">
+					{{svg "octicon-lock"}} <a class="muted" href="{{$area.Hidden.Link}}">{{$area.Name}}</a>
+					{{if $area.FolderPath}}<span class="tw-text-text-light tw-break-anywhere">{{$area.FolderPath}}/</span>{{end}}
+				</h2>
+				<div class="ui attached segment">
+					<div class="flex-text-block tw-flex-wrap">
+						<a href="{{$area.Hidden.Link}}/issues">{{ctx.Locale.Tr "repo.issues"}}</a>
+						<a href="{{$area.Hidden.Link}}/pulls">{{ctx.Locale.Tr "repo.pulls"}}</a>
+					</div>
+					{{if $area.FolderPath}}
+						<p class="tw-mt-2">{{ctx.Locale.Tr "repo.private.folder_clone"}} <code class="tw-break-anywhere">git clone {{($area.Hidden.CloneLink ctx $.SignedUser).HTTPS}} {{$area.FolderPath}}</code></p>
+					{{else}}
+						{{template "repo/private/branch_rows" $area}}
+					{{end}}
+				</div>
+				<div class="ui attached segment">
+					<h3 class="tw-text-base">{{ctx.Locale.Tr "repo.private.people"}}</h3>
+					<div class="flex-divided-list items-with-main">
+						{{range $person := $area.People}}
+							<div class="item tw-items-center">
+								<div class="item-leading">{{ctx.AvatarUtils.Avatar $person.User 28}}</div>
+								<div class="item-main">
+									<div class="item-title">{{template "shared/user/name" $person.User}}</div>
+									<div class="item-body">
+										{{ctx.Locale.Tr (print "repo.private.role." $person.Role)}}{{if $person.ExpiresUnix}} · {{ctx.Locale.Tr "repo.private.ends" (DateUtils.AbsoluteShort $person.ExpiresUnix)}}{{end}}
+									</div>
+								</div>
+								{{if $area.CanManage}}
+									<form class="item-trailing" action="{{$.RepoLink}}/-/private/{{$area.ID}}/people/remove" method="post">
+										<input type="hidden" name="user_id" value="{{$person.UserID}}">
+										<button class="ui red tiny button" aria-label="{{ctx.Locale.Tr "repo.private.remove_person" $person.User.Name}}">{{ctx.Locale.Tr "remove"}}</button>
+									</form>
+								{{end}}
+							</div>
+						{{end}}
+					</div>
+					{{if $area.CanManage}}
+						<form class="ui form tw-mt-4" action="{{$.RepoLink}}/-/private/{{$area.ID}}/people" method="post">
+							{{template "repo/private/person_fields" dict "people" ""}}
+							<button class="ui small primary button">{{ctx.Locale.Tr "repo.private.set_people"}}</button>
+						</form>
+					{{end}}
+				</div>
+				{{if $area.CanManage}}
+					<details class="ui bottom attached segment">
+						<summary>{{ctx.Locale.Tr "repo.private.delete"}}</summary>
+						<form class="ui form tw-mt-2" action="{{$.RepoLink}}/-/private/{{$area.ID}}/delete" method="post">
+							<p>{{ctx.Locale.Tr "repo.private.delete_desc"}}</p>
+							<div class="required field">
+								<label>{{ctx.Locale.Tr "repo.private.delete_confirm" $area.Name}}</label>
+								<input name="confirm" required autocomplete="off">
+							</div>
+							<button class="ui small red button">{{ctx.Locale.Tr "repo.private.delete"}}</button>
+						</form>
+					</details>
+				{{end}}
+			</section>
+		{{end}}
+		{{if .CanTurnOnPrivateAreas}}
+			<h2 class="ui top attached header">{{ctx.Locale.Tr "repo.private.create"}}</h2>
+			<form class="ui attached segment form" action="{{.RepoLink}}/-/private" method="post">
+				<p>{{ctx.Locale.Tr "repo.private.create_desc"}}</p>
+				<div class="three fields">
+					<div class="required field">
+						<label>{{ctx.Locale.Tr "repo.private.name"}}</label>
+						<input name="name" required maxlength="100" pattern="[A-Za-z0-9][A-Za-z0-9_\-]*" autocomplete="off">
+					</div>
+					<div class="required field">
+						<label>{{ctx.Locale.Tr "repo.private.kind"}}</label>
+						<select name="kind" class="ui selection dropdown">
+							<option value="branch">{{ctx.Locale.Tr "repo.private.kind.branch"}}</option>
+							<option value="folder">{{ctx.Locale.Tr "repo.private.kind.folder"}}</option>
+						</select>
+					</div>
+					<div class="field">
+						<label>{{ctx.Locale.Tr "repo.private.folder_path"}}</label>
+						<input name="folder_path" maxlength="255" placeholder="internal/notes" autocomplete="off">
+					</div>
+				</div>
+				{{template "repo/private/person_fields" dict "people" .SignedUser.Name}}
+				<button class="ui small primary button">{{ctx.Locale.Tr "repo.private.create"}}</button>
+			</form>
+			{{template "repo/private/report_readers" .}}
+		{{end}}
+	</div>
+</div>
+{{template "base/footer" .}}

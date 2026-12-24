@@ -1,0 +1,42 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository private-areas">
+	{{template "repo/header" .}}
+	<div class="ui container">
+		{{template "base/alert" .}}
+		<p><a href="{{.RepoLink}}/-/reports">{{ctx.Locale.Tr "repo.private.reports"}}</a></p>
+		<h1 class="tw-text-xl tw-break-anywhere">{{svg "octicon-lock" 20}} {{.Report.Title}}</h1>
+		<p>{{ctx.Locale.Tr (print "repo.private.report_state." .Report.State)}} · {{template "shared/user/name" .Report.Reporter}} · {{DateUtils.TimeSince .Report.CreatedUnix}}</p>
+		<section class="ui segment">
+			{{if .Report.Version}}<p><strong>{{ctx.Locale.Tr "repo.private.report_version"}}</strong> {{.Report.Version}}</p>{{end}}
+			<p class="tw-whitespace-pre-wrap tw-break-anywhere">{{.Report.Body}}</p>
+		</section>
+		{{range .ReportComments}}
+			<section class="ui segment">
+				<p>{{template "shared/user/name" .Poster}} · {{DateUtils.TimeSince .CreatedUnix}}</p>
+				<p class="tw-whitespace-pre-wrap tw-break-anywhere">{{.Body}}</p>
+			</section>
+		{{end}}
+		<form class="ui form" action="{{.RepoLink}}/-/reports/{{.Report.PublicKey}}/comment" method="post">
+			<div class="required field">
+				<label>{{ctx.Locale.Tr "repo.private.report_reply"}}</label>
+				<textarea name="content" required rows="5"></textarea>
+			</div>
+			<button class="ui small primary button">{{ctx.Locale.Tr "repo.issues.create_comment"}}</button>
+		</form>
+		{{if and .Report.IsReader (eq .Report.State "new")}}
+			<div class="divider"></div>
+			<form class="ui form" action="{{.RepoLink}}/-/reports/{{.Report.PublicKey}}/accept" method="post">
+				<div class="field">
+					<label>{{ctx.Locale.Tr "repo.private.report_area"}}</label>
+					<select name="area_id" class="ui selection dropdown">
+						{{if .CanTurnOnPrivateAreas}}<option value="0">{{ctx.Locale.Tr "repo.private.report_new_area"}}</option>{{end}}
+						{{range .PrivateAreas}}{{if .CanWrite}}<option value="{{.ID}}">{{.Name}}</option>{{end}}{{end}}
+					</select>
+				</div>
+				<button class="ui small primary button">{{ctx.Locale.Tr "repo.private.report_accept"}}</button>
+				<button class="ui small button" formaction="{{.RepoLink}}/-/reports/{{.Report.PublicKey}}/decline">{{ctx.Locale.Tr "repo.private.report_decline"}}</button>
+			</form>
+		{{end}}
+	</div>
+</div>
+{{template "base/footer" .}}

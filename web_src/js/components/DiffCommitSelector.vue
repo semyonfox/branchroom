@@ -17,6 +17,7 @@ type Commit = {
 type CommitListResult = {
   commits: Array<Commit>,
   last_review_commit_sha: string,
+  last_review_state: '' | 'rewritten' | 'gone',
   locale: Record<string, string>,
 };
 
@@ -40,6 +41,7 @@ const locale = shallowRef<Record<string, string>>({filter_changes_by_commit: elM
 const commits = ref<Array<Commit>>([]); // deep, the commit objects are mutated in place
 const hoverActivated = shallowRef(false);
 const lastReviewCommitSha = shallowRef<string | null>(null);
+const lastReviewState = shallowRef<CommitListResult['last_review_state']>('');
 const activeRange = shallowRef<[number, number] | null>(null);
 
 function isActive(idx: number) {
@@ -47,7 +49,7 @@ function isActive(idx: number) {
 }
 
 const commitsSinceLastReview = computed(() => {
-  if (lastReviewCommitSha.value) {
+  if (lastReviewCommitSha.value && !lastReviewState.value) {
     return commits.value.length - commits.value.findIndex((x) => x.id === lastReviewCommitSha.value) - 1;
   }
   return 0;
@@ -164,11 +166,7 @@ async function fetchCommits() {
   commits.value.push(...results.commits);
   commits.value.reverse();
   lastReviewCommitSha.value = results.last_review_commit_sha || null;
-  if (lastReviewCommitSha.value && commits.value.every((x) => x.id !== lastReviewCommitSha.value)) {
-    // the lastReviewCommit is not available (probably due to a force push)
-    // reset the last review commit sha
-    lastReviewCommitSha.value = null;
-  }
+  lastReviewState.value = results.last_review_state;
   locale.value = {...locale.value, ...results.locale};
   const end = commits.value.findIndex((x) => x.id === afterCommit);
   if (end >= 0) activeRange.value = [commits.value.findIndex((x) => x.id === beforeCommit) + 1, end]; // starts at 0 when beforeCommit is outside the list
@@ -180,6 +178,7 @@ function showAllChanges() {
 
 /** Called when user clicks on since last review */
 function changesSinceLastReviewClick() {
+  if (!commitsSinceLastReview.value && lastReviewState.value !== 'rewritten') return;
   window.location.assign(`${issueLink}/files/${lastReviewCommitSha.value}..${commits.value.at(-1)!.id}${queryParams}`);
 }
 
@@ -254,7 +253,8 @@ function commitClickedShift(commit: Commit) {
       <div
         v-if="lastReviewCommitSha != null"
         class="item" role="menuitem"
-        :class="{disabled: !commitsSinceLastReview}"
+        :class="{disabled: !commitsSinceLastReview && lastReviewState !== 'rewritten'}"
+        :aria-disabled="!commitsSinceLastReview && lastReviewState !== 'rewritten'"
         @keydown.enter="changesSinceLastReviewClick()"
         @click="changesSinceLastReviewClick()"
       >
@@ -262,7 +262,7 @@ function commitClickedShift(commit: Commit) {
           {{ locale.show_changes_since_your_last_review }}
         </div>
         <div class="gt-ellipsis tw-text-text-light-2">
-          {{ commitsSinceLastReview }} commits
+          {{ lastReviewState ? locale[`since_review_${lastReviewState}`] : `${commitsSinceLastReview} commits` }}
         </div>
       </div>
       <span v-if="!isLoading" class="info tw-text-text-light-2">{{ locale.select_commit_hold_shift_for_range }}</span>

@@ -1,0 +1,61 @@
+{{template "admin/layout_head" (dict "pageClass" "admin setup")}}
+<div class="admin-setting-content">
+	<h4 class="ui top attached header">
+		{{ctx.Locale.Tr "admin.setup"}}
+	</h4>
+	<div class="ui attached segment">
+		<p>{{if .SetupFinished}}{{ctx.Locale.Tr "admin.setup.finished"}}{{else}}{{ctx.Locale.Tr "admin.setup.desc"}}{{end}}</p>
+		<div class="flex-divided-list items-with-main">
+			{{range $step := .SetupSteps}}
+				<div class="item" data-setup-step="{{$step.Key}}" data-state="{{if $step.Done}}done{{else if $step.Skipped}}skipped{{else}}open{{end}}">
+					<div class="item-leading">
+						{{if $step.Done}}
+							<span class="tw-text-green">{{svg "octicon-check-circle-fill" 16}}</span>
+						{{else if $step.Skipped}}
+							<span class="tw-text-text-light">{{svg "octicon-skip" 16}}</span>
+						{{else}}
+							<span class="tw-text-text-light">{{svg "octicon-circle" 16}}</span>
+						{{end}}
+					</div>
+					<div class="item-main tw-min-w-0">
+						<div class="item-title">
+							{{ctx.Locale.Tr (printf "admin.setup.%s" $step.Key)}}
+							{{if $step.Done}}
+								<span class="ui basic label">{{ctx.Locale.Tr "admin.setup.state.done"}}</span>
+							{{else if $step.Skipped}}
+								<span class="ui basic label">{{ctx.Locale.Tr "admin.setup.state.skipped"}}</span>
+							{{end}}
+						</div>
+						{{range $note := $step.Notes}}
+							<div class="item-body tw-block">{{$note}}</div>
+						{{end}}
+						{{if and $step.Config $step.Open}}
+							<div class="item-body tw-block">{{ctx.Locale.Tr "admin.setup.config_hint"}}</div>
+							<div class="runner-add-command tw-my-2">
+								<pre class="tw-m-0" id="setup-config-{{$step.Key}}"><code>{{$step.Config}}</code></pre>
+								<button type="button" class="ui small basic icon button" data-clipboard-target="#setup-config-{{$step.Key}}" aria-label="{{ctx.Locale.Tr "copy"}}">{{svg "octicon-copy"}}</button>
+							</div>
+						{{end}}
+						{{if not $step.Done}}
+							<div class="flex-text-block tw-flex-wrap tw-mt-2">
+								{{if and $step.Link $step.Open}}
+									<a class="ui small primary button" href="{{$step.Link}}">{{$step.Action}}</a>
+								{{end}}
+								<form method="post" action="{{AppSubUrl}}/-/admin/setup/skip">
+									<input type="hidden" name="step" value="{{$step.Key}}">
+									{{if $step.Skipped}}
+										<input type="hidden" name="undo" value="true">
+										<button type="submit" class="ui small basic button">{{ctx.Locale.Tr "admin.setup.undo_skip"}}</button>
+									{{else}}
+										<button type="submit" class="ui small basic button">{{ctx.Locale.Tr "admin.setup.skip"}}</button>
+									{{end}}
+								</form>
+							</div>
+						{{end}}
+					</div>
+				</div>
+			{{end}}
+		</div>
+	</div>
+</div>
+{{template "admin/layout_footer" .}}

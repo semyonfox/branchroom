@@ -5,7 +5,6 @@ package inbox
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"gitea.dev/models/db"
@@ -13,8 +12,12 @@ import (
 	access_model "gitea.dev/models/perm/access"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/cache"
+	"gitea.dev/modules/log"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/translation"
+	"gitea.dev/modules/util"
 	issue_service "gitea.dev/services/issue"
+	"gitea.dev/services/notifications"
 
 	"xorm.io/builder"
 )
@@ -41,12 +44,12 @@ func activeState(userID int64, state string) builder.Cond {
 	return builder.In("issue.id", stateIDs(userID, state))
 }
 
-func Apply(ctx context.Context, doer *user_model.User, opts api.InboxStateOptions) []api.InboxStateResult {
+func Apply(ctx context.Context, locale translation.Locale, doer *user_model.User, opts api.InboxStateOptions) []api.InboxStateResult {
 	results := make([]api.InboxStateResult, 0, len(opts.Items))
 	for _, id := range opts.Items {
 		result := api.InboxStateResult{ID: id}
 		if err := applyItem(ctx, doer, id, opts); err != nil {
-			result.Error = err.Error()
+			result.Error = resultError(locale, err)
 		}
 		results = append(results, result)
 	}
@@ -54,10 +57,25 @@ func Apply(ctx context.Context, doer *user_model.User, opts api.InboxStateOption
 	return results
 }
 
+func userError(key, message string) error {
+	return util.ErrorWrapTranslatable(util.NewInvalidArgumentErrorf("%s", message), "inbox.error."+key)
+}
+
+func resultError(locale translation.Locale, err error) string {
+	if msg, _ := util.ErrorUnwrapForUser(err, locale); msg != "" {
+		return msg
+	}
+	if issues_model.IsErrDependenciesLeft(err) {
+		return locale.TrString("repo.issues.dependency.issue_close_blocked")
+	}
+	log.Error("resultError: %v", err)
+	return locale.TrString("inbox.error.failed")
+}
+
 func applyItem(ctx context.Context, doer *user_model.User, id int64, opts api.InboxStateOptions) error {
 	issue, err := issues_model.GetIssueByID(ctx, id)
 	if err != nil {
-		return errors.New("item unavailable")
+		return userError("unavailable", "item unavailable")
 	}
 	if err = issue.LoadRepo(ctx); err != nil {
 		return err
@@ -67,7 +85,7 @@ func applyItem(ctx context.Context, doer *user_model.User, id int64, opts api.In
 		return err
 	}
 	if !permission.CanReadIssuesOrPulls(issue.IsPull) {
-		return errors.New("item unavailable")
+		return userError("unavailable", "item unavailable")
 	}
 	switch opts.Action {
 	case "done", "snooze-day", "snooze-week":
@@ -80,52 +98,56 @@ func applyItem(ctx context.Context, doer *user_model.User, id int64, opts api.In
 			}
 			state.SnoozedUntil = time.Now().Add(duration).Unix()
 		}
-		return db.WithTx(ctx, func(ctx context.Context) error {
+		err := db.WithTx(ctx, func(ctx context.Context) error {
 			if _, err := db.GetEngine(ctx).Where("user_id = ? AND issue_id = ?", doer.ID, id).Delete(new(UserInboxState)); err != nil {
 				return err
 			}
 			return db.Insert(ctx, state)
 		})
+		if err != nil || opts.Action != "done" {
+			return err
+		}
+		return notifications.SetIssueReadBy(ctx, id, doer.ID)
 	case "assign":
 		if issue.Repo.IsArchived {
-			return errors.New("repository is archived")
+			return userError("archived", "repository is archived")
 		}
 		if !permission.CanWriteIssuesOrPulls(issue.IsPull) {
-			return errors.New("cannot assign this item")
+			return userError("assign", "cannot assign this item")
 		}
 		return issue_service.AddAssignees(ctx, issue, doer, []int64{doer.ID})
 	case "close":
 		if issue.Repo.IsArchived {
-			return errors.New("repository is archived")
+			return userError("archived", "repository is archived")
 		}
 		if !permission.CanWriteIssuesOrPulls(issue.IsPull) && issue.PosterID != doer.ID {
-			return errors.New("cannot close this item")
+			return userError("close", "cannot close this item")
 		}
 		if issue.IsClosed {
-			return errors.New("item is already closed")
+			return userError("already_closed", "item is already closed")
 		}
 		switch opts.Reason {
 		case "duplicate", "not planned", "out of scope":
 		case "needs a rebase":
 			if !issue.IsPull {
-				return errors.New("only pull requests can need a rebase")
+				return userError("rebase", "only pull requests can need a rebase")
 			}
 		default:
-			return errors.New("choose a close reason")
+			return userError("close_reason", "choose a close reason")
 		}
 		return issue_service.CloseIssueWithComment(ctx, issue, doer, "Close reason: "+opts.Reason+".")
 	case "priority":
 		if issue.Repo.IsArchived {
-			return errors.New("repository is archived")
+			return userError("archived", "repository is archived")
 		}
 		if !permission.CanWriteIssuesOrPulls(issue.IsPull) {
-			return errors.New("cannot change priority on this item")
+			return userError("priority", "cannot change priority on this item")
 		}
 		if opts.Priority == nil || !issues_model.ValidPriority(*opts.Priority) {
-			return errors.New("invalid priority")
+			return userError("invalid_priority", "invalid priority")
 		}
 		return issue_service.ChangePriority(ctx, issue, doer, *opts.Priority)
 	default:
-		return errors.New("unknown inbox action")
+		return userError("unknown_action", "unknown inbox action")
 	}
 }

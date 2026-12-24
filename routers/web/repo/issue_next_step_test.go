@@ -4,39 +4,43 @@
 package repo
 
 import (
+	"strings"
 	"testing"
 
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/modules/container"
+	pull_service "gitea.dev/services/pull"
 )
 
 func TestIssueNextStep(t *testing.T) {
+	pull := func(code string, in conversationNextInput) conversationNextInput {
+		in.Pull, in.Status = true, &pull_service.StatusLine{Code: code}
+		return in
+	}
 	for _, tt := range []struct {
-		name        string
-		in          conversationNextInput
-		key, action string
+		name               string
+		in                 conversationNextInput
+		key, tone, actionK string
 	}{
-		{"merged wins", conversationNextInput{Pull: true, Merged: true, Requested: true}, "merged", ""},
-		{"closed wins", conversationNextInput{Closed: true, Writer: true}, "closed", ""},
-		{"author failing", conversationNextInput{Pull: true, Author: true, Failing: 2, Changes: true}, "your_checks", "repo.conversation.failing_log"},
-		{"requested reviewer", conversationNextInput{Pull: true, Requested: true, Failing: 2, Changes: true}, "your_review", "repo.conversation.review"},
-		{"author changes", conversationNextInput{Pull: true, Author: true, Changes: true}, "your_changes", "repo.conversation.answer"},
-		{"waiting author", conversationNextInput{Pull: true, Changes: true, CanMerge: true}, "changes", ""},
-		{"draft", conversationNextInput{Pull: true, Draft: true, CanMerge: true}, "draft", ""},
-		{"conflict", conversationNextInput{Pull: true, Conflict: true, CanMerge: true}, "conflict", "repo.conversation.how_to_fix"},
-		{"pending", conversationNextInput{Pull: true, Pending: 1, CanMerge: true}, "pending", ""},
-		{"reviews", conversationNextInput{Pull: true, WaitingReviews: true, CanMerge: true}, "reviews", ""},
-		{"blocked", conversationNextInput{Pull: true, Blocked: true, CanMerge: true}, "blocked", "repo.conversation.merge_requirements"},
-		{"ready writer", conversationNextInput{Pull: true, CanMerge: true}, "ready", "repo.conversation.merge"},
-		{"ready reader", conversationNextInput{Pull: true}, "ready_other", ""},
-		{"assignee", conversationNextInput{Assignee: "niamh", Writer: true}, "assignee", ""},
-		{"triage", conversationNextInput{Writer: true}, "triage", "repo.conversation.edit_details"},
-		{"linked PR", conversationNextInput{LinkedIndex: 12, Assignee: "niamh"}, "linked_open", "repo.conversation.view_linked"},
-		{"discussion", conversationNextInput{Labels: 1}, "discussion", "repo.issues.create_comment"},
+		{"merged wins", pull(pull_service.StatusMerged, conversationNextInput{Requested: true}), "", "quiet", ""},
+		{"closed issue", conversationNextInput{Closed: true, Writer: true}, "closed", "quiet", ""},
+		{"author failing", pull("checks_failing", conversationNextInput{Author: true}), "", "yours", "failing_log"},
+		{"others failing", pull("checks_failing", conversationNextInput{}), "", "waiting", "failing_log"},
+		{"requested reviewer", pull("checks_failing", conversationNextInput{Requested: true}), "", "yours", "review"},
+		{"author changes", pull("changes_requested", conversationNextInput{Author: true}), "", "yours", "answer"},
+		{"waiting author", pull("changes_requested", conversationNextInput{CanMerge: true}), "", "waiting", ""},
+		{"conflict", pull("conflict", conversationNextInput{CanMerge: true}), "", "waiting", "how_to_fix"},
+		{"reviews", pull("review_requests_pending", conversationNextInput{Writer: true}), "", "waiting", "review"},
+		{"unknown blocker", pull("something_new", conversationNextInput{CanMerge: true}), "", "waiting", "merge_requirements"},
+		{"ready writer", pull(pull_service.StatusReady, conversationNextInput{CanMerge: true}), "", "ready", "merge"},
+		{"ready reader", pull(pull_service.StatusReady, conversationNextInput{}), "", "ready", ""},
+		{"assignee", conversationNextInput{Assignee: "niamh", Writer: true}, "assignee", "waiting", ""},
+		{"triage", conversationNextInput{Writer: true}, "triage", "yours", "edit_details"},
+		{"linked PR", conversationNextInput{LinkedIndex: 12, Assignee: "niamh"}, "linked_open", "waiting", "view_linked"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			got := issueNextStep(tt.in)
-			if got.Key != "repo.conversation."+tt.key || got.Action != tt.action {
+			if strings.TrimPrefix(got.Key, "repo.conversation.") != tt.key || got.Tone != tt.tone || strings.TrimPrefix(got.Action, "repo.conversation.") != tt.actionK {
 				t.Fatalf("got %+v", got)
 			}
 		})

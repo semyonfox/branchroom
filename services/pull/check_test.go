@@ -23,6 +23,7 @@ import (
 	"gitea.dev/modules/queue"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
+	"gitea.dev/modules/translation"
 	"gitea.dev/services/automergequeue"
 
 	"github.com/stretchr/testify/assert"
@@ -201,6 +202,7 @@ func TestMarkPullRequestAsMergeable(t *testing.T) {
 }
 
 func TestGetReadiness(t *testing.T) {
+	translation.InitLocales(t.Context())
 	require.NoError(t, unittest.PrepareTestDatabase())
 	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2}) // official rejection in the fixtures
 
@@ -209,6 +211,14 @@ func TestGetReadiness(t *testing.T) {
 	assert.Equal(t, issues_model.PullReviewChangesRequested, r.ReviewDecision)
 	assert.Empty(t, r.ChecksState)
 	assert.Empty(t, r.Blockers, "an unprotected branch only blocks on conflicts, drafts and dependencies")
+	doer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	sentence := func() string {
+		t.Helper()
+		line, err := GetStatusLine(t.Context(), doer, pr, r)
+		require.NoError(t, err)
+		return line.English()
+	}
+	assert.Equal(t, "Changes requested by Ghost. This does not block merging.", sentence())
 
 	require.NoError(t, db.Insert(t.Context(), &git_model.ProtectedBranch{
 		RepoID: 1, RuleName: "master", RequiredApprovals: 1, BlockOnRejectedReviews: true,
@@ -219,6 +229,7 @@ func TestGetReadiness(t *testing.T) {
 	assert.Equal(t, commitstatus.CommitStatusPending, r.ChecksState)
 	assert.Equal(t, []ReadinessBlocker{BlockerChecksPending, BlockerChangesRequested, BlockerApprovals}, r.Blockers)
 	assert.Equal(t, []string{"ci"}, r.MissingChecks)
+	assert.Equal(t, "Changes requested by Ghost.", sentence())
 	before := r.Fingerprint
 
 	for _, name := range []string{"advisory", "ci"} {
@@ -233,6 +244,7 @@ func TestGetReadiness(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []ReadinessBlocker{BlockerChecksFailing, BlockerChangesRequested, BlockerApprovals}, r.Blockers)
 	assert.NotEqual(t, before, r.Fingerprint)
+	assert.Equal(t, "ci failed.", sentence(), "a required failure outranks the review")
 
 	// a runner can pick up a queued job in the same second
 	for _, description := range []string{"Waiting to run", "In progress"} {
@@ -252,6 +264,21 @@ func TestGetReadiness(t *testing.T) {
 		assert.Contains(t, r.Blockers, BlockerChecksPending)
 		assert.NotEqual(t, before, r.Fingerprint)
 	}
+	assert.Equal(t, "Changes requested by Ghost. Failed but does not block merging: advisory.", sentence())
+
+	// with no rule left nothing blocks, and the line still says what failed
+	_, err = db.GetEngine(t.Context()).Where("repo_id = ? AND branch_name = ?", 1, "master").Delete(new(git_model.ProtectedBranch))
+	require.NoError(t, err)
+	r, err = GetReadiness(t.Context(), pr)
+	require.NoError(t, err)
+	assert.Empty(t, r.Blockers)
+	assert.Equal(t, "advisory failed. This does not block merging.", sentence())
+
+	before = r.Fingerprint
+	require.NoError(t, pull.ScheduleAutoMerge(t.Context(), doer, pr.ID, repo_model.MergeStyleMerge, "", false))
+	r, err = GetReadiness(t.Context(), pr)
+	require.NoError(t, err)
+	assert.NotEqual(t, before, r.Fingerprint, "a client that watches the fingerprint must notice the line change")
 }
 
 func TestMergeableState(t *testing.T) {

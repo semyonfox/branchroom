@@ -11,21 +11,20 @@
   min-width: 0;
 }
 
+.forge-home-repos .forge-inbox-views {
+  margin-bottom: 24px;
+}
+
 .forge-home-repos .flex-container-sidebar {
   width: 100%;
   margin: 0;
 }
 
-.forge-home-heading,
-.forge-home-work-meta,
-.forge-home-work-links {
+.forge-home-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-}
-
-.forge-home-heading {
   margin-bottom: 16px;
 }
 
@@ -41,93 +40,12 @@
 }
 
 .forge-home-heading > a,
-.forge-home-work-links,
-.forge-home-work-meta,
 .forge-home-discover,
 .forge-home-update-list {
   font-size: 13px;
 }
 
-.forge-home-work {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.forge-home-work-card,
-.forge-home-empty {
-  border: 1px solid var(--color-secondary);
-  border-radius: var(--border-radius);
-  background: var(--color-box-body);
-  padding: 14px;
-}
-
-.forge-home-work-card {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.forge-home-work-title {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  color: var(--color-text);
-  font-weight: var(--font-weight-semibold);
-  overflow-wrap: anywhere;
-  flex: 1;
-}
-
-.forge-home-work-title > .svg {
-  flex: none;
-}
-
-.forge-home-work-meta {
-  flex-wrap: wrap;
-  gap: 6px;
-  font-size: 11px;
-}
-
-.forge-home-repo-chip,
-.forge-home-branch {
-  overflow-wrap: anywhere;
-  min-width: 0;
-}
-
-.forge-home-repo-chip {
-  color: var(--color-text-light);
-}
-
-.forge-home-state {
-  background: var(--color-secondary);
-  color: var(--color-text);
-  padding: 2px 6px;
-  border-radius: var(--border-radius);
-  white-space: nowrap;
-}
-
-.forge-home-state-conflicts,
-.forge-home-state-checks_failing,
-.forge-home-state-changes_requested {
-  background: var(--color-error-bg);
-  color: var(--color-error-text);
-}
-
-.forge-home-state-ready {
-  background: var(--color-success-bg);
-  color: var(--color-success-text);
-}
-
-.forge-home-work-links {
-  margin-top: 12px;
-  justify-content: flex-start;
-  flex-wrap: wrap;
-}
-
-.forge-home-empty {
-  grid-column: 1 / -1;
-}
-
+.forge-home-section + .forge-home-section,
 .forge-home-updates {
   margin-top: 36px;
 }
@@ -201,8 +119,13 @@
     order: -1;
   }
 
-  .forge-home-work {
-    grid-template-columns: minmax(0, 1fr);
+  .forge-home-repos {
+    display: contents;
+  }
+
+  .forge-home-repos .forge-inbox-views {
+    order: -2;
+    margin-bottom: 0;
   }
 
   .forge-home-heading {

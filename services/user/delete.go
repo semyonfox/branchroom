@@ -78,6 +78,7 @@ func deleteUser(ctx context.Context, u *user_model.User, purge bool) (err error)
 		&access_model.Access{UserID: u.ID},
 		&repo_model.Watch{UserID: u.ID},
 		&repo_model.Star{UID: u.ID},
+		&repo_model.GitHubAccount{UserID: u.ID},
 		&user_model.Follow{UserID: u.ID},
 		&user_model.Follow{FollowID: u.ID},
 		&activities_model.Action{UserID: u.ID},
@@ -189,6 +190,9 @@ func deleteUser(ctx context.Context, u *user_model.User, purge bool) (err error)
 
 	if err := branchroom_model.DeleteTaskAgentsOfUser(ctx, u.ID); err != nil {
 		return fmt.Errorf("disconnect task agents: %w", err)
+	}
+	if err := branchroom_model.DeletePrivateRowsOfUser(ctx, u.ID); err != nil {
+		return fmt.Errorf("delete private reports: %w", err)
 	}
 
 	// Clear assignee.

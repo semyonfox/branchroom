@@ -6,6 +6,7 @@ import {
   createElementFromAttrs,
   createElementFromHTML,
   hideElem,
+  isElemVisible,
   queryElems,
   showElem,
   toggleElem, toggleElemClass,
@@ -244,7 +245,7 @@ export function initRepoPullRequestReview() {
   });
 
   registerGlobalInitFunc('initPullReviewBox', (el) => {
-    const elReviewBtn = el.querySelector('.review-box-button')!;
+    const elReviewBtn = el.querySelector<HTMLElement>('.review-box-button')!;
     const elReviewPanel = el.querySelector('.review-box-panel.tippy-target');
     if (!elReviewPanel) return;
     const tippy = createTippy(elReviewBtn, {
@@ -255,8 +256,25 @@ export function initRepoPullRequestReview() {
       maxWidth: 'none',
       interactive: true,
       hideOnClick: true,
+      onMount: () => elReviewPanel.querySelector('textarea')?.focus(),
     });
     elReviewPanel.querySelector('.close-review-panel')!.addEventListener('click', () => tippy.hide());
+    // the panel sits at the end of the page, so Tab would carry on into the diff behind it
+    elReviewPanel.addEventListener('keydown', (e: Event) => {
+      const {key, shiftKey, defaultPrevented} = e as KeyboardEvent;
+      if (defaultPrevented) return;
+      if (key === 'Escape') {
+        tippy.hide();
+        elReviewBtn.focus();
+      } else if (key === 'Tab') {
+        const items = [...elReviewPanel.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex="0"]')].filter((it) => !it.matches(':disabled') && isElemVisible(it));
+        if (document.activeElement !== (shiftKey ? items[0] : items.at(-1))) return;
+        (shiftKey ? items.at(-1) : items[0])?.focus();
+      } else {
+        return;
+      }
+      e.preventDefault();
+    });
   });
 
   let rangeAnchor: Element | null = null;

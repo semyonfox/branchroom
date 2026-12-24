@@ -127,6 +127,13 @@
 											{{end}}
 										</ul>
 									{{end}}
+									{{if and $info.HasChecksums $release.TagName (not $release.IsDraft)}}
+										<p class="tw-text-sm tw-text-text-light">
+											{{svg "octicon-shield-check"}}
+											{{ctx.Locale.Tr "repo.release.checksums" (HTMLFormat `<a rel="nofollow" href="%s/releases/download/%s/SHA256SUMS">SHA256SUMS</a>` $.RepoLink ($release.TagName | PathEscape))}}
+											{{if not $info.ChecksumsComplete}}{{ctx.Locale.Tr "repo.release.checksums_missing"}}{{end}}
+										</p>
+									{{end}}
 								{{else if and (not $release.IsTag) (or $info.IsLatest $.SingleReleaseTagName)}}
 									<p class="tw-text-text-light">{{ctx.Locale.Tr "repo.release.no_files"}}</p>
 								{{end}}

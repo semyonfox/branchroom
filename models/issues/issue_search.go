@@ -51,6 +51,8 @@ type IssuesOptions struct { //nolint:revive // export stutter
 	FieldSort          *IssueFieldSort // overrides SortType
 	PullChecks         PullChecksFilter
 	PullReview         PullReviewFilter
+	IsQuestion         optional.Option[bool]
+	IsAnswered         optional.Option[bool]
 	UpdatedAfterUnix   int64
 	UpdatedBeforeUnix  int64
 	// prioritize issues from this repo
@@ -303,6 +305,7 @@ func applyConditions(sess db.Session, opts *IssuesOptions) {
 	applyProjectCondition(sess, opts)
 
 	applyPullFilterConditions(sess, opts)
+	applyQuestionConditions(sess, opts)
 
 	if opts.IsPull.Has() {
 		sess.And("issue.is_pull=?", opts.IsPull.Value())
@@ -446,8 +449,8 @@ func applyReviewRequestedCondition(sess db.Session, reviewRequestedID int64) {
 	// joining a UNION lets the database start from the few requested issues, raw SQL because SQLite rejects the parentheses of builder.Union
 	requested := fmt.Sprintf("(SELECT review.issue_id FROM review WHERE review.type = %[1]d AND review.reviewer_id = ? AND %[2]s"+
 		" UNION SELECT review.issue_id FROM review INNER JOIN team_user ON team_user.team_id = review.reviewer_team_id"+
-		" WHERE review.reviewer_team_id > 0 AND review.type = %[1]d AND team_user.uid = ? AND %[2]s) review_requested", ReviewTypeRequest, notSuperseded)
-	sess.Join("INNER", requested, "review_requested.issue_id = issue.id", reviewRequestedID, reviewRequestedID).
+		" WHERE review.reviewer_team_id > 0 AND review.type = %[1]d AND team_user.uid = ? AND %[2]s AND %[3]s) review_requested", ReviewTypeRequest, notSuperseded, NotAnsweredBySelf)
+	sess.Join("INNER", requested, "review_requested.issue_id = issue.id", reviewRequestedID, reviewRequestedID, reviewRequestedID, false, false).
 		And("issue.poster_id <> ?", reviewRequestedID)
 }
 

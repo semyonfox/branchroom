@@ -1287,6 +1287,10 @@ func DeleteComment(ctx context.Context, comment *Comment) error {
 		return err
 	}
 
+	if err := clearDeletedAnswer(ctx, comment.ID); err != nil {
+		return err
+	}
+
 	return DeleteCommentAllReactions(ctx, comment.ID)
 }
 

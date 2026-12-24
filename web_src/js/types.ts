@@ -59,6 +59,7 @@ export type Issue = {
     merged: boolean;
     in_merge_queue: boolean;
   },
+  question?: {answer_comment_id: number},
   repository: {
     id: number,
     name: string,

@@ -113,6 +113,8 @@ type SearchOptions struct {
 	PullReview string
 	Priorities []int // only the db indexer supports it
 
+	IsQuestion optional.Option[bool] // only the db indexer supports it
+
 	UpdatedAfterUnix  optional.Option[int64]
 	UpdatedBeforeUnix optional.Option[int64]
 

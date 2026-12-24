@@ -4,6 +4,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"gitea.dev/modules/json"
 )
@@ -26,6 +28,9 @@ type host struct {
 	URL   string `json:"url"`
 	User  string `json:"user"`
 	Token string `json:"token"`
+	// set after a browser sign-in, whose tokens last an hour
+	Refresh string `json:"refresh_token,omitempty"`
+	Expires int64  `json:"expires,omitempty"`
 	// set when the token came from the environment rather than the config file
 	fromEnv bool
 }
@@ -93,6 +98,45 @@ func (c *config) save() error {
 		return fmt.Errorf("save: %w", err)
 	}
 	return nil
+}
+
+// updateConfig changes the config file while no other process does
+func updateConfig(ctx context.Context, change func(*config) error) error {
+	path, err := configPath()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return fmt.Errorf("updateConfig: %w", err)
+	}
+	lock := path + ".lock"
+	for {
+		f, err := os.OpenFile(lock, os.O_CREATE|os.O_EXCL, 0o600)
+		if err == nil {
+			f.Close()
+			break
+		} else if !errors.Is(err, fs.ErrExist) {
+			return fmt.Errorf("updateConfig: %w", err)
+		}
+		if st, err := os.Stat(lock); err == nil && time.Since(st.ModTime()) > 2*time.Minute {
+			_ = os.Remove(lock) // left behind by a killed process, a refresh times out well before this
+			continue
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	defer os.Remove(lock)
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
+	if err := change(cfg); err != nil {
+		return err
+	}
+	return cfg.save()
 }
 
 func (c *config) find(serverURL string) *host {

@@ -47,7 +47,13 @@ type Readiness struct {
 	Deciding       []*git_model.CommitStatus // the Statuses behind ChecksState, optional checks are left out once any is required
 	MissingChecks  []string                  // required checks nothing has reported on for this head
 	Blockers       []ReadinessBlocker
-	Fingerprint    string
+
+	Queued             bool     // in a merge queue
+	Scheduled          bool     // merges by itself once nothing blocks it
+	WaitingFor         []string // people and teams asked for a review who haven't answered
+	ChangesRequestedBy []string
+
+	Fingerprint string
 }
 
 // GetReadiness evaluates every merge condition independently, so it lists all blockers rather than the first.
@@ -129,6 +135,15 @@ func GetReadiness(ctx context.Context, pr *issues_model.PullRequest) (*Readiness
 		return nil, err
 	}
 	block(!noDeps, BlockerDependencies)
+	if err := r.addGitHubState(ctx, pr); err != nil {
+		return nil, err
+	}
+	if err := r.addPrivateArea(ctx, pr); err != nil {
+		return nil, err
+	}
+	if err := r.loadStatusFacts(ctx, pr); err != nil {
+		return nil, err
+	}
 
 	r.Fingerprint = readinessFingerprint(pr, r)
 	return r, nil
@@ -174,6 +189,7 @@ func reviewDecision(ctx context.Context, pr *issues_model.PullRequest, blockers 
 func readinessFingerprint(pr *issues_model.PullRequest, r *Readiness) string {
 	h := sha256.New()
 	_, _ = fmt.Fprintf(h, "%s|%q|%d|%d|%t|%s|%s|%v\n", r.HeadSHA, pr.BaseBranch, pr.Status, pr.Issue.UpdatedUnix, pr.HasMerged, r.ChecksState, r.ReviewDecision, r.Blockers)
+	_, _ = fmt.Fprintf(h, "%t|%t|%q|%q|%q\n", r.Queued, r.Scheduled, r.WaitingFor, r.ChangesRequestedBy, pr.ConflictedFiles)
 	for _, s := range r.Statuses {
 		_, _ = fmt.Fprintf(h, "%d:%s=%s@%d\n", s.Index, s.Context, s.State, s.UpdatedUnix)
 	}

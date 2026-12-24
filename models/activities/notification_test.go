@@ -285,6 +285,12 @@ func TestNotificationReasons(t *testing.T) {
 	assert.Equal(t, activities_model.NotificationReasonReviewRequested, reasons[4])
 	assert.Len(t, find(activities_model.NotificationReasonReviewRequested), 1)
 
+	// so does a request to a team the user is in
+	require.NoError(t, db.Insert(t.Context(), &issues_model.Review{Type: issues_model.ReviewTypeRequest, ReviewerTeamID: 1, IssueID: 2}))
+	reasons, err = find("").LoadReasons(t.Context(), 2)
+	require.NoError(t, err)
+	assert.Equal(t, activities_model.NotificationReasonReviewRequested, reasons[2])
+
 	require.NoError(t, activities_model.DeleteNotification(t.Context(), 1, 4), "another user's id deletes nothing")
 	unittest.AssertExistsAndLoadBean(t, &activities_model.Notification{ID: 4})
 	require.NoError(t, activities_model.DeleteNotification(t.Context(), 2, 4))

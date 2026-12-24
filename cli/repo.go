@@ -149,6 +149,9 @@ func newClient(ctx context.Context) (*client, error) {
 	if h.Token == "" {
 		return nil, notLoggedIn(h.URL)
 	}
+	if h, err = fresh(ctx, h); err != nil {
+		return nil, err
+	}
 	return &client{host: h, http: newHTTPClient()}, nil
 }
 
@@ -178,6 +181,16 @@ func (c *client) repo(ctx context.Context) (repoRef, error) {
 		}
 	}
 	return repoRef{}, usageErrorf("no git remote here points at %s. Run this inside a clone of the repository, or pass --repo OWNER/NAME", c.host.URL)
+}
+
+func defaultBranch(ctx context.Context, c *client, repo repoRef) (string, error) {
+	var r struct {
+		DefaultBranch string `json:"default_branch"`
+	}
+	if err := c.get(ctx, repo.path(""), &r); err != nil {
+		return "", describe(err, "repository "+repo.String())
+	}
+	return r.DefaultBranch, nil
 }
 
 func currentBranch(ctx context.Context) string {

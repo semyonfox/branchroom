@@ -345,3 +345,20 @@
   line-height: 1.6;
   white-space: pre;
 }
+
+@media (max-width: 767.98px) {
+  #diff-container {
+    flex-direction: column;
+  }
+
+  #diff-file-tree {
+    position: static;
+    flex: none;
+    height: auto;
+    max-height: 50dvh;
+  }
+
+  #diff-boxes-column {
+    width: 100%;
+  }
+}

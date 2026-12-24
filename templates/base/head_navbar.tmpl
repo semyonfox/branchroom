@@ -16,6 +16,11 @@
 		{{if .IsSigned}}data-user-id="{{.SignedUser.ID}}"{{end}}
 		{{if .Repository}}data-default-branch="{{.Repository.DefaultBranch}}"{{end}}
 		data-recent="{{ctx.Locale.Tr "forge.palette.recent"}}"
+		data-elsewhere="{{ctx.Locale.Tr "forge.palette.elsewhere"}}"
+		data-people="{{ctx.Locale.Tr "forge.palette.people"}}"
+		{{if and .PageGlobalData .PageGlobalData.CodeSearchEnabled}}data-code="{{ctx.Locale.Tr "forge.palette.code"}}"{{end}}
+		{{if not ctx.Consts.RepoUnitTypeIssues.UnitGlobalDisabled}}data-planning="{{ctx.Locale.Tr "planning.title"}}"{{end}}
+		data-planning-detail="{{ctx.Locale.Tr "planning.detail"}}"
 		data-repositories="{{ctx.Locale.Tr "forge.palette.repositories"}}"
 		data-files="{{ctx.Locale.Tr "forge.palette.files"}}"
 		data-issues="{{ctx.Locale.Tr "forge.palette.issues"}}"
@@ -100,6 +105,7 @@
 					<a class="item" href="{{AppSubUrl}}/explore/repos">{{svg "octicon-telescope"}} {{ctx.Locale.Tr "explore_title"}}</a>
 					{{if not ctx.Consts.RepoUnitTypeIssues.UnitGlobalDisabled}}
 						<a class="item" href="{{AppSubUrl}}/issues">{{svg "octicon-issue-opened"}} {{ctx.Locale.Tr "issues"}}</a>
+						<a class="{{if .PageIsPlanning}}active {{end}}item" href="{{AppSubUrl}}/planning">{{svg "octicon-table"}} {{ctx.Locale.Tr "planning.title"}}</a>
 					{{end}}
 					<a class="item" href="{{.SignedUser.HomeLink}}">
 						{{svg "octicon-person"}}

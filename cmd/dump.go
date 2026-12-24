@@ -155,6 +155,7 @@ func runDump(ctx context.Context, cmd *cli.Command) error {
 	}
 	dumper.Verbose = verbose
 	dumper.GlobalExcludeAbsPath(outFileName)
+	excludeRuntimeFiles(ctx, dumper)
 	if setting.Branchroom.RestrictedRepoRootPath != "" {
 		dumper.GlobalExcludeAbsPath(branchroomDumpExcludes(setting.Branchroom.RestrictedRepoRootPath, setting.AppDataPath, setting.CustomPath)...)
 	}

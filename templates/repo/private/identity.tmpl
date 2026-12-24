@@ -1,0 +1,5 @@
+{{$area := .Repository.PrivateArea ctx}}
+<div class="forge-repo-name">
+	<a href="{{$area.Parent.Link}}">{{$area.Parent.FullName}}</a><span class="muted">/</span><a class="flex-text-inline" href="{{.RepoLink}}">{{svg "octicon-lock"}} {{$area.Name}}</a>
+</div>
+<span class="muted">{{ctx.Locale.Tr "repo.private.only_named"}} <a href="{{$area.Parent.Link}}/-/private">{{ctx.Locale.Tr "repo.private.people"}}</a></span>

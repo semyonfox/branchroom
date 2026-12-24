@@ -15,6 +15,7 @@ import (
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/optional"
+	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/routers/common"
@@ -44,6 +45,12 @@ type taskFields struct {
 	MilestoneID int64    `json:"milestone_id,omitempty"`
 	TargetID    int64    `json:"target_milestone_id,omitempty"`
 	Reason      string   `json:"reason,omitempty"`
+	IsQuestion  *bool    `json:"is_question,omitempty"`
+	AnswerID    *int64   `json:"answer_comment_id,omitempty"`
+	Base        string   `json:"base,omitempty"`
+	Draft       *bool    `json:"draft,omitempty"`
+	Reviewers   []string `json:"reviewers,omitempty"`
+	RunID       int64    `json:"run_id,omitempty"`
 	// custom field values by field name, an empty value clears the field
 	CustomFields map[string]string `json:"custom_fields,omitempty"`
 }
@@ -59,7 +66,7 @@ var taskFieldNames = func() []string {
 }()
 
 func addTaskTools(s *mcp.Server, c *client) {
-	mcp.AddTool(s, &mcp.Tool{Name: "task", Description: "read, create, update, sub_list/add/remove, fields, list_views, rollover_milestone, inbox_settle."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
+	mcp.AddTool(s, &mcp.Tool{Name: "task", Description: "read, create, update, sub_list/add/remove, fields, list_views, rollover_milestone, inbox_settle, pr_update (base, draft, reviewers), agent_runs/cancel/retry, workflow_cancel/rerun."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
 		Action string         `json:"action"`
 		Fields map[string]any `json:"fields,omitempty"`
 	},
@@ -154,6 +161,9 @@ func addTaskTools(s *mcp.Server, c *client) {
 			if f.Milestone != nil {
 				opts.Milestone = *f.Milestone
 			}
+			if f.IsQuestion != nil {
+				opts.IsQuestion = *f.IsQuestion
+			}
 			if f.Projects != nil {
 				opts.Projects = *f.Projects
 			}
@@ -217,6 +227,9 @@ func addTaskTools(s *mcp.Server, c *client) {
 				Assignees: f.Assignees,
 				Milestone: f.Milestone,
 				Projects:  f.Projects,
+
+				IsQuestion:      f.IsQuestion,
+				AnswerCommentID: f.AnswerID,
 			}
 			if f.DueDate != nil {
 				d := *f.DueDate
@@ -249,10 +262,53 @@ func addTaskTools(s *mcp.Server, c *client) {
 			}
 			text, err := c.json(ctx, "POST", u, nil)
 			return result(text, err)
+		case "pr_update":
+			return result(c.updatePull(ctx, repoPath, f))
+		case "agent_runs":
+			return result(c.json(ctx, "GET", fmt.Sprintf("%s/issues/%d/agent_runs", repoPath, f.Index), nil))
+		case "agent_cancel", "agent_retry":
+			path := fmt.Sprintf("%s/issues/%d/agent_runs", repoPath, f.Index)
+			if _, err := c.json(ctx, "POST", fmt.Sprintf("%s/%d/%s", path, f.RunID, strings.TrimPrefix(a.Action, "agent_")), nil); err != nil {
+				return result("", err)
+			}
+			return result(c.json(ctx, "GET", path, nil))
+		case "workflow_cancel", "workflow_rerun":
+			return result(c.json(ctx, "POST", fmt.Sprintf("%s/actions/runs/%d/%s", repoPath, f.RunID, strings.TrimPrefix(a.Action, "workflow_")), nil))
 		default:
 			return result("", fmt.Errorf("unknown action %q", a.Action))
 		}
 	})
+}
+
+func (c *client) updatePull(ctx context.Context, repoPath string, f taskFields) (string, error) {
+	path := fmt.Sprintf("%s/pulls/%d", repoPath, f.Index)
+	if f.Draft != nil {
+		if f.Title == "" {
+			text, err := c.json(ctx, "GET", path, nil)
+			if err != nil {
+				return "", err
+			}
+			var pr api.PullRequest
+			if err := json.Unmarshal([]byte(text), &pr); err != nil {
+				return "", err
+			}
+			f.Title = pr.Title
+		}
+		title, isDraft := issues_model.CutWorkInProgressPrefix(f.Title)
+		if !*f.Draft {
+			f.Title = strings.TrimSpace(title)
+		} else if !isDraft {
+			f.Title = setting.Repository.PullRequest.WorkInProgressPrefixes[0] + " " + f.Title
+		}
+	}
+	text, err := c.json(ctx, "PATCH", path, api.EditPullRequestOption{Title: f.Title, Body: f.Body, Base: f.Base, State: f.State})
+	if err != nil || len(f.Reviewers) == 0 {
+		return text, err
+	}
+	if _, err := c.json(ctx, "POST", path+"/requested_reviewers", api.PullReviewRequestOptions{Reviewers: f.Reviewers}); err != nil {
+		return "", fmt.Errorf("updated the PR but could not request reviews: %w", err)
+	}
+	return c.json(ctx, "GET", path, nil)
 }
 
 func fieldValues(values map[string]string) api.SetIssueFieldsOption {

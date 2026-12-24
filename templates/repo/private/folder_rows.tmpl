@@ -1,0 +1,7 @@
+{{range .PrivateFolders}}
+	<div class="repo-file-item">
+		<div class="repo-file-cell name muted-links">{{svg "octicon-lock"}} <a class="entry-name" href="{{.Hidden.Link}}" title="{{.FolderPath}}">{{.FolderPath}}</a></div>
+		<div class="repo-file-cell message">{{ctx.Locale.Tr "repo.private.only_named"}}</div>
+		<div class="repo-file-cell age"></div>
+	</div>
+{{end}}

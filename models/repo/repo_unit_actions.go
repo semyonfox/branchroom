@@ -31,6 +31,7 @@ func (ActionsTokenPermissionMode) EnumValues() []ActionsTokenPermissionMode {
 type ActionsTokenPermissions struct {
 	UnitAccessModes map[unit.Type]perm.AccessMode `json:"unit_access_modes,omitempty"`
 	IDToken         bool                          `json:"id_token,omitempty"` // default modes never grant it, like on GitHub
+	SecurityEvents  bool                          `json:"security_events,omitempty"`
 }
 
 var ActionsTokenUnitTypes = []unit.Type{
@@ -55,6 +56,7 @@ func MakeActionsTokenPermissions(unitAccessMode perm.AccessMode) (ret ActionsTok
 func MakeWriteAllActionsTokenPermissions() ActionsTokenPermissions {
 	ret := MakeActionsTokenPermissions(perm.AccessModeWrite)
 	ret.IDToken = true
+	ret.SecurityEvents = true
 	return ret
 }
 
@@ -65,6 +67,7 @@ func ClampActionsTokenPermissions(p1, p2 ActionsTokenPermissions) (ret ActionsTo
 		ret.UnitAccessModes[ut] = min(p1.UnitAccessModes[ut], p2.UnitAccessModes[ut])
 	}
 	ret.IDToken = p1.IDToken && p2.IDToken
+	ret.SecurityEvents = p1.SecurityEvents && (p2.SecurityEvents || p2.UnitAccessModes[unit.TypeCode] >= perm.AccessModeWrite) // code write covers it, so saved ceilings need no new field
 	return ret
 }
 

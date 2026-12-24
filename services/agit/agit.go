@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"strings"
 
+	branchroom_model "gitea.dev/models/branchroom"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/perm/access"
@@ -217,6 +218,14 @@ func ProcReceive(ctx context.Context, repo *repo_model.Repository, gitRepo *git.
 		if !pr.Issue.IsPoster(pusher.ID) {
 			reject(i, "topic-branch is used by a pull request of another user")
 			continue
+		}
+		if user_model.IsProposeOnlyDoer(pusher) {
+			if own, err := branchroom_model.IsIssueOpenedBy(ctx, pr.IssueID, user_model.GetDoerCredential(pusher)); err != nil {
+				return nil, fmt.Errorf("ProcReceive: %w", err)
+			} else if !own {
+				reject(i, "topic-branch is used by a pull request this token did not open")
+				continue
+			}
 		}
 
 		oldCommitID, err := gitRepo.GetRefCommitID(ctx, pr.GetGitHeadRefName())

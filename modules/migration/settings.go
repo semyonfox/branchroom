@@ -86,6 +86,9 @@ const (
 	SettingsNoteTeamAccess       SettingsNoteKind = "team_access"
 	SettingsNoteBranchProtection SettingsNoteKind = "branch_protection"
 	SettingsNoteRuleset          SettingsNoteKind = "ruleset"
+	SettingsNoteWorkflowToken    SettingsNoteKind = "workflow_token"    // a workflow that uses the token GitHub gives each run
+	SettingsNoteWorkflowPlatform SettingsNoteKind = "workflow_platform" // a workflow for another system or processor than most runners have
+	SettingsNoteLargeFile        SettingsNoteKind = "large_file"        // an LFS file that a proxy may refuse
 	SettingsNoteUnreadable       SettingsNoteKind = "unreadable"
 	SettingsNotePageLimit        SettingsNoteKind = "page_limit"
 	SettingsNoteNotAdmin         SettingsNoteKind = "not_admin"
@@ -112,6 +115,9 @@ var SettingsNoteKinds = []SettingsNoteKind{
 	SettingsNoteTeamAccess,
 	SettingsNoteBranchProtection,
 	SettingsNoteRuleset,
+	SettingsNoteWorkflowToken,
+	SettingsNoteWorkflowPlatform,
+	SettingsNoteLargeFile,
 }
 
 type SettingsNote struct {
@@ -128,4 +134,26 @@ type SettingsReport struct {
 	Variables         int
 	Secrets           int
 	Notes             []SettingsNote
+	Counts            []SettingsCount `json:",omitempty"`
 }
+
+type CountKind string
+
+const (
+	CountIssues   CountKind = "issues"
+	CountPulls    CountKind = "pulls"
+	CountComments CountKind = "comments"
+	CountReviews  CountKind = "reviews"
+	CountReleases CountKind = "releases"
+)
+
+var CountKinds = []CountKind{CountIssues, CountPulls, CountComments, CountReviews, CountReleases}
+
+// SettingsCount compares how many the source has with how many arrived
+type SettingsCount struct {
+	Kind   CountKind
+	Source int64
+	Here   int64
+}
+
+func (c SettingsCount) Missing() bool { return c.Here < c.Source }

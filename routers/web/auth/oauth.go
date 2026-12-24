@@ -15,10 +15,9 @@ import (
 	"strings"
 	"time"
 
+	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/auth"
 	user_model "gitea.dev/models/user"
-	auth_module "gitea.dev/modules/auth"
-	"gitea.dev/modules/container"
 	"gitea.dev/modules/egress"
 	"gitea.dev/modules/egress/policy"
 	"gitea.dev/modules/httplib"
@@ -28,7 +27,7 @@ import (
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/services/audit"
-	source_service "gitea.dev/services/auth/source"
+	auth_service "gitea.dev/services/auth"
 	"gitea.dev/services/auth/source/oauth2"
 	"gitea.dev/services/context"
 	"gitea.dev/services/externalaccount"
@@ -39,9 +38,22 @@ import (
 	go_oauth2 "golang.org/x/oauth2"
 )
 
-// SignInOAuth handles the OAuth2 login buttons
+// SignInOAuth handles direct OAuth2 login links, which never remember the sign-in because anyone can craft them
 func SignInOAuth(ctx *context.Context) {
-	authName := ctx.PathParam("provider")
+	signInOAuth(ctx, ctx.PathParam("provider"), false)
+}
+
+// SignInOAuthPost handles the OAuth2 login buttons
+func SignInOAuthPost(ctx *context.Context) {
+	signInOAuth(ctx, ctx.FormString("provider"), ctx.FormBool("remember"))
+}
+
+func oauth2Remember(ctx *context.Context) bool {
+	remember, _ := ctx.Session.Get("oauth2Remember").(bool)
+	return remember
+}
+
+func signInOAuth(ctx *context.Context, authName string, remember bool) {
 	authSource, err := auth.GetActiveOAuth2SourceByAuthName(ctx, authName)
 	if err != nil {
 		ctx.ServerErrorAuto(err)
@@ -49,6 +61,10 @@ func SignInOAuth(ctx *context.Context) {
 	}
 
 	rememberAuthRedirectLink(ctx)
+	if err := ctx.Session.Set("oauth2Remember", remember); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
 
 	// try to do a direct callback flow, so we don't authenticate the user again but use the valid accesstoken to get the user
 	user, gothUser, err := oAuth2UserLoginCallback(ctx, authSource, ctx.Req, ctx.Resp)
@@ -202,7 +218,7 @@ func SignInOAuthCallback(ctx *context.Context) {
 				return
 			}
 
-			if err := syncGroupsToTeams(ctx, source, &gothUser, u); err != nil {
+			if err := source.SyncGroupsToTeams(ctx, &gothUser, u); err != nil {
 				ctx.ServerErrorAuto(err)
 				return
 			}
@@ -214,62 +230,6 @@ func SignInOAuthCallback(ctx *context.Context) {
 	}
 
 	handleOAuth2SignIn(ctx, authSource, u, gothUser)
-}
-
-func claimValueToStringSet(claimValue any) container.Set[string] {
-	var groups []string
-
-	switch rawGroup := claimValue.(type) {
-	case []string:
-		groups = rawGroup
-	case []any:
-		for _, group := range rawGroup {
-			groups = append(groups, fmt.Sprintf("%s", group))
-		}
-	default:
-		str := fmt.Sprintf("%s", rawGroup)
-		groups = strings.Split(str, ",")
-	}
-	return container.SetOf(groups...)
-}
-
-func syncGroupsToTeams(ctx *context.Context, source *oauth2.Source, gothUser *goth.User, u *user_model.User) error {
-	if source.GroupTeamMap != "" || source.GroupTeamMapRemoval {
-		groupTeamMapping, err := auth_module.UnmarshalGroupTeamMapping(source.GroupTeamMap)
-		if err != nil {
-			return err
-		}
-
-		groups := getClaimedGroups(source, gothUser)
-
-		if err := source_service.SyncGroupsToTeams(ctx, u, groups, groupTeamMapping, source.GroupTeamMapRemoval); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-func getClaimedGroups(source *oauth2.Source, gothUser *goth.User) container.Set[string] {
-	groupClaims, has := gothUser.RawData[source.GroupClaimName]
-	if !has {
-		return nil
-	}
-
-	return claimValueToStringSet(groupClaims)
-}
-
-func getUserAdminAndRestrictedFromGroupClaims(source *oauth2.Source, gothUser *goth.User) (isAdmin optional.Option[user_service.UpdateOptionField[bool]], isRestricted optional.Option[bool]) {
-	groups := getClaimedGroups(source, gothUser)
-
-	if source.AdminGroup != "" {
-		isAdmin = user_service.UpdateOptionFieldFromSync(groups.Contains(source.AdminGroup))
-	}
-	if source.RestrictedGroup != "" {
-		isRestricted = optional.Some(groups.Contains(source.RestrictedGroup))
-	}
-
-	return isAdmin, isRestricted
 }
 
 type LinkAccountData struct {
@@ -403,7 +363,7 @@ func oauth2SignInApply(ctx *context.Context, source *oauth2.Source, u *user_mode
 		}
 	}
 
-	if err := syncGroupsToTeams(ctx, source, &gothUser, u); err != nil {
+	if err := source.SyncGroupsToTeams(ctx, &gothUser, u); err != nil {
 		return err
 	}
 	return externalaccount.EnsureLinkExternalToUser(ctx, source.AuthSource.ID, u, gothUser)
@@ -418,7 +378,7 @@ func handleOAuth2SignIn(ctx *context.Context, authSource *auth.Source, u *user_m
 	// If this user is enrolled in 2FA and this source doesn't override it,
 	// we can't sign the user in just yet. Instead, redirect them to the 2FA authentication page.
 	if userHasTwoFactorAuth && !authSource.TwoFactorShouldSkip() {
-		handleTwoFactorRequired(ctx, u, false, &pendingOAuth2{LinkAccountData: LinkAccountData{authSource.ID, gothUser}})
+		handleTwoFactorRequired(ctx, u, oauth2Remember(ctx), &pendingOAuth2{LinkAccountData: LinkAccountData{authSource.ID, gothUser}})
 		return
 	}
 
@@ -433,14 +393,22 @@ func handleOAuth2SignIn(ctx *context.Context, authSource *auth.Source, u *user_m
 		return
 	}
 
+	if err := rememberSignIn(ctx, u.ID, oauth2Remember(ctx)); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+
 	if err := regenerateSession(ctx, map[string]any{
 		session.KeyUID:                  u.ID,
+		session.KeyAccountStamp:         auth_service.SessionAccountStamp(u),
 		session.KeyUserHasTwoFactorAuth: userHasTwoFactorAuth,
 		session.KeySignInMethod:         session.SignInMethodOAuth2,
 	}); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
+
+	audit.RecordAs(ctx, u, audit_model.UserSignIn, u)
 
 	if err := resetLocale(ctx, u); err != nil {
 		ctx.ServerErrorAuto(err)
@@ -485,19 +453,8 @@ func oAuth2UserLoginCallback(ctx *context.Context, authSource *auth.Source, requ
 		return nil, goth.User{}, err
 	}
 
-	if oauth2Source.RequiredClaimName != "" {
-		claimInterface, has := gothUser.RawData[oauth2Source.RequiredClaimName]
-		if !has {
-			return nil, goth.User{}, user_model.ErrUserProhibitLogin{Name: gothUser.UserID}
-		}
-
-		if oauth2Source.RequiredClaimValue != "" {
-			groups := claimValueToStringSet(claimInterface)
-
-			if !groups.Contains(oauth2Source.RequiredClaimValue) {
-				return nil, goth.User{}, user_model.ErrUserProhibitLogin{Name: gothUser.UserID}
-			}
-		}
+	if !oauth2Source.HasRequiredClaim(&gothUser) {
+		return nil, goth.User{}, user_model.ErrUserProhibitLogin{Name: gothUser.UserID}
 	}
 
 	user, hasUser, err := user_model.GetIndividualUserByLoginSource(ctx, auth.OAuth2, authSource.ID, gothUser.UserID)

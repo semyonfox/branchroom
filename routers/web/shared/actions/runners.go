@@ -134,6 +134,10 @@ func Runners(ctx *context.Context) {
 		return
 	}
 
+	if !loadRequiredRunnerGroup(ctx, opts.RepoID) {
+		return
+	}
+
 	ctx.Data["Keyword"] = opts.Filter
 	ctx.Data["RunnerFilters"] = []*runnerFilter{statusFilter, typeFilter, disabledFilter}
 	ctx.Data["RunnerListFiltered"] = opts.Filter+statusFilter.Value+typeFilter.Value+disabledFilter.Value != ""

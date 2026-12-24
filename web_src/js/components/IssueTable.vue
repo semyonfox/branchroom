@@ -1,19 +1,18 @@
 <script lang="ts" setup>
 import {computed, nextTick, reactive, ref, shallowRef} from 'vue';
 import SvgIcon from './SvgIcon.vue';
-import {POST} from '../modules/fetch.ts';
+import {GET, POST} from '../modules/fetch.ts';
 import {editTargets, moveColumn, moveFocus, withColumns, type GridPos} from '../features/issue-table-grid.ts';
 
 export type IssueTableColumn = {key: string, name: string, kind: string, options?: string[]};
 export type IssueTableChoice = {value: string, name: string, color?: string, image?: string};
-export type IssueTableRow = {index: number, url: string, cells: Record<string, string>};
+export type IssueTableRow = {id: number, index: number, url: string, cells: Record<string, string>, editUrl?: string};
 export type IssueTableProps = {
   rows: IssueTableRow[] | null,
   columns: string[],
   available: IssueTableColumn[],
   choices: Record<string, IssueTableChoice[]>,
-  canWrite: boolean,
-  editUrl: string,
+  choicesPerRepo?: boolean,
   locale: Record<string, string>,
 };
 type EditResult = {index: number, conflict?: boolean, error?: string, cells?: Record<string, string>};
@@ -33,17 +32,33 @@ const draftList = ref<string[]>([]);
 const busy = ref(false);
 const status = ref('');
 const cellErrors = reactive(new Map<string, string>());
+// what a repository's issues can be set to, by the row's editUrl
+const repoChoices = shallowRef(new Map<string, Record<string, IssueTableChoice[]>>());
 
 const multiKinds = new Set(['labels', 'users']);
 const toggleKinds = new Set(['checkbox']);
+const repoKinds = new Set(['labels', 'users', 'milestone']);
 
-function choicesFor(col: IssueTableColumn): IssueTableChoice[] {
+function choicesFor(col: IssueTableColumn, row: IssueTableRow): IssueTableChoice[] {
   if (col.kind === 'select') return [{value: '', name: t('none')}, ...(col.options ?? []).map((o) => ({value: o, name: o}))];
-  return props.data.choices[col.key] ?? [];
+  return repoChoices.value.get(row.editUrl ?? '')?.[col.key] ?? props.data.choices[col.key] ?? [];
 }
 
-function choiceName(col: IssueTableColumn, value: string): string {
-  return choicesFor(col).find((c) => c.value === value)?.name ?? value;
+async function loadRepoChoices(editUrl: string) {
+  if (repoChoices.value.has(editUrl)) return;
+  const resp = await GET(editUrl);
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+  repoChoices.value = new Map(repoChoices.value).set(editUrl, await resp.json());
+}
+
+// a value can be set without being offered any more, like an archived label
+function choiceOf(col: IssueTableColumn, row: IssueTableRow, value: string): IssueTableChoice | undefined {
+  const matches = (c: IssueTableChoice) => c.value === value;
+  return choicesFor(col, row).find(matches) ?? props.data.choices[col.key]?.find(matches);
+}
+
+function choiceName(col: IssueTableColumn, row: IssueTableRow, value: string): string {
+  return choiceOf(col, row, value)?.name ?? value;
 }
 
 function listValue(value: string): string[] {
@@ -59,10 +74,27 @@ function focusCell(pos: GridPos) {
   nextTick(() => document.querySelector<HTMLElement>(`#${cellId(pos.row, pos.col)}`)?.focus());
 }
 
-function startEdit(pos: GridPos) {
+function canEdit(row: IssueTableRow, col: IssueTableColumn): boolean {
+  return Boolean(row.editUrl) && col.kind !== 'repo';
+}
+
+async function startEdit(pos: GridPos) {
   const col = shown.value[pos.col - 1];
-  if (!props.data.canWrite || !col || busy.value) return;
-  const value = rows[pos.row].cells[col.key];
+  const row = rows[pos.row];
+  if (!col || busy.value || !canEdit(row, col)) return;
+  if (props.data.choicesPerRepo && repoKinds.has(col.kind)) {
+    busy.value = true;
+    try {
+      await loadRepoChoices(row.editUrl!);
+    } catch (err) {
+      status.value = String(err);
+      return;
+    } finally {
+      busy.value = false;
+    }
+    if (focus.value.row !== pos.row || focus.value.col !== pos.col) return; // moved on while it loaded
+  }
+  const value = row.cells[col.key];
   if (toggleKinds.has(col.kind)) {
     commit(pos, value ? 'false' : 'true');
     return;
@@ -71,6 +103,14 @@ function startEdit(pos: GridPos) {
   draftList.value = listValue(value);
   editing.value = pos;
   nextTick(() => document.querySelector<HTMLElement>(`#${cellId(pos.row, pos.col)} [data-editor-focus]`)?.focus());
+}
+
+// a touch screen has no double click
+function onCellClick(e: MouseEvent, pos: GridPos) {
+  if (!(e instanceof PointerEvent) || e.pointerType !== 'touch' || isEditing(pos)) return;
+  if (e.target instanceof Element && e.target.closest('a')) return;
+  focus.value = pos;
+  startEdit(pos);
 }
 
 function cancelEdit() {
@@ -87,29 +127,26 @@ async function commit(pos: GridPos, value: string) {
     focusCell(pos);
     return;
   }
-  const targets = editTargets(row.index, selected);
-  const sent = targets.map((index) => ({index, expected: rows.find((r) => r.index === index)!.cells[col.key]}));
+  const targets = new Set(editTargets(row.id, selected));
+  const byUrl = Map.groupBy(rows.filter((r) => r.editUrl && targets.has(r.id)), (r) => r.editUrl!);
   busy.value = true;
   try {
-    const resp = await POST(props.data.editUrl, {data: {column: col.key, value, rows: sent}});
-    const body = await resp.json();
-    if (!resp.ok) throw new Error(body.errorMessage ?? `HTTP ${resp.status}`);
-    let conflicts = 0;
-    for (const res of body.results as EditResult[]) {
-      const target = rows.find((r) => r.index === res.index);
-      if (!target) continue;
-      if (res.cells) target.cells = res.cells;
-      const key = `${res.index}:${col.key}`;
-      if (res.conflict) {
-        conflicts++;
-        cellErrors.set(key, t('conflict'));
-      } else if (res.error) {
-        cellErrors.set(key, res.error);
-      } else {
-        cellErrors.delete(key);
+    let problem = '';
+    for (const [url, group] of byUrl) {
+      const sent = group.map((r) => ({index: r.index, expected: r.cells[col.key]}));
+      const resp = await POST(url, {data: {column: col.key, value, rows: sent}});
+      const body = await resp.json();
+      if (!resp.ok) throw new Error(body.errorMessage ?? `HTTP ${resp.status}`);
+      for (const res of body.results as EditResult[]) {
+        const target = group.find((r) => r.index === res.index)!;
+        if (res.cells) target.cells = {...target.cells, ...res.cells};
+        const error = res.conflict ? t('conflict') : res.error;
+        if (error) cellErrors.set(`${target.id}:${col.key}`, error);
+        else cellErrors.delete(`${target.id}:${col.key}`);
+        problem ||= error ?? '';
       }
     }
-    status.value = conflicts ? t('conflict') : t('saved');
+    status.value = problem || t('saved');
   } catch (err) {
     status.value = String(err);
   } finally {
@@ -134,15 +171,15 @@ function onEditorFocusout(e: FocusEvent, pos: GridPos) {
   commitDraft(pos);
 }
 
-function toggleRow(index: number) {
-  if (selected.has(index)) selected.delete(index);
-  else selected.add(index);
+function toggleRow(id: number) {
+  if (selected.has(id)) selected.delete(id);
+  else selected.add(id);
 }
 
 const allSelected = computed(() => rows.length > 0 && selected.size === rows.length);
 function toggleAll() {
   if (allSelected.value) selected.clear();
-  else for (const r of rows) selected.add(r.index);
+  else for (const r of rows) selected.add(r.id);
 }
 
 function onGridKeydown(e: KeyboardEvent, pos: GridPos) {
@@ -156,14 +193,14 @@ function onGridKeydown(e: KeyboardEvent, pos: GridPos) {
   }
   if (e.key === ' ' && pos.col === 0) {
     e.preventDefault();
-    toggleRow(rows[pos.row].index);
+    toggleRow(rows[pos.row].id);
   } else if ((e.key === 'Enter' || e.key === 'F2' || e.key === ' ') && pos.col > 0) {
     e.preventDefault();
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) window.location.assign(rows[pos.row].url);
     else startEdit(pos);
   } else if (e.key === 'x') {
     e.preventDefault();
-    toggleRow(rows[pos.row].index);
+    toggleRow(rows[pos.row].id);
   } else {
     return;
   }
@@ -186,8 +223,10 @@ function setColumns(next: string[]) {
   const query = withColumns(window.location.search, next);
   window.history.replaceState(null, '', `?${query}`);
   for (const input of document.querySelectorAll<HTMLInputElement>('.js-saved-view-query')) input.value = query;
-  for (const link of document.querySelectorAll<HTMLAnchorElement>('.pagination a[href]')) {
+  for (const input of document.querySelectorAll<HTMLInputElement>('form[method="get"] input[name="columns"]')) input.value = next.join(',');
+  for (const link of document.querySelectorAll<HTMLAnchorElement>('.pagination a[href], a[href*="layout=table"]')) {
     const url = new URL(link.href);
+    if (url.pathname !== window.location.pathname) continue;
     url.searchParams.set('columns', next.join(','));
     link.href = url.href;
   }
@@ -235,21 +274,21 @@ function inputType(kind: string) {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="(row, r) in rows" :key="row.index" :class="{'is-selected': selected.has(row.index)}" :aria-selected="selected.has(row.index)">
+          <tr v-for="(row, r) in rows" :key="row.id" :class="{'is-selected': selected.has(row.id)}" :aria-selected="selected.has(row.id)">
             <td
               :id="cellId(r, 0)" class="issue-table-select" role="gridcell"
               :tabindex="focus.row === r && focus.col === 0 ? 0 : -1"
               @keydown="onGridKeydown($event, {row: r, col: 0})" @focus="focus = {row: r, col: 0}"
             >
-              <input type="checkbox" tabindex="-1" :checked="selected.has(row.index)" :aria-label="`${t('select_row')} #${row.index}`" @change="toggleRow(row.index)">
+              <input type="checkbox" tabindex="-1" :checked="selected.has(row.id)" :aria-label="`${t('select_row')} ${row.cells.repo ?? ''}#${row.index}`" @change="toggleRow(row.id)">
             </td>
             <td
               v-for="(col, ci) in shown" :id="cellId(r, ci + 1)" :key="col.key" role="gridcell"
-              :data-label="col.name" :class="['issue-table-cell', `issue-table-kind-${col.kind}`, {'has-error': cellErrors.has(`${row.index}:${col.key}`)}]"
+              :data-label="col.name" :class="['issue-table-cell', `issue-table-kind-${col.kind}`, {'has-error': cellErrors.has(`${row.id}:${col.key}`)}]"
               :tabindex="focus.row === r && focus.col === ci + 1 ? 0 : -1"
-              :aria-readonly="!data.canWrite"
+              :aria-readonly="!canEdit(row, col)"
               @keydown="onGridKeydown($event, {row: r, col: ci + 1})" @focus="focus = {row: r, col: ci + 1}"
-              @dblclick="startEdit({row: r, col: ci + 1})"
+              @dblclick="startEdit({row: r, col: ci + 1})" @click="onCellClick($event, {row: r, col: ci + 1})"
             >
               <div
                 v-if="isEditing({row: r, col: ci + 1})" class="issue-table-editor"
@@ -257,12 +296,12 @@ function inputType(kind: string) {
               >
                 <fieldset v-if="multiKinds.has(col.kind)" class="issue-table-multi">
                   <legend class="tw-sr-only">{{ col.name }}</legend>
-                  <label v-for="(c, i) in choicesFor(col)" :key="c.value" class="flex-text-inline">
+                  <label v-for="(c, i) in choicesFor(col, row)" :key="c.value" class="flex-text-inline">
                     <input v-model="draftList" type="checkbox" :value="c.value" :data-editor-focus="i === 0 ? '' : undefined"> {{ c.name }}
                   </label>
                 </fieldset>
-                <select v-else-if="choicesFor(col).length" v-model="draftText" data-editor-focus :aria-label="col.name">
-                  <option v-for="c in choicesFor(col)" :key="c.value" :value="c.value">{{ c.name }}</option>
+                <select v-else-if="choicesFor(col, row).length" v-model="draftText" data-editor-focus :aria-label="col.name">
+                  <option v-for="c in choicesFor(col, row)" :key="c.value" :value="c.value">{{ c.name }}</option>
                 </select>
                 <input
                   v-else v-model="draftText" data-editor-focus :type="inputType(col.kind)" :aria-label="col.name"
@@ -274,24 +313,24 @@ function inputType(kind: string) {
                   <a :href="row.url" tabindex="-1">#{{ row.index }}</a> {{ row.cells.title }}
                 </template>
                 <template v-else-if="col.kind === 'state'">
-                  <span class="flex-text-inline"><SvgIcon :name="row.cells.state === 'open' ? 'octicon-issue-opened' : 'octicon-issue-closed'" :class="row.cells.state === 'open' ? 'tw-text-green' : 'tw-text-red'"/> {{ choiceName(col, row.cells.state) }}</span>
+                  <span class="flex-text-inline"><SvgIcon :name="row.cells.state === 'open' ? 'octicon-issue-opened' : 'octicon-issue-closed'" :class="row.cells.state === 'open' ? 'tw-text-green' : 'tw-text-red'"/> {{ choiceName(col, row, row.cells.state) }}</span>
                 </template>
                 <template v-else-if="col.kind === 'labels'">
-                  <span v-for="id in listValue(row.cells.labels)" :key="id" class="ui label issue-table-label" :style="{'--label-color': choicesFor(col).find((c) => c.value === id)?.color}">{{ choiceName(col, id) }}</span>
+                  <span v-for="id in listValue(row.cells.labels)" :key="id" class="ui label issue-table-label" :style="{'--label-color': choiceOf(col, row, id)?.color}">{{ choiceName(col, row, id) }}</span>
                 </template>
                 <template v-else-if="col.kind === 'users'">
                   <span v-for="name in listValue(row.cells.assignees)" :key="name" class="flex-text-inline tw-mr-2">
-                    <img v-if="choicesFor(col).find((c) => c.value === name)?.image" class="ui avatar" width="16" height="16" alt="" :src="choicesFor(col).find((c) => c.value === name)!.image">{{ name }}
+                    <img v-if="choiceOf(col, row, name)?.image" class="ui avatar" width="16" height="16" alt="" :src="choiceOf(col, row, name)!.image">{{ name }}
                   </span>
                 </template>
                 <template v-else-if="col.kind === 'checkbox'">
                   <SvgIcon v-if="row.cells[col.key]" name="octicon-check" :aria-label="col.name"/>
                 </template>
                 <template v-else-if="col.kind === 'priority' || col.kind === 'milestone'">
-                  <span v-if="row.cells[col.key] !== '0'">{{ choiceName(col, row.cells[col.key]) }}</span>
+                  <span v-if="row.cells[col.key] !== '0'">{{ choiceName(col, row, row.cells[col.key]) }}</span>
                 </template>
                 <template v-else>{{ row.cells[col.key] }}</template>
-                <span v-if="cellErrors.has(`${row.index}:${col.key}`)" class="issue-table-error" role="alert">{{ cellErrors.get(`${row.index}:${col.key}`) }}</span>
+                <span v-if="cellErrors.has(`${row.id}:${col.key}`)" class="issue-table-error" role="alert">{{ cellErrors.get(`${row.id}:${col.key}`) }}</span>
               </div>
             </td>
           </tr>

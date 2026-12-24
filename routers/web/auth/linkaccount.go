@@ -135,7 +135,7 @@ func LinkAccountPostSignIn(ctx *context.Context) {
 		return
 	}
 
-	oauth2LinkAccount(ctx, u, linkAccountData, signInForm.Remember)
+	oauth2LinkAccount(ctx, u, linkAccountData, oauth2Remember(ctx))
 }
 
 func oauth2LinkAccount(ctx *context.Context, u *user_model.User, linkAccountData *LinkAccountData, remember bool) {
@@ -235,10 +235,10 @@ func LinkAccountPostRegister(ctx *context.Context) {
 		return
 	}
 	oauth2SignInSync(ctx, source, u, &linkAccountData.GothUser)
-	if err := syncGroupsToTeams(ctx, source, &linkAccountData.GothUser, u); err != nil {
+	if err := source.SyncGroupsToTeams(ctx, &linkAccountData.GothUser, u); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	}
 
-	handleSignIn(ctx, u, false)
+	handleSignIn(ctx, u, oauth2Remember(ctx))
 }

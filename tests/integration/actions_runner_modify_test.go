@@ -258,11 +258,23 @@ func TestActionsRunnerModify(t *testing.T) {
 
 		updateGroup(t, adminGroupsURL, group.ID, strconv.FormatInt(runner.ID, 10), "", http.StatusOK)
 		assert.Zero(t, unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunner{ID: runner.ID}).GroupID)
+
+		setRequired := func(session *TestSession, repos string, expected int) {
+			session.MakeRequest(t, NewRequestWithValues(t, "POST", fmt.Sprintf("%s/%d/required", adminGroupsURL, group.ID), map[string]string{"required_repos": repos}), expected)
+		}
+		setRequired(sessionUser2, strconv.FormatInt(repo1.ID, 10), http.StatusForbidden) // owns the repository but not the group
+		assert.Zero(t, unittest.GetCount(t, &actions_model.ActionRunnerRequirement{RepoID: repo1.ID}))
+		setRequired(sessionAdmin, strconv.FormatInt(repo1.ID, 10), http.StatusOK)
+		assert.Contains(t, sessionAdmin.MakeRequest(t, NewRequestf(t, "GET", "%s/%d", adminGroupsURL, group.ID), http.StatusOK).Body.String(), "required_repos")
+		assert.Contains(t, sessionUser2.MakeRequest(t, NewRequest(t, "GET", repoWebURL), http.StatusOK).Body.String(), group.Name)
+		doAction(t, sessionAdmin, adminGroupsURL, group.ID, "delete", http.StatusBadRequest)
+		setRequired(sessionAdmin, "", http.StatusOK)
+
 		doAction(t, sessionAdmin, adminGroupsURL, group.ID, "delete", http.StatusOK)
 		unittest.AssertNotExistsBean(t, &actions_model.ActionRunnerGroup{ID: group.ID})
 		unittest.AssertNotExistsBean(t, &actions_model.ActionRunnerAccess{GroupID: group.ID})
 		for action, count := range map[audit_model.Action]int{
-			audit_model.SystemRunnerGroupAdd: 1, audit_model.SystemRunnerGroupUpdate: 2, audit_model.SystemRunnerGroupRemove: 1, audit_model.SystemRunnerGroupToken: 1,
+			audit_model.SystemRunnerGroupAdd: 1, audit_model.SystemRunnerGroupUpdate: 4, audit_model.SystemRunnerGroupRemove: 1, audit_model.SystemRunnerGroupToken: 1,
 			audit_model.OrganizationRunnerGroupAdd: 1, audit_model.OrganizationRunnerGroupUpdate: 0,
 		} {
 			unittest.AssertCount(t, &audit_model.Event{Action: action}, count)

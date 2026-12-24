@@ -33,7 +33,9 @@
 					{{end}}
 					<div class="flex-text-block tw-justify-end">
 						<button type="submit" class="ui primary button">
-							{{if .PageIsComparePull}}
+							{{if .IsNewQuestion}}
+								{{ctx.Locale.Tr "repo.questions.ask"}}
+							{{else if .PageIsComparePull}}
 								{{ctx.Locale.Tr "repo.pulls.create"}}
 							{{else}}
 								{{ctx.Locale.Tr "repo.issues.create"}}
@@ -46,7 +48,7 @@
 	</div>
 
 	<div class="issue-content-right ui segment" data-global-init="initRepoIssueSidebar">
-		{{template "repo/issue/branch_selector_field" $}}
+		{{if not .IsNewQuestion}}{{template "repo/issue/branch_selector_field" $}}{{end}}
 
 		{{if .PageIsComparePull}}
 			{{template "repo/issue/sidebar/reviewer_list" $.IssuePageMetaData}}

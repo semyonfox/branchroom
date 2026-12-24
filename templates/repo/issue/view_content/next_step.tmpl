@@ -1,6 +1,11 @@
 <section class="forge-next-step forge-turn-{{.Tone}} flex-left-right" aria-label="{{ctx.Locale.Tr "repo.conversation.details"}}">
 	<strong class="tw-min-w-0 tw-break-anywhere">
-		{{if .Count}}
+		{{if .Text}}
+			{{if eq .Tone "yours"}}<span class="ui mini label">{{ctx.Locale.Tr "repo.conversation.your_turn"}}</span>{{end}}
+			<span class="forge-status-line">{{.Text}}</span>
+		{{end}}
+		{{if not .Key}}
+		{{else if .Count}}
 			{{ctx.Locale.Tr .Key .Count}}
 		{{else if .Actor}}
 			{{ctx.Locale.Tr .Key .Actor}}

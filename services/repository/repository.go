@@ -165,6 +165,9 @@ func MakeRepoPrivate(ctx context.Context, repo *repo_model.Repository, private b
 }
 
 func setRepoVisibility(ctx context.Context, repo *repo_model.Repository, private bool) (err error) {
+	if repo.IsPrivateArea() {
+		return errPrivateAreaStays
+	}
 	if !private && setting.Repository.PrivateOnly {
 		return errors.New("this site only allows private repositories")
 	}

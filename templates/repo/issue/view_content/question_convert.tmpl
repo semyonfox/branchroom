@@ -1,0 +1,7 @@
+<button type="button" class="item btn link-action" data-url="{{.Issue.Link}}/question{{if not .Issue.Question}}?is_question=true{{end}}">
+	{{if .Issue.Question}}
+		{{svg "octicon-issue-opened"}} {{ctx.Locale.Tr "repo.questions.make_issue"}}
+	{{else}}
+		{{svg "octicon-question"}} {{ctx.Locale.Tr "repo.questions.make_question"}}
+	{{end}}
+</button>

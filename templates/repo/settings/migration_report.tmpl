@@ -1,5 +1,23 @@
 {{template "repo/settings/layout_head" (dict "ctxData" . "pageClass" "repository settings")}}
 	<div class="repo-setting-content">
+		{{if .Report.Counts}}
+			<h4 class="ui top attached header">{{ctx.Locale.Tr "repo.migrate.report.counts"}}</h4>
+			<div class="ui attached segment">
+				<table class="ui very basic compact unstackable table">
+					<thead><tr><th></th><th>{{ctx.Locale.Tr "repo.migrate.report.counts.source"}}</th><th>{{ctx.Locale.Tr "repo.migrate.report.counts.here"}}</th></tr></thead>
+					<tbody>
+						{{range $count := .Report.Counts}}
+							<tr>
+								<th scope="row" class="tw-text-left">{{ctx.Locale.Tr (printf "repo.migrate.report.counts.%s" $count.Kind)}}</th>
+								<td>{{$count.Source}}</td>
+								<td>{{$count.Here}}{{if $count.Missing}} <span class="tw-text-red">{{svg "octicon-alert" 14}} {{ctx.Locale.Tr "repo.migrate.report.counts.missing"}}</span>{{end}}</td>
+							</tr>
+						{{end}}
+					</tbody>
+				</table>
+				<p class="help">{{ctx.Locale.Tr "repo.migrate.report.counts.help"}}</p>
+			</div>
+		{{end}}
 		<h4 class="ui top attached header">{{ctx.Locale.Tr "repo.migrate.report.copied"}}</h4>
 		<div class="ui attached segment">
 			<table class="ui very basic compact table">

@@ -142,7 +142,7 @@ func ServCommand(ctx *context.PrivateContext) {
 		}
 
 		if repo == nil {
-			if mode == perm.AccessModeRead {
+			if mode == perm.AccessModeRead || owner.Name == repo_model.PrivateAreaOwner {
 				// User is fetching/cloning a non-existent repository
 				ctx.PrivateUserErrorf(http.StatusNotFound, "Cannot find repository %s", repoLogName)
 				return
@@ -261,6 +261,10 @@ func ServCommand(ctx *context.PrivateContext) {
 
 		userMode := userPerm.UnitAccessMode(unitType)
 		if userMode < mode {
+			if repo.IsPrivateArea() {
+				ctx.PrivateUserErrorf(http.StatusNotFound, "Cannot find repository %s", repoLogName)
+				return
+			}
 			ctx.PrivateUserErrorf(http.StatusUnauthorized, "User key %d:%s has no %q permission for %s", key.ID, key.Name, modeString, repoLogName)
 			return
 		}
@@ -300,6 +304,10 @@ func ServCommand(ctx *context.PrivateContext) {
 			ctx.PrivateInternalErrorf("Failed to initialize the wiki in %-v, error: %v", repo, err)
 			return
 		}
+	}
+
+	if servePrivateView(ctx, &results, repo, user, verb) {
+		return
 	}
 
 	if verb == git.CmdVerbUploadPack || verb == git.CmdVerbUploadArchive || verb == git.CmdVerbReceivePack {

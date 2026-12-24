@@ -82,6 +82,10 @@ func Settings(ctx *context.Context) {
 	ctx.Data["SigningSettings"] = setting.Repository.Signing
 	ctx.Data["IsRepoIndexerEnabled"] = setting.Indexer.RepoIndexerEnabled
 	preparePullRequestSettings(ctx)
+	prepareDevLinkSettings(ctx)
+	if ctx.Written() {
+		return
+	}
 
 	if ctx.Doer.IsAdmin {
 		if setting.Indexer.RepoIndexerEnabled {
@@ -147,6 +151,8 @@ func SettingsPost(ctx *context.Context) {
 	switch ctx.FormString("action") {
 	case "update":
 		handleSettingsPostUpdate(ctx)
+	case "dev_link":
+		handleSettingsPostDevLink(ctx)
 	case "mirror":
 		handleSettingsPostMirror(ctx)
 	case "mirror-sync":
@@ -584,6 +590,7 @@ func handleSettingsPostAdvanced(ctx *context.Context) {
 			AllowOnlyContributorsToTrackTime: form.AllowOnlyContributorsToTrackTime,
 			EnableDependencies:               form.EnableIssueDependencies,
 			CreationRestriction:              form.IssuesCreationRestriction,
+			EnableQuestions:                  form.EnableQuestions,
 		}))
 	} else {
 		deleteUnitTypes = append(deleteUnitTypes, unit_model.TypeIssues)
@@ -631,6 +638,7 @@ func handleSettingsPostAdvanced(ctx *context.Context) {
 			DefaultAllowMaintainerEdit:    form.DefaultAllowMaintainerEdit,
 			DefaultTargetBranch:           strings.TrimSpace(form.DefaultTargetBranch),
 			CreationRestriction:           form.PullsCreationRestriction,
+			KeepTeamReviewRequests:        form.PullsKeepTeamReviewRequests,
 		}
 		if err := prConfig.ValidateUpdateSettings(); err != nil {
 			ctx.JSONErrorAuto(err)

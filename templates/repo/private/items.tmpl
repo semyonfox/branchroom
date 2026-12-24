@@ -1,0 +1,34 @@
+{{if and .PageIsIssueList .ReportReaders}}
+	<p class="flex-text-block tw-flex-wrap">{{svg "octicon-shield-lock"}} {{ctx.Locale.Tr "repo.private.report_hint"}} <a href="{{.RepoLink}}/-/reports/new">{{ctx.Locale.Tr "repo.private.report"}}</a></p>
+{{end}}
+{{range $area := .PrivateAreas}}
+	{{$link := print $area.Hidden.Link (Iif $.PageIsPullList "/pulls" "/issues")}}
+	<section class="ui segment private-area-items" aria-label="{{ctx.Locale.Tr "repo.private.area" $area.Name}}">
+		<div class="flex-left-right tw-flex-wrap">
+			<h2 class="flex-text-block tw-text-base tw-m-0">{{svg "octicon-lock"}} <a class="muted" href="{{$link}}">{{ctx.Locale.Tr "repo.private.area" $area.Name}}</a></h2>
+			<div class="flex-text-block tw-flex-wrap">
+				<a class="muted" href="{{$.RepoLink}}/-/private">{{ctx.Locale.Tr "repo.private.people"}}</a>
+				{{if $.PageIsPullList}}
+					<a class="muted" href="{{$.RepoLink}}/branches">{{ctx.Locale.Tr "repo.private.branches"}}</a>
+				{{else}}
+					<a class="ui tiny button" href="{{$area.Hidden.Link}}/issues/new">{{ctx.Locale.Tr "repo.private.new_issue"}}</a>
+				{{end}}
+			</div>
+		</div>
+		{{if $area.Items}}
+			<div class="flex-divided-list items-with-main tw-mt-2">
+				{{range $area.Items}}
+					<div class="item">
+						<div class="item-main">
+							<a class="muted tw-break-anywhere" href="{{.Link}}">{{ctx.RenderUtils.RenderIssueTitle .Title $area.Hidden}}</a>
+							<div class="item-body">#{{.Index}} · {{.Poster.GetDisplayName}} · {{DateUtils.TimeSince .UpdatedUnix}}</div>
+						</div>
+					</div>
+				{{end}}
+			</div>
+			{{if $area.HasMore}}<a href="{{$link}}">{{ctx.Locale.Tr "repo.private.see_all"}}</a>{{end}}
+		{{else}}
+			<p class="tw-mt-2 tw-text-text-light">{{if $.PageIsPullList}}{{ctx.Locale.Tr "repo.private.no_pulls"}}{{else}}{{ctx.Locale.Tr "repo.private.no_issues"}}{{end}}</p>
+		{{end}}
+	</section>
+{{end}}

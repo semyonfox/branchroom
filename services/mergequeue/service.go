@@ -8,6 +8,7 @@ import (
 	"errors"
 	"slices"
 
+	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
@@ -19,6 +20,7 @@ import (
 	"gitea.dev/modules/globallock"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/util"
+	"gitea.dev/services/audit"
 	notify_service "gitea.dev/services/notify"
 	pull_service "gitea.dev/services/pull"
 )
@@ -28,6 +30,9 @@ var ErrNotQueued = util.NewNotExistErrorf("pull request is not in the merge queu
 func Enqueue(ctx context.Context, doer *user_model.User, pr *issues_model.PullRequest, jump bool, expectedHeadSHA string, deleteBranchAfterMerge bool) (*pull_model.MergeQueueEntry, bool, error) {
 	if doer.ID == user_model.ActionsUserID { // a task token's permission can't be re-checked when the queue builds
 		return nil, false, util.NewInvalidArgumentErrorf("Gitea Actions tokens cannot add pull requests to the merge queue")
+	}
+	if err := repo_model.CheckLocalMergeAllowed(ctx, pr.BaseRepoID); err != nil {
+		return nil, false, err
 	}
 	headSHA, err := pull_service.ResolveHeadCommitID(ctx, pr, expectedHeadSHA)
 	if err != nil {
@@ -77,6 +82,7 @@ func Enqueue(ctx context.Context, doer *user_model.User, pr *issues_model.PullRe
 		return nil, false, err
 	}
 	if added {
+		audit.RecordPullRequest(ctx, doer, audit_model.PullRequestEnqueue, pr)
 		notify_service.PullRequestMergeQueueChanged(ctx, doer, pr, api.HookIssueEnqueued, "")
 	}
 	addToQueue(pr.BaseRepoID, pr.BaseBranch)
@@ -96,6 +102,9 @@ func Clear(ctx context.Context, doer *user_model.User, repo *repo_model.Reposito
 		for _, entry := range entries {
 			if err := removeEntry(ctx, repo, entry.MergeQueueEntry, entry.PullRequest, doer, issues_model.MergeQueueRemovedCleared, ""); err != nil {
 				return err
+			}
+			if entry.PullRequest != nil {
+				audit.RecordPullRequest(ctx, doer, audit_model.PullRequestDequeue, entry.PullRequest)
 			}
 		}
 		return nil
@@ -142,7 +151,11 @@ func Dequeue(ctx context.Context, doer *user_model.User, perm access_model.Permi
 				return util.NewPermissionDeniedErrorf("user is not allowed to remove the pull request from the merge queue")
 			}
 		}
-		return removeEntry(ctx, pr.BaseRepo, entry, pr, doer, issues_model.MergeQueueRemovedByUser, "")
+		if err := removeEntry(ctx, pr.BaseRepo, entry, pr, doer, issues_model.MergeQueueRemovedByUser, ""); err != nil {
+			return err
+		}
+		audit.RecordPullRequest(ctx, doer, audit_model.PullRequestDequeue, pr)
+		return nil
 	})
 }
 

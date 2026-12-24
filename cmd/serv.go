@@ -291,6 +291,14 @@ func runServ(ctx context.Context, c *cli.Command) error {
 		return nil
 	}
 
+	if results.PrivateViewPath != "" {
+		defer os.RemoveAll(results.PrivateViewPath)
+		if verb == git.CmdVerbReceivePack {
+			return runPrivatePush(ctx, results)
+		}
+		results.RepoStoragePath = results.PrivateViewPath
+	}
+
 	var command *process.Cmd
 	gitBinPath := filepath.Dir(gitcmd.GitExecutable) // e.g. /usr/bin
 	gitBinVerb := filepath.Join(gitBinPath, verb)    // e.g. /usr/bin/git-upload-pack

@@ -434,6 +434,9 @@ func GetIndividualUserRepoPermission(ctx context.Context, repo *repo_model.Repos
 	defer func() {
 		if err == nil {
 			finalProcessRepoUnitPermission(user, &perm)
+			if user_model.IsProposeOnlyDoer(user) {
+				perm = perm.readOnly()
+			}
 		}
 		log.Trace("Permission Loaded for user %-v in repo %-v, permissions: %-+v", user, repo, perm)
 	}()
@@ -442,6 +445,9 @@ func GetIndividualUserRepoPermission(ctx context.Context, repo *repo_model.Repos
 		return perm, err
 	}
 	perm.units = repo.Units
+	if repo.IsPrivateArea() {
+		return privateAreaPermission(ctx, repo, user, perm)
+	}
 
 	// anonymous user visit private repo.
 	if user == nil && repo.IsPrivate {
@@ -659,6 +665,9 @@ func GetUserIDsWithAnyUnitAccess(ctx context.Context, repo *repo_model.Repositor
 
 	if err := repo.LoadOwner(ctx); err != nil {
 		return nil, err
+	}
+	if repo.IsPrivateArea() {
+		return userIDs, nil // the holder account is nobody
 	}
 	if !repo.Owner.IsOrganization() {
 		userIDs.Add(repo.Owner.ID)

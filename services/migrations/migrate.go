@@ -108,7 +108,8 @@ func MigrateRepository(ctx context.Context, doer *user_model.User, ownerName str
 	uploader := NewGiteaLocalUploader(ctx, doer, ownerName, opts.RepoName)
 	uploader.gitServiceType = opts.GitServiceType
 
-	if err := migrateRepository(ctx, downloader, wrapGithubIssueRecoveryUploader(uploader, downloader), opts, messenger); err != nil {
+	counted := &countingUploader{Uploader: wrapGithubIssueRecoveryUploader(uploader, downloader), source: map[base.CountKind]int64{}}
+	if err := migrateRepository(ctx, downloader, counted, opts, messenger); err != nil {
 		if err1 := uploader.Rollback(); err1 != nil {
 			log.Error("rollback failed: %v", err1)
 		}
@@ -118,6 +119,7 @@ func MigrateRepository(ctx context.Context, doer *user_model.User, ownerName str
 		}
 		return nil, err
 	}
+	reportCounts(ctx, downloader, counted, uploader.repo, opts)
 	return uploader.repo, nil
 }
 

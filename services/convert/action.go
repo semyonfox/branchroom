@@ -118,6 +118,7 @@ func ToActionWorkflowRun(ctx context.Context, run *actions_model.ActionRun, atte
 		ArtifactsURL:       runURL + "/artifacts",
 		CancelURL:          runURL + "/cancel",
 		RerunURL:           runURL + "/rerun",
+		WorkflowURL:        fmt.Sprintf("%s/actions/workflows/%s", run.Repo.APIURL(ctx), util.PathEscapeSegments(run.WorkflowID)),
 		RunNumber:          run.Index,
 		RunAttempt:         runAttempt,
 		CreatedAt:          run.Created.AsLocalTime(),

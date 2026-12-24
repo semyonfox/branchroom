@@ -4,6 +4,7 @@
 	<div class="ui container">
 		{{template "base/alert" .}}
 		{{template "repo/sub_menu" .}}
+		{{template "repo/private/branches" .}}
 		{{if .Repository.IsPrivate}}
 			<p class="flex-text-block tw-my-3">{{svg "octicon-lock"}} {{ctx.Locale.Tr "repo.branch.private_access"}}</p>
 		{{end}}

@@ -8,6 +8,14 @@ export function initRunnerGroupForm(form: HTMLFormElement) {
   queryElems<HTMLInputElement>(form, 'input[name=repo_access]', (radio) => {
     radio.addEventListener('change', () => toggleElem(repoDropdown, radio.value === 'selected'));
   });
+  initRepoDropdown(repoDropdown);
+}
+
+export function initRunnerGroupRequiredForm(form: HTMLFormElement) {
+  initRepoDropdown(form.querySelector<HTMLElement>('.ui.dropdown')!);
+}
+
+function initRepoDropdown(repoDropdown: HTMLElement) {
   initDropdown(repoDropdown, {
     remote: {
       url: repoDropdown.getAttribute('data-query-url')!,

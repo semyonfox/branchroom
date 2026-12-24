@@ -59,6 +59,9 @@ func DeleteRepositoryDirectly(ctx context.Context, repoID int64, ignoreOrgTeams 
 	if db.InTransaction(ctx) {
 		return errors.New("DeleteRepositoryDirectly must not be called within a transaction, it deletes storage once its own transaction commits")
 	}
+	if err := deletePrivateAreas(ctx, repoID); err != nil {
+		return err
+	}
 	ctx, committer, err := db.TxContext(ctx)
 	if err != nil {
 		return err
@@ -111,6 +114,9 @@ func DeleteRepositoryDirectly(ctx context.Context, repoID int64, ignoreOrgTeams 
 	}
 	if err := branchroom_service.RetainRepositoryPolicyForDeletion(ctx, repoID); err != nil {
 		return fmt.Errorf("retain Cearta policy: %w", err)
+	}
+	if err := packages_model.KeepPackagesClosed(ctx, repoID); err != nil {
+		return err
 	}
 	if err := deleteDBRepository(ctx, repoID); err != nil {
 		return err
@@ -183,6 +189,8 @@ func DeleteRepositoryDirectly(ctx context.Context, repoID int64, ignoreOrgTeams 
 		&repo_model.GitHubSync{RepoID: repoID},
 		&repo_model.GitHubSyncItem{RepoID: repoID},
 		&repo_model.GitHubSyncRef{RepoID: repoID},
+		&repo_model.GitHubPull{RepoID: repoID},
+		&repo_model.GitHubMerge{RepoID: repoID},
 		&activities_model.Notification{RepoID: repoID},
 		&git_model.ProtectedBranch{RepoID: repoID},
 		&git_model.BranchroomPathReviewer{RepoID: repoID},
@@ -191,6 +199,7 @@ func DeleteRepositoryDirectly(ctx context.Context, repoID int64, ignoreOrgTeams 
 		&repo_model.PushMirror{RepoID: repoID},
 		&repo_model.Release{RepoID: repoID},
 		&repo_model.ImmutableTag{RepoID: repoID},
+		&repo_model.DevLink{RepoID: repoID},
 		&repo_model.RepoIndexerStatus{RepoID: repoID},
 		&repo_model.Redirect{RedirectRepoID: repoID},
 		&repo_model.RepoTransfer{RepoID: repoID}, // this column doesn't have index, maybe it's fine since the table shouldn't be too large.
@@ -213,6 +222,8 @@ func DeleteRepositoryDirectly(ctx context.Context, repoID int64, ignoreOrgTeams 
 		&actions_model.ActionRunJobSummary{RepoID: repoID},
 		&actions_model.ActionRunnerToken{RepoID: repoID},
 		&actions_model.ActionRunnerAccess{RepoID: repoID},
+		&actions_model.ActionRunnerRequirement{RepoID: repoID},
+		&actions_model.Preview{RepoID: repoID},
 		&actions_model.ActionTasksVersion{RepoID: repoID},
 		&actions_model.ActionScopedWorkflowSource{SourceRepoID: repoID},
 		&issues_model.IssuePin{RepoID: repoID},
@@ -228,6 +239,15 @@ func DeleteRepositoryDirectly(ctx context.Context, repoID int64, ignoreOrgTeams 
 		return err
 	}
 	if err := branchroom_model.DeleteTaskAgentsOfRepo(ctx, repoID); err != nil {
+		return err
+	}
+	if err := branchroom_model.DeletePushReceiptsOfRepo(ctx, repoID); err != nil {
+		return err
+	}
+	if err := branchroom_model.DeletePrivateRowsOfRepo(ctx, repoID); err != nil {
+		return err
+	}
+	if err := branchroom_model.DeleteFindingsOfRepo(ctx, repoID); err != nil {
 		return err
 	}
 

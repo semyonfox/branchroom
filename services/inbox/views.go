@@ -5,6 +5,7 @@ package inbox
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -18,6 +19,8 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/cache"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/translation"
+	"gitea.dev/modules/util"
 	pull_service "gitea.dev/services/pull"
 
 	"xorm.io/builder"
@@ -42,14 +45,69 @@ func maintainedRepoIDs(doer *user_model.User) *builder.Builder {
 	return builder.Select("id").From("repository").Where(cond)
 }
 
-func GetViews(ctx context.Context, doer *user_model.User) (*api.Inbox, error) {
-	result, err := get(ctx, doer, []string{"decision", "blocked", "triage", "yours", "agents", "mentions", "snoozed", "done"})
+// Views are the lists the inbox can show, in the order it shows them
+var Views = []string{"needs", "assigned", "waiting", "updates", "triage", "yours", "agents", "mentions", "snoozed", "done"}
+
+// GetView returns the one group a view shows, or util.ErrNotExist for a view the doer doesn't have
+func GetView(ctx context.Context, locale translation.Locale, doer *user_model.User, view string) (_ *api.Inbox, err error) {
+	result := &api.Inbox{}
+	if result.CanTriage, err = canTriage(ctx, doer); err != nil {
+		return nil, err
+	}
+	var group api.InboxGroup
+	switch {
+	case !slices.Contains(Views, view) || view == "triage" && !result.CanTriage:
+		return nil, util.NewNotExistErrorf("unknown or unavailable inbox view")
+	case view == "needs":
+		group, err = getNeeds(ctx, locale, doer)
+	case view == "updates":
+		group, err = getUpdates(ctx, locale, doer)
+	default:
+		var groups *api.Inbox
+		if groups, err = get(ctx, locale, doer, view); err == nil {
+			group = groups.Groups[0]
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
-	result.Groups = append([]api.InboxGroup{needsGroup(result.Groups[:2])}, result.Groups[2:]...)
-	result.CanTriage, err = canTriage(ctx, doer)
-	return result, err
+	result.Groups = []api.InboxGroup{group}
+	return result, nil
+}
+
+// GetHome returns the groups that together hold everything open the doer has a part in
+func GetHome(ctx context.Context, locale translation.Locale, doer *user_model.User) (*api.Inbox, error) {
+	result, err := get(ctx, locale, doer, "decision", "yourturn", "assigned", "waiting")
+	if err != nil {
+		return nil, err
+	}
+	if result.CanTriage, err = canTriage(ctx, doer); err != nil {
+		return nil, err
+	}
+	needs, err := addRuns(ctx, locale, doer, needsGroup(result.Groups[:2]))
+	if err != nil {
+		return nil, err
+	}
+	_ = cache.GetCache().PutJSON(needsCountKey(doer.ID), needs.Count, 60)
+	updates, err := getUpdates(ctx, locale, doer)
+	if err != nil {
+		return nil, err
+	}
+	assigned := result.Groups[2]
+	assigned.Items = slices.DeleteFunc(assigned.Items, func(item api.InboxItem) bool {
+		return slices.ContainsFunc(needs.Items, func(other api.InboxItem) bool { return other.ID == item.ID })
+	})
+	assigned.Count = len(assigned.Items)
+	result.Groups = []api.InboxGroup{needs, assigned, result.Groups[3], updates}
+	return result, nil
+}
+
+func getNeeds(ctx context.Context, locale translation.Locale, doer *user_model.User) (api.InboxGroup, error) {
+	result, err := get(ctx, locale, doer, "decision", "yourturn")
+	if err != nil {
+		return api.InboxGroup{}, err
+	}
+	return addRuns(ctx, locale, doer, needsGroup(result.Groups))
 }
 
 func needsCountKey(userID int64) string {
@@ -63,11 +121,11 @@ func GetNeedsCount(ctx context.Context, doer *user_model.User) (int, error) {
 	if hit, _ := cache.GetCache().GetJSON(needsCountKey(doer.ID), &count); hit {
 		return count, nil
 	}
-	result, err := get(ctx, doer, []string{"decision", "blocked"})
+	needs, err := getNeeds(ctx, translation.NewLocale("en-US"), doer)
 	if err != nil {
 		return 0, err
 	}
-	count = needsGroup(result.Groups).Count
+	count = needs.Count
 	_ = cache.GetCache().PutJSON(needsCountKey(doer.ID), count, 60)
 	return count, nil
 }
@@ -125,7 +183,7 @@ func sizeLabel(lines int) string {
 	}
 }
 
-func triageReason(ctx context.Context, issueID int64) (string, error) {
+func triageReason(ctx context.Context, locale translation.Locale, issueID int64) (string, error) {
 	var reviewers []struct{ Name string }
 	err := db.GetEngine(ctx).Table("review").Select("`user`.name").
 		Join("INNER", "user", "`user`.id = review.reviewer_id").
@@ -150,24 +208,23 @@ func triageReason(ctx context.Context, issueID int64) (string, error) {
 		names = append(names, team.Name)
 	}
 	if len(names) > 0 {
-		return "Review requested from " + strings.Join(names, ", ") + ".", nil
+		return locale.TrString("inbox.reason.triage_requested", strings.Join(names, ", ")), nil
 	}
-	return "No assignee or review yet.", nil
+	return locale.TrString("inbox.reason.triage_open"), nil
 }
 
 const QueueCookie = "inbox_queue"
 
-func Queue(ctx context.Context, doer *user_model.User, view string) ([]api.InboxItem, bool, error) {
-	result, err := GetViews(ctx, doer)
+// Queue returns the items of a view that can be gone through one by one. Runs have no page the queue bar shows on
+func Queue(ctx context.Context, locale translation.Locale, doer *user_model.User, view string) ([]api.InboxItem, bool, error) {
+	result, err := GetView(ctx, locale, doer, view)
+	if errors.Is(err, util.ErrNotExist) {
+		return nil, false, nil
+	}
 	if err != nil {
 		return nil, false, err
 	}
-	for _, group := range result.Groups {
-		if group.Kind == view && (view != "triage" || result.CanTriage) {
-			return group.Items, true, nil
-		}
-	}
-	return nil, false, nil
+	return slices.DeleteFunc(result.Groups[0].Items, func(item api.InboxItem) bool { return item.ID == 0 }), true, nil
 }
 
 func QueueOrder(items []api.InboxItem, skipped []int64) []api.InboxItem {

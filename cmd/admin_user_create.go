@@ -14,6 +14,7 @@ import (
 
 	audit_model "gitea.dev/models/audit"
 	auth_model "gitea.dev/models/auth"
+	branchroom_model "gitea.dev/models/branchroom"
 	"gitea.dev/models/db"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/auth/password"
@@ -102,6 +103,14 @@ func microcmdUserCreate() *cli.Command {
 				Name:  "access-token-scopes",
 				Usage: `Scopes of the generated access token, comma separated. Examples: "all", "public-only,read:issue", "write:repository,write:user"`,
 				Value: "all",
+			},
+			&cli.StringFlag{
+				Name:  "access-token-agent",
+				Usage: "Name of the agent that uses the generated access token, required for bot accounts",
+			},
+			&cli.StringFlag{
+				Name:  "access-token-responsible",
+				Usage: "Username of the person responsible for the agent, required for bot accounts",
 			},
 			&cli.BoolFlag{
 				Name:  "restricted",
@@ -248,6 +257,7 @@ func runCreateUser(ctx context.Context, c *cli.Command) error {
 
 	var accessTokenName string
 	var accessTokenScope auth_model.AccessTokenScope
+	accessTokenAgent := agentIdentityFromFlags(c.String("access-token-agent"), c.String("access-token-responsible"))
 	if c.IsSet("access-token") {
 		accessTokenName = strings.TrimSpace(c.String("access-token-name"))
 		if accessTokenName == "" {
@@ -260,6 +270,17 @@ func runCreateUser(ctx context.Context, c *cli.Command) error {
 		}
 		if !accessTokenScope.HasPermissionScope() {
 			return errors.New("access token does not have any permission")
+		}
+		if userType == user_model.UserTypeBot {
+			if accessTokenAgent == nil || accessTokenAgent.Sponsor == "" {
+				return errors.New("a token for a bot account needs access-token-agent and access-token-responsible")
+			}
+			if _, err := user_model.GetUserByName(ctx, accessTokenAgent.Sponsor); err != nil {
+				return err
+			}
+		}
+		if err := branchroom_model.ValidateAgentIdentity(accessTokenAgent); err != nil {
+			return err
 		}
 	} else if c.IsSet("access-token-name") || c.IsSet("access-token-scopes") {
 		return errors.New("access-token-name and access-token-scopes flags are only valid when access-token flag is set")
@@ -276,7 +297,7 @@ func runCreateUser(ctx context.Context, c *cli.Command) error {
 
 	// create the access token
 	if accessTokenScope != "" {
-		t := &auth_model.AccessToken{Name: accessTokenName, UID: u.ID, Scope: accessTokenScope}
+		t := &auth_model.AccessToken{Name: accessTokenName, UID: u.ID, Scope: accessTokenScope, AgentIdentity: accessTokenAgent}
 		if err := auth_model.NewAccessToken(ctx, t); err != nil {
 			return err
 		}

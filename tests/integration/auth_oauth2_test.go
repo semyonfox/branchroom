@@ -336,7 +336,7 @@ func TestAuthOAuth2Flows(t *testing.T) {
 				addOAuth2Source(t, tc.SourceName, newOIDCSource(srv, tc.IsAdmin, tc.IsRestricted))
 				unittest.AssertNotExistsBean(t, &user_model.User{Name: tc.SourceName})
 				session := emptyTestSession(t)
-				resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/oauth2/"+tc.SourceName), http.StatusTemporaryRedirect)
+				resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/oauth2/"+tc.SourceName), http.StatusSeeOther)
 
 				location := resp.Header().Get("Location")
 				u, err := url.Parse(location)
@@ -403,7 +403,7 @@ func TestAuthOAuth2Flows(t *testing.T) {
 
 				firstFactor := func() *TestSession {
 					session := emptyTestSession(t)
-					resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/oauth2/"+sourceName), http.StatusTemporaryRedirect)
+					resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/oauth2/"+sourceName), http.StatusSeeOther)
 					u, err := url.Parse(resp.Header().Get("Location"))
 					require.NoError(t, err)
 					callbackURL := fmt.Sprintf("/user/oauth2/%s/callback?code=test-code&state=%s", sourceName, url.QueryEscape(u.Query().Get("state")))
@@ -456,16 +456,18 @@ func TestAuthOAuth2Flows(t *testing.T) {
 		require.NoError(t, auth_model.NewTwoFactor(t.Context(), tfa))
 
 		session := emptyTestSession(t)
-		resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/oauth2/"+sourceName), http.StatusTemporaryRedirect)
+		req := NewRequestWithValues(t, "POST", "/user/oauth2", map[string]string{"provider": sourceName, "remember": "on"})
+		resp := session.MakeRequest(t, req, http.StatusSeeOther)
 		location, err := url.Parse(resp.Header().Get("Location"))
 		require.NoError(t, err)
 		callbackURL := fmt.Sprintf("/user/oauth2/%s/callback?code=test-code&state=%s", sourceName, url.QueryEscape(location.Query().Get("state")))
 		resp = session.MakeRequest(t, NewRequest(t, "GET", callbackURL), http.StatusSeeOther)
 		assert.NotContains(t, resp.Header().Get("Location"), "/user/two_factor")
 		session.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusOK)
+		assertRememberedUntilSignOut(t, session)
 
 		passwordSession := emptyTestSession(t)
-		req := NewRequestWithValues(t, "POST", "/user/login", map[string]string{"user_name": u.Name, "password": userPassword})
+		req = NewRequestWithValues(t, "POST", "/user/login", map[string]string{"user_name": u.Name, "password": userPassword})
 		resp = passwordSession.MakeRequest(t, req, http.StatusSeeOther)
 		assert.Contains(t, resp.Header().Get("Location"), "/user/two_factor")
 		passwordSession.MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusSeeOther)
@@ -488,7 +490,7 @@ func TestAuthOAuth2Flows(t *testing.T) {
 
 		assertOAuth2Challenged := func(t *testing.T, sourceName string) {
 			session := emptyTestSession(t)
-			resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/oauth2/"+sourceName), http.StatusTemporaryRedirect)
+			resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/oauth2/"+sourceName), http.StatusSeeOther)
 			u, err := url.Parse(resp.Header().Get("Location"))
 			require.NoError(t, err)
 			state := u.Query().Get("state")
@@ -624,7 +626,7 @@ func doOIDCSignIn(t *testing.T, sourceName string) {
 	session := emptyTestSession(t)
 
 	// Step 1: initiate login
-	resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/oauth2/"+sourceName), http.StatusTemporaryRedirect)
+	resp := session.MakeRequest(t, NewRequest(t, "GET", "/user/oauth2/"+sourceName), http.StatusSeeOther)
 
 	// Step 2: extract the UUID state that Gitea embedded in the redirect URL.
 	location := resp.Header().Get("Location")

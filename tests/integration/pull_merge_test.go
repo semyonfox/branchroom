@@ -1086,7 +1086,7 @@ func TestPullAutoMergeAfterCommitStatusSucceedAndApproval(t *testing.T) {
 		assert.Empty(t, pr.MergedCommitID)
 
 		htmlDoc = NewHTMLParser(t, baseSession.MakeRequest(t, NewRequestf(t, "GET", "/user2/repo1/pulls/%d", pr.Index), http.StatusOK).Body)
-		assert.Contains(t, htmlDoc.Find(".forge-next-step").Text(), "Waiting for review")
+		assert.Contains(t, htmlDoc.Find(".forge-next-step").Text(), "Waiting for an approval.")
 
 		// approve the PR from non-author
 		testSubmitReview(t, baseSession, "user2", "repo1", strconv.Itoa(int(pr.Index)), sha, "approve", http.StatusOK)

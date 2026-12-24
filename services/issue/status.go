@@ -8,6 +8,7 @@ import (
 
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
+	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/log"
 	notify_service "gitea.dev/services/notify"
@@ -24,6 +25,9 @@ func CloseIssueWithComment(ctx context.Context, issue *issues_model.Issue, doer 
 }
 
 func closeIssue(ctx context.Context, issue *issues_model.Issue, doer *user_model.User, commitID, content string) error {
+	if err := repo_model.CheckGitHubActor(ctx, issue.RepoID, doer.ID); err != nil {
+		return err
+	}
 	var comment, reasonComment *issues_model.Comment
 	var mentions []*user_model.User
 	var stopwatchFinished bool
@@ -67,6 +71,9 @@ func closeIssue(ctx context.Context, issue *issues_model.Issue, doer *user_model
 // ReopenIssue reopen an issue.
 // FIXME: If some issues dependent this one are closed, should we also reopen them?
 func ReopenIssue(ctx context.Context, issue *issues_model.Issue, doer *user_model.User, commitID string) error {
+	if err := repo_model.CheckGitHubActor(ctx, issue.RepoID, doer.ID); err != nil {
+		return err
+	}
 	comment, err := issues_model.ReopenIssue(ctx, issue, doer)
 	if err != nil {
 		return err

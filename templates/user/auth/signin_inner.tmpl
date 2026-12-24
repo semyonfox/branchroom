@@ -10,8 +10,8 @@
 		{{end}}
 	</h4>
 	<div class="ui attached segment">
-		{{if .EnablePasswordSignInForm}}
-		<form class="ui form" action="{{.SignInLink}}" method="post">
+		<form class="ui form" action="{{if .EnablePasswordSignInForm}}{{.SignInLink}}{{else}}{{AppSubUrl}}/user/oauth2{{end}}" method="post">
+			{{if .EnablePasswordSignInForm}}
 			<div class="required field {{if and (.Err_UserName) (or (not .LinkAccountMode) (and .LinkAccountMode .LinkAccountModeSignIn))}}error{{end}}">
 				<label for="user_name">{{ctx.Locale.Tr "home.uname_holder"}}</label>
 				<input id="user_name" type="text" name="user_name" value="{{.user_name}}" autofocus required>
@@ -22,6 +22,7 @@
 				<input id="password" name="password" type="password" value="{{.password}}" autocomplete="current-password" required>
 			</div>
 			{{end}}
+			{{end}}{{/*end if .EnablePasswordSignInForm*/}}
 			{{if not .LinkAccountMode}}
 			<div class="inline field">
 				<div class="ui checkbox">
@@ -31,6 +32,7 @@
 			</div>
 			{{end}}
 
+			{{if .EnablePasswordSignInForm}}
 			{{template "user/auth/captcha" .}}
 
 			<div class="field">
@@ -47,8 +49,7 @@
 				<a href="{{AppSubUrl}}/user/forgot_password">{{ctx.Locale.Tr "auth.forgot_password"}}</a>
 			</div>
 			{{end}}
-		</form>
-		{{end}}{{/*end if .EnablePasswordSignInForm*/}}
+			{{end}}{{/*end if .EnablePasswordSignInForm*/}}
 		{{$showExternalAuthMethods := or .OAuth2Providers .EnableSSPI}}
 		{{if and $showExternalAuthMethods .EnablePasswordSignInForm}}
 			<div class="divider divider-text">{{ctx.Locale.Tr "sign_in_or"}}</div>
@@ -56,6 +57,7 @@
 		{{if $showExternalAuthMethods}}
 			{{template "user/auth/external_auth_methods" .}}
 		{{end}}
+		</form>
 	</div>
 </div>
 

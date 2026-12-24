@@ -14,10 +14,12 @@ import (
 
 	actions_model "gitea.dev/models/actions"
 	auth_model "gitea.dev/models/auth"
+	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
 	pull_model "gitea.dev/models/pull"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/commitstatus"
@@ -280,6 +282,33 @@ func testMCPReadAndCommitWithoutClone(t *testing.T, _ *url.URL) {
 	assert.Equal(t, &api.PullRequestStackNext{Action: "review", Index: parent.Index, Base: "master"}, stack.Next)
 }
 
+func TestPullStatusLineIsShared(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	ctx := t.Context()
+	pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: 2})
+	require.NoError(t, pr.LoadIssue(ctx))
+	require.NoError(t, pr.Issue.LoadRepo(ctx))
+	_, err := db.GetEngine(ctx).Where("issue_id = ?", pr.IssueID).Delete(new(issues_model.Review))
+	require.NoError(t, err)
+	session := loginUser(t, "user2")
+	token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteRepository, auth_model.AccessTokenScopeReadIssue)
+	readiness := func() *api.PullRequestReadiness {
+		t.Helper()
+		return DecodeJSON(t, MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos/user2/repo1/pulls/3/readiness").AddTokenAuth(token), http.StatusOK), &api.PullRequestReadiness{})
+	}
+	MakeRequest(t, NewRequestWithJSON(t, "POST", "/api/v1/repos/user2/repo1/statuses/"+readiness().HeadSHA, api.CreateStatusOption{
+		State: "failure", Context: "lint",
+	}).AddTokenAuth(token), http.StatusCreated)
+
+	const line = "lint failed. This does not block merging."
+	assert.Equal(t, line, readiness().StatusLine)
+	page := session.MakeRequest(t, NewRequest(t, "GET", pr.Issue.Link()), http.StatusOK)
+	assert.Contains(t, page.Body.String(), line)
+	text, isError := callMCPTool(t, token, "read_pr", map[string]any{"owner": "user2", "repo": "repo1", "index": 3})
+	require.False(t, isError, text)
+	assert.Contains(t, text, line)
+}
+
 func TestMCPMerge(t *testing.T) {
 	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
 		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
@@ -322,6 +351,13 @@ func TestMCPMerge(t *testing.T) {
 			assert.NotEmpty(t, result.Readiness.Fingerprint)
 			return result
 		}
+
+		squash := repo.MustGetUnit(t.Context(), unit.TypePullRequests)
+		squash.PullRequestsConfig().DefaultMergeStyle = repo_model.MergeStyleSquash
+		require.NoError(t, repo_model.UpdateRepoUnitConfig(t.Context(), squash))
+		squashed := expectState(createPR("mcp-default-style"), "merged")
+		commit := DecodeJSON(t, MakeRequest(t, NewRequestf(t, "GET", "/api/v1/repos/user2/repo1/git/commits/%s", squashed.MergeCommitSHA), http.StatusOK), &api.Commit{})
+		assert.Len(t, commit.Parents, 1, "no style means the repository's default, squash here")
 
 		pr := createPR("mcp-merge")
 		pr.Base.Ref = "old-target"

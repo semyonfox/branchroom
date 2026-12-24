@@ -630,7 +630,7 @@ func (data *actionRunListData) processActionRuns(ctx *context.Context) bool {
 				}
 			}
 			if job.Status.IsWaiting() && !job.IsReusableCaller {
-				if detail := runners.Describe(ctx.Locale, job.RunsOnGroup, job.RunsOn, job.RunsOnDisplay()); detail != "" {
+				if detail := runners.Describe(ctx.Locale, job.RunsOnGroup, job.RunsOn, job.RunsOnDisplay(), ctx.Repo.Permission.CanWrite(unit.TypeActions)); detail != "" {
 					data.RunErrors[run.ID] = detail
 					break
 				}

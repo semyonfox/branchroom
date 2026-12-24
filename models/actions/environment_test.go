@@ -61,17 +61,32 @@ func TestEnvironmentValueHistory(t *testing.T) {
 func TestEnvironmentAllowsRef(t *testing.T) {
 	env := &ActionEnvironment{Branches: "main\n release/*\nrefs/tags/v*\n"}
 	for ref, allowed := range map[string]bool{
-		"refs/heads/main":        true,
-		"refs/heads/release/1.0": true,
-		"refs/heads/release/1/2": false,
-		"refs/heads/feature":     false,
-		"refs/tags/v1.2.0":       true,
-		"refs/tags/main":         false, // a tag named like a branch is not that branch
-		"refs/pull/3/head":       false,
+		"refs/heads/main":         true,
+		"refs/heads/release/1.0":  true,
+		"refs/heads/release/1/2":  false,
+		"refs/heads/feature":      false,
+		"refs/tags/v1.2.0":        true,
+		"refs/heads/refs/tags/v9": false, // a branch named like a tag is not that tag
+		"refs/tags/main":          false, // a tag named like a branch is not that branch
+		"refs/pull/3/head":        false,
 	} {
 		assert.Equal(t, allowed, env.AllowsRef(ref), ref)
 	}
 	assert.True(t, (&ActionEnvironment{}).AllowsRef("refs/pull/3/head"), "no patterns allow every ref")
+}
+
+func TestDeleteEnvironmentWithUnstartedJob(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+	env := &ActionEnvironment{RepoID: 1, Name: "production", RequireApproval: true}
+	require.NoError(t, CreateEnvironment(ctx, env))
+	job := &ActionRunJob{RunID: 791, RepoID: 1, Status: StatusPending, Needs: []string{"build"}, WorkflowPayload: []byte("on: push\njobs:\n  deploy:\n    environment: Production\n    runs-on: x\n    steps: [{run: echo}]\n")}
+	require.NoError(t, db.Insert(ctx, job))
+	assert.ErrorIs(t, DeleteEnvironment(ctx, env), util.ErrInvalidArgument, "the job would run without its approval once build is done")
+
+	_, err := db.GetEngine(ctx).ID(job.ID).Cols("status").Update(&ActionRunJob{Status: StatusCancelled})
+	require.NoError(t, err)
+	assert.NoError(t, DeleteEnvironment(ctx, env))
 }
 
 func TestNormalizeEnvironmentName(t *testing.T) {

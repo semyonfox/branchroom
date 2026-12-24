@@ -768,6 +768,7 @@ func updateRepoUnits(ctx *context.APIContext, opts api.EditRepoOption) error {
 				config.AllowOnlyContributorsToTrackTime = opts.InternalTracker.AllowOnlyContributorsToTrackTime
 				config.EnableDependencies = opts.InternalTracker.EnableIssueDependencies
 				config.CreationRestriction = optional.FromPtr(opts.InternalTracker.CreationRestriction).ValueOrDefault(config.CreationRestriction)
+				config.EnableQuestions = optional.FromPtr(opts.InternalTracker.EnableQuestions).ValueOrDefault(config.EnableQuestions)
 			}
 			units = append(units, repo_model.RepoUnit{RepoID: repo.ID, Type: unit_model.TypeIssues, Config: config})
 		} else {

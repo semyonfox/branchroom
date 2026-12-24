@@ -505,6 +505,13 @@ func prepareBranchroomMigrationTasks() []*migration {
 		newMigration(24, "Add issue fields and agent runs", v29.AddIssueFieldsAndAgentRuns),
 		newMigration(25, "Add GitHub sync", v29.AddGitHubSync),
 		newMigration(26, "Add one-time runner tokens", v29.AddOneTimeRunnerTokens),
+		newMigration(27, "Add working through GitHub", v29.AddGitHubWork),
+		newMigration(28, "Add runner requirements, package visibility and previews", v29.AddRunnerRequirementsPackageVisibilityAndPreviews),
+		newMigration(29, "Add agent mark for every pushed commit", v29.AddBranchroomCommitAgent),
+		newMigration(30, "Add scan findings", v29.AddScanFindings),
+		newMigration(31, "Add private areas", v29.AddPrivateAreas),
+		newMigration(32, "Add questions", v29.AddQuestions),
+		newMigration(33, "Add dev environment links", v29.AddRepositoryDevLinks),
 	}
 }
 

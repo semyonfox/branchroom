@@ -13,6 +13,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -147,7 +148,7 @@ func result(text string, err error) (*mcp.CallToolResult, any, error) {
 func newServer(c *client) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "Cearta", Version: "1.0.0"}, nil)
 	mcp.AddTool(s, &mcp.Tool{Name: "inbox", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}, Description: "Reviews, blocks, mentions."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
-		View string `json:"view,omitempty" jsonschema:"needs,triage,yours,agents,mentions,snoozed,done"`
+		View string `json:"view,omitempty" jsonschema:"needs,assigned,waiting,updates,triage,yours,agents,mentions,snoozed,done"`
 	},
 	) (*mcp.CallToolResult, any, error) {
 		text, err := c.json(ctx, "GET", "/api/v1/user/inbox?view="+url.QueryEscape(a.View), nil)
@@ -200,6 +201,7 @@ func newServer(c *client) *mcp.Server {
 			Readiness pullReadiness                     `json:"readiness"`
 			Reviews   []api.PullReview                  `json:"reviews"`
 			Threads   map[int64][]api.PullReviewComment `json:"threads"`
+			Findings  []api.Finding                     `json:"findings,omitempty"`
 		}
 		for _, part := range []struct {
 			suffix string
@@ -237,6 +239,13 @@ func newServer(c *client) *mcp.Server {
 			}
 			bundle.Threads[review.ID] = comments
 		}
+		// needs read access to the code, which the rest doesn't
+		if text, err := c.json(ctx, "GET", path+"/findings", nil); err == nil {
+			if err := json.Unmarshal([]byte(text), &bundle.Findings); err != nil {
+				return result("", err)
+			}
+		}
+		bundle.Findings = slices.DeleteFunc(bundle.Findings, func(f api.Finding) bool { return f.State != "open" || f.OnTargetBranch })
 		text, err := json.Marshal(bundle)
 		return result(string(text), err)
 	})

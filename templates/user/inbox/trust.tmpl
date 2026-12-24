@@ -1,0 +1,4 @@
+{{if eq . "maintainer"}}{{ctx.Locale.Tr "inbox.trust.maintainer"}}
+{{- else if eq . "collaborator"}}{{ctx.Locale.Tr "inbox.trust.collaborator"}}
+{{- else if eq . "contributor"}}{{ctx.Locale.Tr "inbox.trust.contributor"}}
+{{- else}}{{ctx.Locale.Tr "inbox.trust.first_time"}}{{end -}}

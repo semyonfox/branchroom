@@ -18,6 +18,9 @@
 		<a class="{{if .PageIsSettingsCollaboration}}active {{end}}item" href="{{.RepoLink}}/settings/collaboration">
 			{{ctx.Locale.Tr "repo.settings.collaboration"}}
 		</a>
+		{{if and .EnablePrivateAreas (not .Repository.IsPrivateArea)}}
+			<a class="item" href="{{.RepoLink}}/-/private">{{ctx.Locale.Tr "repo.private"}}</a>
+		{{end}}
 		{{if and (.Repository.UnitEnabled ctx ctx.Consts.RepoUnitTypeIssues) (.Repository.UnitEnabled ctx ctx.Consts.RepoUnitTypeActions)}}
 			<a class="{{if .PageIsSettingsAgents}}active {{end}}item" href="{{.RepoLink}}/settings/agents">
 				{{ctx.Locale.Tr "repo.settings.agents"}}

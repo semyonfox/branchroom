@@ -1,0 +1,30 @@
+# opens pull requests for outdated dependencies, see docs/branchroom/renovate.md
+name: Renovate
+
+on:
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: renovate
+
+permissions: {}
+
+jobs:
+  renovate:
+    runs-on: ubuntu-latest
+    environment: renovate
+    timeout-minutes: 30
+    container:
+      # the full image already has npm, Go and the rest, the small one fetches them through GitHub's rate limit
+      image: renovate/renovate:45.50.1-full@sha256:89444ee4930c45a00a5b440d255808516c5e350078115f727c24cd696d67190b
+    steps:
+      - run: renovate
+        env:
+          RENOVATE_PLATFORM: gitea
+          RENOVATE_ENDPOINT: ${{ github.server_url }}/api/v1
+          RENOVATE_TOKEN: ${{ secrets.RENOVATE_TOKEN }}
+          RENOVATE_REPOSITORIES: ${{ github.repository }}
+          RENOVATE_ONBOARDING: "false"
+          RENOVATE_REQUIRE_CONFIG: required

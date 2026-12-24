@@ -41,7 +41,8 @@
 								{{end}}
 							</span>
 						</span>
-						{{if $.CommitsPushReceipts}}{{template "repo/agent_push_receipts" (index $.CommitsPushReceipts $commitID)}}{{end}}
+						{{if $.CommitsPushReceipts}}{{template "repo/agent_push_receipt" (index $.CommitsPushReceipts $commitID)}}{{end}}
+						{{if $.CommitOrigins}}{{template "repo/commit_origin" dict "Origin" (index $.CommitOrigins $commitID) "RepoLink" $.RepoLink}}{{end}}
 						{{if $gitCommit.MessageBody}}
 						<button type="button" class="ui button ellipsis-button" aria-expanded="false" data-global-click="onRepoEllipsisButtonClick">...</button>
 						{{end}}

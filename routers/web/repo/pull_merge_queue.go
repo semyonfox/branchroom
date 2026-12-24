@@ -96,6 +96,7 @@ func MergeQueue(ctx *context.Context) {
 		Status     *git_model.CommitStatus
 		Statuses   []*git_model.CommitStatus
 		WaitingFor []string
+		TestedWith int64 // index of the pull request whose run covers this one
 	}, len(queue))
 	issues := make(issues_model.IssueList, len(queue))
 	for i, entry := range queue {
@@ -121,6 +122,12 @@ func MergeQueue(ctx *context.Context) {
 		view.QueueEntry = entry
 		view.CanRemove = canMerge || ctx.Doer != nil && (ctx.Doer.ID == entry.EnqueuerID || entry.PullRequest.Issue.IsPoster(ctx.Doer.ID))
 		if !entry.IsBuilt() {
+			continue
+		}
+		if entry.ChecksStartedUnix == 0 {
+			if j := slices.IndexFunc(queue[i:], func(later *mergequeue.QueueEntry) bool { return later.ChecksStartedUnix != 0 }); j > 0 {
+				view.TestedWith = queue[i+j].PullRequest.Issue.Index
+			}
 			continue
 		}
 		if view.Statuses, err = pull_service.GetLatestPullCommitStatuses(ctx, repo.ID, entry.GroupHeadSHA); err != nil {

@@ -29,8 +29,9 @@ these against every Cearta page and API it adds:
   their files, and sees no code, issues or pull requests. Issue and pull request search
   only returns results from repositories where you can read that part.
 - **Agent tokens.** An agent token cannot read or change environment values, change environment
-  rules or tokens, approve a deployment, create access tokens, add SSH keys to an
-  account or act as another user.
+  rules or tokens, approve a deployment, create access tokens, keys or OAuth applications,
+  or act as another user. A [propose-only token](operations.md#propose-only-tokens) can only
+  suggest changes.
   MCP tools run through the same checks as the token that calls them.
 - **Token lifetime.** A token cannot create another token that lasts longer than itself.
   A token it creates without an expiry expires with it.
@@ -50,7 +51,8 @@ these against every Cearta page and API it adds:
 - Anything a trusted person above can reach, including the database and the site key.
   Together they decrypt every environment value.
 - Copies people already have. Removing someone does not recall their clones or downloads.
-- Environment tokens outlive the person who made them. Revoke them when someone leaves.
+- Environment tokens outlive the person who made them unless you use the
+  [leaving page](operations.md#when-someone-leaves).
 - Packages follow their owner's visibility, not private-only mode.
 - Jobs on your runners receive plaintext values and can send them anywhere.
 - Denial of service. API limits apply per token, not per person or address.
@@ -67,8 +69,8 @@ these against every Cearta page and API it adds:
    work on. Never give an agent a token with administrator or account scopes.
 5. Cap lifetimes with `MAX_TOKEN_DURATION` under `[security]` and `MAX_GRANT_DURATION`
    under `[branchroom]`.
-6. When someone leaves, remove them from teams, revoke their tokens and the environment
-   tokens they made, and rotate any value they could read.
+6. When someone leaves, use the [leaving page](operations.md#when-someone-leaves) and
+   rotate any value they could read.
 7. Protect branches that can deploy and review workflow changes before you approve them.
 8. Back up and rehearse a restore as in [backup](operations.md#backup), including the
    restricted root and `app.ini`. `gitea dump` puts `app.ini` and its keys in the same

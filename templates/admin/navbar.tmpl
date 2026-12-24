@@ -2,11 +2,17 @@
 	<div class="ui fluid vertical menu">
 		<div class="header item">{{ctx.Locale.Tr "admin.settings"}}</div>
 
-		<details class="item" {{if or .PageIsAdminDashboard .PageIsAdminSelfCheck}}open{{end}}>
+		<details class="item" {{if or .PageIsAdminDashboard .PageIsAdminHealth .PageIsAdminSetup .PageIsAdminSelfCheck}}open{{end}}>
 			<summary>{{ctx.Locale.Tr "admin.maintenance"}}</summary>
 			<div class="menu">
 				<a class="{{if .PageIsAdminDashboard}}active {{end}}item" href="{{AppSubUrl}}/-/admin">
 					{{ctx.Locale.Tr "admin.dashboard"}}
+				</a>
+				<a class="{{if .PageIsAdminHealth}}active {{end}}item" href="{{AppSubUrl}}/-/admin/health">
+					{{ctx.Locale.Tr "admin.health"}}
+				</a>
+				<a class="{{if .PageIsAdminSetup}}active {{end}}item" href="{{AppSubUrl}}/-/admin/setup">
+					{{ctx.Locale.Tr "admin.setup"}}
 				</a>
 				<a class="{{if .PageIsAdminSelfCheck}}active {{end}}item" href="{{AppSubUrl}}/-/admin/self_check">
 					{{ctx.Locale.Tr "admin.self_check"}}

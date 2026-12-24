@@ -5,7 +5,6 @@ package main
 
 import (
 	"bufio"
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -25,10 +24,13 @@ func authCommand() *cli.Command {
 		Commands: []*cli.Command{
 			{
 				Name:  "login",
-				Usage: "Store an access token for a server",
-				Description: "Create a token in Settings > Applications on the server. The token is read from standard input or a prompt, " +
-					"never from the command line, and stored in a file only you can read.\n\n" +
+				Usage: "Sign in to a server through a browser, or with an access token",
+				Description: "Shows a link and a code. Approve it in a browser on any device, this machine does not need one. " +
+					"To use a token from Settings > Applications instead, pipe it in or pass --with-token. " +
+					"A token is never read from the command line, and is stored in a file only you can read.\n\n" +
+					"  " + name + " auth login --host https://git.example.com\n" +
 					"  echo \"$TOKEN\" | " + name + " auth login --host https://git.example.com",
+				Flags:  []cli.Flag{&cli.BoolFlag{Name: "with-token", Usage: "ask for an access token instead of opening a browser"}},
 				Action: authLogin,
 			},
 			{
@@ -94,30 +96,38 @@ func authLogin(ctx context.Context, cmd *cli.Command) error {
 	if err != nil {
 		return err
 	}
-	token, err := readToken()
-	if err != nil {
-		return err
+	h := &host{URL: serverURL}
+	browser := !cmd.Bool("with-token") && term.IsTerminal(int(os.Stdin.Fd()))
+	if browser {
+		token, err := deviceLogin(ctx, serverURL)
+		if errors.Is(err, errNoDeviceFlow) {
+			fmt.Fprintf(os.Stderr, "%s has browser sign-in for command-line clients turned off. Create a token in Settings > Applications instead\n", serverURL)
+			browser = false
+		} else if err != nil {
+			return err
+		} else {
+			token.apply(h)
+		}
 	}
-	if token == "" {
-		return usageErrorf("no token given. Create one in Settings > Applications on %s and pipe or paste it in", serverURL)
+	if !browser {
+		if h.Token, err = readToken(); err != nil {
+			return err
+		}
+		if h.Token == "" {
+			return usageErrorf("no token given. Create one in Settings > Applications on %s and pipe or paste it in", serverURL)
+		}
 	}
-	h := &host{URL: serverURL, Token: token}
 	c := &client{host: h, http: newHTTPClient()}
 	var u user
 	if err := c.get(ctx, "/user", &u); err != nil {
 		return describe(err, "signing in")
 	}
 	h.User = u.Login
-	cfg, err := loadConfig()
-	if err != nil {
-		return err
-	}
-	cfg.put(h)
-	if err := cfg.save(); err != nil {
+	if err := updateConfig(ctx, func(cfg *config) error { cfg.put(h); return nil }); err != nil {
 		return err
 	}
 	path, _ := configPath()
-	fmt.Fprintf(os.Stderr, "Signed in to %s as %s. The token is stored in %s\n", serverURL, u.Login, path)
+	fmt.Fprintf(os.Stderr, "Signed in to %s as %s. The sign-in is stored in %s\n", serverURL, u.Login, path)
 	fmt.Fprintf(os.Stderr, "Run `%s auth setup-git --host %s` to let git push over HTTPS with it\n", name, serverURL)
 	return nil
 }
@@ -152,7 +162,11 @@ func authStatus(ctx context.Context, cmd *cli.Command) error {
 			s.Source = envToken
 		}
 		var u user
-		if err := (&client{host: h, http: newHTTPClient()}).get(ctx, "/user", &u); err != nil {
+		h, err := fresh(ctx, h)
+		if err == nil {
+			err = (&client{host: h, http: newHTTPClient()}).get(ctx, "/user", &u)
+		}
+		if err != nil {
 			s.Error, failed = err.Error(), err
 		} else {
 			s.User = u.Login
@@ -173,7 +187,7 @@ func authStatus(ctx context.Context, cmd *cli.Command) error {
 		}
 	}
 	if failed != nil {
-		return &exitError{code: exitAuth, err: errors.New("a token does not work")}
+		return &exitError{code: exitAuth, err: errors.New("a sign-in does not work")}
 	}
 	return nil
 }
@@ -193,13 +207,15 @@ func authLogout(ctx context.Context, cmd *cli.Command) error {
 	} else {
 		return usageErrorf("pass the server to sign out of with --host URL")
 	}
-	if !cfg.remove(serverURL) {
-		return notLoggedIn(serverURL)
-	}
-	if err := cfg.save(); err != nil {
+	if err := updateConfig(ctx, func(cfg *config) error {
+		if !cfg.remove(serverURL) {
+			return notLoggedIn(serverURL)
+		}
+		return nil
+	}); err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "Signed out of %s. The token still works until you delete it in Settings > Applications\n", serverURL)
+	fmt.Fprintf(os.Stderr, "Signed out of %s. The access stays valid until you remove it in Settings > Applications\n", serverURL)
 	return nil
 }
 
@@ -215,7 +231,7 @@ func authSetupGit(ctx context.Context, cmd *cli.Command) error {
 	u, _ := url.Parse(c.host.URL)
 	// git matches credential.<url> on scheme and host, a path would have to match exactly
 	key := "credential." + u.Scheme + "://" + u.Host + ".helper"
-	helper := "!'" + strings.ReplaceAll(exe, "\\", "/") + "' auth git-credential"
+	helper := credentialHelper(exe)
 	_, _ = git(ctx, "config", "--global", "--unset-all", key)
 	// the empty helper stops git from also asking helpers configured for every host
 	if _, err := git(ctx, "config", "--global", "--add", key, ""); err != nil {
@@ -226,6 +242,10 @@ func authSetupGit(ctx context.Context, cmd *cli.Command) error {
 	}
 	fmt.Fprintf(os.Stderr, "git now uses your %s token for %s://%s\n", name, u.Scheme, u.Host)
 	return nil
+}
+
+func credentialHelper(exe string) string {
+	return "!'" + strings.ReplaceAll(exe, "\\", "/") + "' auth git-credential"
 }
 
 // authGitCredential speaks git's credential helper protocol on stdin and stdout
@@ -254,7 +274,14 @@ func authGitCredential(ctx context.Context, cmd *cli.Command) error {
 		if err != nil || u.Scheme != attrs["protocol"] || !strings.EqualFold(u.Host, attrs["host"]) {
 			continue
 		}
-		fmt.Printf("username=%s\npassword=%s\n", h.User, cmp.Or(cfg.envTokenFor(h.URL), h.Token))
+		token := cfg.envTokenFor(h.URL)
+		if token == "" {
+			if h, err = fresh(ctx, h); err != nil {
+				return err
+			}
+			token = h.Token
+		}
+		fmt.Printf("username=%s\npassword=%s\n", h.User, token)
 		return nil
 	}
 	return nil

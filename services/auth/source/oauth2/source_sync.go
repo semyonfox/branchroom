@@ -4,10 +4,12 @@
 package oauth2
 
 import (
+	"cmp"
 	"context"
+	"errors"
+	"fmt"
 	"time"
 
-	"gitea.dev/models/auth"
 	"gitea.dev/models/db"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/log"
@@ -38,14 +40,30 @@ func (source *Source) Sync(ctx context.Context, updateExisting bool) error {
 		return nil
 	}
 
+	// every session is asked again, also when its token has time left, so a removal shows up within one sync
 	opts := user_model.FindExternalUserOptions{
 		HasRefreshToken: true,
-		Expired:         true,
 		LoginSourceID:   source.AuthSource.ID,
 	}
-	return db.IterateByColumn(ctx, "external_id", opts.ToConds(), func(ctx context.Context, u *user_model.ExternalLoginUser) error {
-		return source.refresh(ctx, provider, u)
-	})
+	var failed int
+	var firstErr error
+	if err := db.IterateByColumn(ctx, "external_id", opts.ToConds(), func(ctx context.Context, u *user_model.ExternalLoginUser) error {
+		if err := source.refresh(ctx, provider, u); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			log.Error("SyncExternalUsers[%s] user %d: %v", source.AuthSource.Name, u.UserID, err)
+			failed++
+			firstErr = cmp.Or(firstErr, err)
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if failed > 0 {
+		return fmt.Errorf("%s: %d accounts could not be checked and keep their access, first error: %w", source.AuthSource.Name, failed, firstErr)
+	}
+	return nil
 }
 
 func (source *Source) refresh(ctx context.Context, provider goth.Provider, u *user_model.ExternalLoginUser) error {
@@ -63,9 +81,14 @@ func (source *Source) refresh(ctx context.Context, provider goth.Provider, u *us
 		}
 	}
 
-	user, hasUser, err := user_model.GetIndividualUserByLoginSource(ctx, auth.OAuth2, u.LoginSourceID, u.ExternalID)
+	user, hasUser, err := source.accountOf(ctx, u)
 	if err != nil {
 		return err
+	}
+
+	var accessErr error
+	if !shouldDisable && hasUser {
+		shouldDisable, accessErr = source.refreshAccess(ctx, provider, user, token)
 	}
 
 	// If the grant is no longer valid, disable the user and
@@ -74,7 +97,7 @@ func (source *Source) refresh(ctx context.Context, provider goth.Provider, u *us
 	// via their provider and reactivate their account.
 	if shouldDisable {
 		return db.WithTx(ctx, func(ctx context.Context) error {
-			if hasUser && user.IsActive {
+			if hasUser && user.IsActive && !source.keepLastAdmin(ctx, user) {
 				log.Info("SyncExternalUsers[%s] disabling user %d", source.AuthSource.Name, user.ID)
 				opts := &user_service.UpdateOptions{IsActive: optional.Some(false)}
 				if err := user_service.UpdateUser(audit.WithDoer(ctx, user_model.NewAuthSourceUser()), user, opts); err != nil {
@@ -107,5 +130,5 @@ func (source *Source) refresh(ctx context.Context, provider goth.Provider, u *us
 
 	err = user_model.UpdateExternalUserByExternalID(ctx, u)
 
-	return err
+	return errors.Join(accessErr, err)
 }

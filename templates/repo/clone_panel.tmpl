@@ -49,6 +49,18 @@
 		</div>
 	{{end}}
 
+	{{if and $showCloneLinks $.DevLink}}
+		<div class="flex-items-block clone-panel-list">
+			<a class="item muted repo-dev-link" href="{{$.DevLink.URL}}" target="_blank" rel="nofollow noopener noreferrer">
+				{{svg "octicon-codespaces"}}
+				<span class="tw-min-w-0 tw-break-anywhere">
+					{{ctx.Locale.Tr "repo.dev_link.open" $.DevLink.Branch}}
+					<span class="tw-block tw-text-text-light-2">{{$.DevLink.Host}}</span>
+				</span>
+			</a>
+		</div>
+	{{end}}
+
 	{{if $downloadArchiveLinkPrefix}}
 		{{if $showCloneLinks}}<div class="divider"></div>{{end}}
 		<div class="clone-panel-list">

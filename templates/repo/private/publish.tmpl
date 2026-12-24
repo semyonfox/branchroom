@@ -1,0 +1,47 @@
+{{template "base/head" .}}
+{{$p := .Publishing}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository private-areas">
+	{{template "repo/header" .}}
+	<div class="ui container">
+		{{template "base/alert" .}}
+		<p><a href="{{$p.Pull.Issue.Link}}">{{$p.Pull.Issue.Title}} #{{$p.Pull.Index}}</a></p>
+		<h1 class="tw-text-xl">{{ctx.Locale.Tr "repo.private.publish_to" $p.Pull.BaseBranch $p.Parent.FullName}}</h1>
+		<p>{{ctx.Locale.Tr "repo.private.publish_desc"}}</p>
+		{{with $p.Candidate}}
+			<section class="ui segment" aria-label="{{ctx.Locale.Tr "repo.private.publish_commit"}}">
+				<p><a class="ui sha label" href="{{$.RepoLink}}/commit/{{.CandidateSHA}}">{{ShortSha .CandidateSHA}}</a> {{ctx.Locale.Tr "repo.private.publish_author" $p.Pull.Issue.Poster.GetDisplayName}}</p>
+				<pre class="tw-whitespace-pre-wrap tw-break-anywhere">{{.Message}}</pre>
+				{{if .PublishedUnix}}
+					<p class="flex-text-block">{{svg "octicon-check"}} {{ctx.Locale.Tr "repo.private.published"}} <a href="{{$p.Parent.Link}}/commit/{{.CandidateSHA}}">{{ctx.Locale.Tr "repo.private.publish_see"}}</a></p>
+				{{else}}
+					{{if $p.Checks}}
+						<ul>
+							{{range $p.Checks}}<li>{{if .TargetURL}}<a href="{{.TargetURL}}">{{.Context}}</a>{{else}}{{.Context}}{{end}}: {{.State}}</li>{{end}}
+							{{range $p.Missing}}<li>{{.}}: {{ctx.Locale.Tr "repo.private.publish_waiting"}}</li>{{end}}
+						</ul>
+					{{end}}
+					{{if $p.Problem}}
+						<p role="status">{{ctx.Locale.Tr $p.Problem}}</p>
+					{{else if $p.CanPublish}}
+						<form action="{{$.PublishLink}}/publish" method="post">
+							<input type="hidden" name="commit_id" value="{{.CandidateSHA}}">
+							<button class="ui primary button">{{ctx.Locale.Tr "repo.private.publish_now"}}</button>
+						</form>
+					{{end}}
+				{{end}}
+			</section>
+		{{end}}
+		{{if not $p.CanPublish}}
+			<p>{{ctx.Locale.Tr "repo.private.publish_not_you"}}</p>
+		{{else if not (or $p.Pull.HasMerged $p.Pull.Issue.IsClosed)}}
+			<form class="ui form" action="{{.PublishLink}}" method="post">
+				<div class="required field">
+					<label>{{ctx.Locale.Tr "repo.private.publish_message"}}</label>
+					<textarea name="message" required rows="6">{{.PublishMessage}}</textarea>
+				</div>
+				<button class="ui {{if not $p.Candidate}}primary {{end}}button">{{if $p.Candidate}}{{ctx.Locale.Tr "repo.private.publish_prepare_again"}}{{else}}{{ctx.Locale.Tr "repo.private.publish_prepare"}}{{end}}</button>
+			</form>
+		{{end}}
+	</div>
+</div>
+{{template "base/footer" .}}

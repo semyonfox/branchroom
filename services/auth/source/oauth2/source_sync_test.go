@@ -5,6 +5,7 @@ package oauth2
 
 import (
 	"testing"
+	"time"
 
 	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/auth"
@@ -105,5 +106,20 @@ func TestSource(t *testing.T) {
 			assert.Empty(t, e.RefreshToken)
 			assert.Equal(t, "token", e.AccessToken)
 		})
+	})
+
+	t.Run("one failing account does not stop the rest", func(t *testing.T) {
+		link := func(userID int64, externalID, refreshToken string) {
+			assert.NoError(t, user_model.LinkExternalToUser(t.Context(), &user_model.User{ID: userID}, &user_model.ExternalLoginUser{
+				ExternalID: externalID, UserID: userID, LoginSourceID: source.AuthSource.ID,
+				AccessToken: "token", RefreshToken: refreshToken, ExpiresAt: time.Now().Add(time.Hour),
+			}))
+		}
+		link(4, "a-unreachable", "unreachable")
+		link(5, "b-linked", "expired") // a local account that was linked to the provider later
+
+		assert.ErrorContains(t, source.Sync(t.Context(), true), "1 accounts could not be checked")
+		assert.True(t, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4}).IsActive)
+		assert.False(t, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5}).IsActive)
 	})
 }

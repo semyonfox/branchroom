@@ -7,17 +7,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
 	"time"
 
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
-	"gitea.dev/modules/git"
-	"gitea.dev/modules/git/gitcmd"
 	issue_indexer "gitea.dev/modules/indexer/issues"
-	"gitea.dev/modules/structs"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 
@@ -32,10 +28,13 @@ type importer struct {
 	s        *repo_model.GitHubSync
 	repo     *repo_model.Repository
 	client   *github.Client
+	people   *people
 	problems []string
 	changed  bool
 	stopped  bool
+	first    bool  // the whole history is being read for the first time
 	highest  int64 // the newest number on GitHub
+	again    *bool // another run has to follow
 }
 
 func (im *importer) problem(format string, args ...any) {
@@ -43,6 +42,10 @@ func (im *importer) problem(format string, args ...any) {
 }
 
 func (im *importer) run(ctx context.Context) error {
+	if err := im.claimAuthors(ctx); err != nil {
+		return err
+	}
+	im.first = !im.s.Imported
 	since, page := im.s.Cursor.AsTime(), 1
 	for {
 		opts := &github.IssueListByRepoOptions{State: "all", Sort: "updated", Direction: "asc", ListOptions: github.ListOptions{PerPage: perPage, Page: page}}
@@ -85,27 +88,13 @@ func (im *importer) run(ctx context.Context) error {
 	if !since.IsZero() {
 		im.s.Cursor = timeutil.TimeStamp(since.Unix())
 	}
-	return repo_model.UpdateGitHubSyncCols(ctx, im.s, "cursor")
+	im.s.Imported = true
+	return repo_model.UpdateGitHubSyncCols(ctx, im.s, "cursor", "imported")
 }
 
 func isFatal(err error) bool {
 	_, paused := pausedUntil(err)
 	return paused || errors.Is(err, ErrTokenRejected) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
-}
-
-// author maps a GitHub account to the person here who signed in with it, otherwise it keeps GitHub's name
-func (im *importer) author(ctx context.Context, u *github.User) (posterID int64, name string, externalID int64, err error) {
-	if u == nil {
-		return user_model.GhostUserID, "", 0, nil
-	}
-	localID, err := user_model.GetUserIDByExternalUserID(ctx, structs.GithubService.Name(), strconv.FormatInt(u.GetID(), 10))
-	if err != nil {
-		return 0, "", 0, err
-	}
-	if localID > 0 {
-		return localID, "", 0, nil
-	}
-	return user_model.GhostUserID, u.GetLogin(), u.GetID(), nil
 }
 
 func (im *importer) importIssue(ctx context.Context, gi *github.Issue) error {
@@ -231,6 +220,7 @@ func (im *importer) createIssue(ctx context.Context, gi *github.Issue, body, has
 	}
 	im.highest = max(im.highest, number)
 	item := &repo_model.GitHubSyncItem{RepoID: im.repo.ID, Kind: repo_model.GitHubItemIssue, RemoteID: number, Hash: hash, FromGitHub: true}
+	existed := false
 	err := db.WithTx(ctx, func(ctx context.Context) error {
 		index, existing, err := im.localIndex(ctx, gi)
 		if err != nil {
@@ -238,6 +228,7 @@ func (im *importer) createIssue(ctx context.Context, gi *github.Issue, body, has
 		}
 		if existing != nil {
 			// copied by an earlier migration from this GitHub repository
+			existed = true
 			item.LocalID, item.Hash = existing.ID, issueHash(existing.Title, existing.Content, existing.IsClosed)
 			return repo_model.InsertGitHubSyncItem(ctx, item)
 		}
@@ -279,50 +270,14 @@ func (im *importer) createIssue(ctx context.Context, gi *github.Issue, body, has
 		return nil, errSkipped
 	}
 	im.changed = true
-	return item, nil
-}
-
-func (im *importer) insertPull(ctx context.Context, issue *issues_model.Issue, pull *github.PullRequest) error {
-	pr := &issues_model.PullRequest{
-		HeadRepoID: im.repo.ID,
-		BaseRepoID: im.repo.ID,
-		HeadBranch: pull.GetHead().GetRef(),
-		BaseBranch: pull.GetBase().GetRef(),
-		Index:      issue.Index,
-		HasMerged:  pull.GetMerged(),
-		Status:     issues_model.PullRequestStatusChecking,
-		Flow:       issues_model.PullRequestFlowGithub,
-		Issue:      issue,
+	if existed {
+		return item, nil
 	}
-	if pull.GetHead().GetRepo().GetID() != pull.GetBase().GetRepo().GetID() {
-		// a fork's branch exists only as GitHub's pull request ref, Actions treats such heads as untrusted
-		pr.HeadBranch = pull.GetHead().GetLabel()
-		pr.Flow = issues_model.PullRequestFlowAGit
+	issue, err := issues_model.GetIssueByID(ctx, item.LocalID)
+	if err != nil {
+		return nil, err
 	}
-	if pr.HasMerged {
-		pr.MergedUnix = timeutil.TimeStamp(pull.GetMergedAt().Unix())
-		pr.MergedCommitID = pull.GetMergeCommitSHA()
-		pr.MergerID = user_model.GhostUserID
-	}
-	if err := im.updatePullHead(ctx, pr, pull); err != nil {
-		return err
-	}
-	return issues_model.InsertPullRequests(ctx, pr)
-}
-
-// updatePullHead points this pull request's head ref at GitHub's head, from the refs sync fetched
-func (im *importer) updatePullHead(ctx context.Context, pr *issues_model.PullRequest, pull *github.PullRequest) error {
-	head := pull.GetHead().GetSHA()
-	if !im.repo.IsMirror { // a mirror fetches refs/pull/* from GitHub itself
-		if _, _, err := gitcmd.NewCommand("update-ref").AddDynamicArguments(pr.GetGitHeadRefName(), head).WithRepo(im.repo).RunStdString(ctx); err != nil {
-			return fmt.Errorf("the head commit %s of the pull request has not arrived yet", head)
-		}
-	}
-	base, err := git.MergeBase(ctx, im.repo, git.BranchPrefix+pr.BaseBranch, head)
-	if err == nil {
-		pr.MergeBase = base
-	}
-	return nil
+	return item, im.notify(ctx, issue, 0, issue.PosterID, body)
 }
 
 func (im *importer) updateIssue(ctx context.Context, item *repo_model.GitHubSyncItem, issue *issues_model.Issue, gi *github.Issue, body, hash string) error {
@@ -331,6 +286,17 @@ func (im *importer) updateIssue(ctx context.Context, item *repo_model.GitHubSync
 		return nil // both changed and this side is newer, export sends it and GitHub keeps its own edit history
 	}
 	im.changed = true
+	closed, closedAt := gi.GetState() == "closed", closedUnix(gi)
+	if issue.IsPull && !closed {
+		// merged here while this side was in charge, GitHub still has it open
+		merged, err := db.GetEngine(ctx).Where("issue_id = ? AND has_merged = ?", issue.ID, true).Exist(new(issues_model.PullRequest))
+		if err != nil {
+			return err
+		}
+		if merged {
+			closed, closedAt = true, issue.ClosedUnix
+		}
+	}
 	return db.WithTx(ctx, func(ctx context.Context) error {
 		if issue.Content != body {
 			if err := saveHistory(ctx, issue.PosterID, issue.ID, 0, issue.Content, body); err != nil {
@@ -339,8 +305,7 @@ func (im *importer) updateIssue(ctx context.Context, item *repo_model.GitHubSync
 		}
 		issue.Title = util.TruncateRunes(gi.GetTitle(), 255)
 		issue.Content = body
-		issue.IsClosed = gi.GetState() == "closed"
-		issue.ClosedUnix = closedUnix(gi)
+		issue.IsClosed, issue.ClosedUnix = closed, closedAt
 		issue.UpdatedUnix = timeutil.TimeStampNow() // the export cursor follows this clock, not GitHub's
 		if _, err := db.GetEngine(ctx).ID(issue.ID).Cols("name", "content", "is_closed", "closed_unix", "updated_unix").NoAutoTime().Update(issue); err != nil {
 			return err
@@ -383,7 +348,7 @@ func (im *importer) importComments(ctx context.Context, issue *issues_model.Issu
 			return classify(err)
 		}
 		for _, gc := range comments {
-			if err := im.importComment(ctx, issue, repo_model.GitHubItemComment, gc.GetID(), gc.GetUser(), gc.GetBody(), gc.GetCreatedAt().Time, gc.GetUpdatedAt().Time); err != nil {
+			if err := im.importComment(ctx, issue, repo_model.GitHubItemComment, gc.GetID(), gc.GetUser(), "", gc.GetBody(), gc.GetCreatedAt().Time, gc.GetUpdatedAt().Time); err != nil {
 				return err
 			}
 		}
@@ -394,7 +359,7 @@ func (im *importer) importComments(ctx context.Context, issue *issues_model.Issu
 	}
 }
 
-func (im *importer) importComment(ctx context.Context, issue *issues_model.Issue, kind string, remoteID int64, author *github.User, rawBody string, created, updated time.Time) error {
+func (im *importer) importComment(ctx context.Context, issue *issues_model.Issue, kind string, remoteID int64, author *github.User, prefix, rawBody string, created, updated time.Time) error {
 	item, err := repo_model.GetGitHubSyncItemByRemote(ctx, im.repo.ID, kind, remoteID)
 	if err != nil {
 		return err
@@ -405,6 +370,10 @@ func (im *importer) importComment(ctx context.Context, issue *issues_model.Issue
 		if adopted, err := adopt(ctx, im.repo.ID, kind, localID, remoteID, hash); err != nil || adopted != nil {
 			return err
 		}
+	}
+	if item == nil || item.FromGitHub {
+		body = prefix + body
+		hash = contentHash(body)
 	}
 	if item == nil {
 		if migrated, err := im.migratedComment(ctx, issue.ID, author, created); err != nil || migrated != 0 {
@@ -423,12 +392,15 @@ func (im *importer) importComment(ctx context.Context, issue *issues_model.Issue
 		if c.PosterID, c.OriginalAuthor, c.OriginalAuthorID, err = im.author(ctx, author); err != nil {
 			return err
 		}
-		return db.WithTx(ctx, func(ctx context.Context) error {
+		if err := db.WithTx(ctx, func(ctx context.Context) error {
 			if err := issues_model.InsertIssueComments(ctx, []*issues_model.Comment{c}); err != nil {
 				return err
 			}
 			return repo_model.InsertGitHubSyncItem(ctx, &repo_model.GitHubSyncItem{RepoID: im.repo.ID, Kind: kind, LocalID: c.ID, RemoteID: remoteID, Hash: hash, FromGitHub: true})
-		})
+		}); err != nil {
+			return err
+		}
+		return im.notify(ctx, issue, c.ID, c.PosterID, body)
 	}
 	if item.Hash == hash || item.Kind == repo_model.GitHubItemReview {
 		return nil
@@ -454,55 +426,6 @@ func (im *importer) importComment(ctx context.Context, issue *issues_model.Issue
 		item.Hash = hash
 		return repo_model.UpdateGitHubSyncItem(ctx, item)
 	})
-}
-
-func (im *importer) importPull(ctx context.Context, issue *issues_model.Issue, number int, since timeutil.TimeStamp) error {
-	pr, err := issues_model.GetPullRequestByIssueIDWithNoAttributes(ctx, issue.ID)
-	if err != nil {
-		return err
-	}
-	pull, _, err := im.client.PullRequests.Get(ctx, im.s.Owner, im.s.Name, number)
-	if err != nil {
-		return classify(err)
-	}
-	oldHead := revParse(ctx, im.repo, pr.GetGitHeadRefName())
-	if err := im.updatePullHead(ctx, pr, pull); err != nil {
-		return err
-	}
-	pr.HasMerged = pull.GetMerged()
-	if pr.HasMerged {
-		pr.MergedUnix = timeutil.TimeStamp(pull.GetMergedAt().Unix())
-		pr.MergedCommitID = pull.GetMergeCommitSHA()
-		pr.MergerID = user_model.GhostUserID
-	}
-	if oldHead != pull.GetHead().GetSHA() || pr.HasMerged {
-		if err := pr.UpdateCols(ctx, "merge_base", "has_merged", "merged_unix", "merged_commit_id", "merger_id"); err != nil {
-			return err
-		}
-	}
-	if err := im.importReviews(ctx, issue, number); err != nil {
-		return err
-	}
-	opts := &github.PullRequestListCommentsOptions{Sort: "created", Direction: "asc", ListOptions: github.ListOptions{PerPage: perPage}}
-	if since > 0 {
-		opts.Since = since.AsTime()
-	}
-	for {
-		comments, resp, err := im.client.PullRequests.ListComments(ctx, im.s.Owner, im.s.Name, number, opts)
-		if err != nil {
-			return classify(err)
-		}
-		for _, gc := range comments {
-			body := fmt.Sprintf("Comment on `%s` line %d:\n\n%s", util.PathJoinRel(gc.GetPath()), gc.GetLine(), gc.GetBody())
-			if err := im.importComment(ctx, issue, repo_model.GitHubItemCode, gc.GetID(), gc.GetUser(), body, gc.GetCreatedAt().Time, gc.GetUpdatedAt().Time); err != nil {
-				return err
-			}
-		}
-		if resp.NextPage == 0 {
-			return nil
-		}
-		opts.Page = resp.NextPage
-	}
 }
 
 func reviewType(state string) (issues_model.ReviewType, bool) {

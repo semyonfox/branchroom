@@ -38,12 +38,13 @@ func ParseNotificationReason(s string) NotificationReason {
 }
 
 // reasonIssueIDs selects the issues where the user, matched by isUser on a user ID column, has the reason.
-// It reads the issue's current state, and only counts review requests to the user, not to their teams
+// It reads the issue's current state
 func reasonIssueIDs(r NotificationReason, isUser func(col string) builder.Cond) *builder.Builder {
 	switch r {
 	case NotificationReasonReviewRequested:
 		return builder.Select("review.issue_id").From("review").
-			Where(isUser("review.reviewer_id").And(builder.Eq{"review.type": issues_model.ReviewTypeRequest}))
+			Where(builder.Eq{"review.type": issues_model.ReviewTypeRequest}.
+				And(builder.Or(isUser("review.reviewer_id"), builder.In("review.reviewer_team_id", builder.Select("team_id").From("team_user").Where(isUser("team_user.uid"))))))
 	case NotificationReasonAssign:
 		return builder.Select("issue_assignees.issue_id").From("issue_assignees").Where(isUser("issue_assignees.assignee_id"))
 	case NotificationReasonMention:

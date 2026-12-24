@@ -1,0 +1,40 @@
+{{with $preview := $.PullPreview}}
+<div class="item" id="pull-preview">
+	{{$icon := "octicon-browser"}}{{$iconClass := "tw-bg-grey"}}
+	{{if .IsState "ready"}}{{$iconClass = "tw-bg-green"}}{{else if or (.IsState "starting") (.IsState "stopping")}}{{$iconClass = "tw-bg-yellow"}}{{else if or (.IsState "failed") (.IsState "stop_failed")}}{{$icon = "octicon-x"}}{{$iconClass = "tw-bg-red"}}{{end}}
+	<span class="merge-box-status {{$iconClass}}">{{svg $icon}}</span>
+	<span class="item-main tw-gap-0">
+		<span class="item-title" role="heading" aria-level="3">
+			{{if .Preview}}{{ctx.Locale.Tr (printf "repo.pulls.preview.state.%s" .State)}}{{else}}{{ctx.Locale.Tr "repo.pulls.preview.none"}}{{end}}
+		</span>
+		{{if .IsState "ready"}}
+			<span class="merge-box-detail flex-text-block tw-flex-wrap">
+				<a class="tw-break-anywhere" href="{{.BeforeURL}}" target="_blank" rel="nofollow noopener noreferrer">{{ctx.Locale.Tr "repo.pulls.preview.before"}} ({{.BeforeHost}})</a>
+				<a class="tw-break-anywhere" href="{{.AfterURL}}" target="_blank" rel="nofollow noopener noreferrer">{{ctx.Locale.Tr "repo.pulls.preview.after"}} ({{.AfterHost}})</a>
+				{{if .SignInURL}}<a href="{{.SignInURL}}" target="_blank" rel="nofollow noopener noreferrer">{{ctx.Locale.Tr "repo.pulls.preview.sign_in"}}</a>{{end}}
+			</span>
+			<span class="merge-box-detail">{{ctx.Locale.Tr "repo.pulls.preview.expires" (ShortSha .HeadSHA) (DateUtils.TimeSince .ExpiresUnix)}}</span>
+		{{else if .IsState "stopped"}}
+			<span class="merge-box-detail">{{ctx.Locale.Tr (printf "repo.pulls.preview.reason.%s" .Reason)}}</span>
+		{{else if .IsState "stop_failed"}}
+			<span class="merge-box-detail">{{ctx.Locale.Tr "repo.pulls.preview.stop_failed_detail"}}</span>
+		{{else if not .Preview}}
+			<span class="merge-box-detail">{{ctx.Locale.Tr "repo.pulls.preview.none_detail"}}</span>
+		{{end}}
+		{{if and .RunLink (not (.IsState "ready")) (not (.IsState "stopped"))}}
+			<span class="merge-box-detail"><a href="{{.RunLink}}">{{ctx.Locale.Tr "repo.pulls.preview.view_run"}}</a></span>
+		{{end}}
+	</span>
+	{{if .StartHead}}
+		<button type="button" class="ui button link-action tw-shrink-0" data-url="{{$.Issue.Link}}/preview/start?head={{.StartHead}}"
+			{{if $.Issue.PullRequest.IsFromFork}}
+				data-modal-confirm-header="{{ctx.Locale.Tr "repo.pulls.preview.start"}}"
+				data-modal-confirm-content="{{ctx.Locale.Tr "repo.pulls.preview.start_fork" (ShortSha .StartHead)}}"
+			{{end}}
+		>{{ctx.Locale.Tr "repo.pulls.preview.start"}}</button>
+	{{end}}
+	{{if or .CanStop .CanRetryStop}}
+		<button type="button" class="ui button link-action tw-shrink-0" data-url="{{$.Issue.Link}}/preview/stop">{{if .CanStop}}{{ctx.Locale.Tr "repo.pulls.preview.stop"}}{{else}}{{ctx.Locale.Tr "repo.pulls.preview.retry_stop"}}{{end}}</button>
+	{{end}}
+</div>
+{{end}}

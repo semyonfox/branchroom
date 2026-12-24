@@ -70,7 +70,7 @@ func ExistPackages(ctx context.Context, opts *PackageSearchOptions) (bool, error
 		Table("package_file").
 		Join("INNER", "package_version", "package_version.id = package_file.version_id").
 		Join("INNER", "package", "package.id = package_version.package_id").
-		Where(opts.toCond()).
+		Where(opts.toCond().And(packages.VisibleCond(ctx))).
 		Exist(new(packages.PackageFile))
 }
 
@@ -82,7 +82,7 @@ func SearchPackages(ctx context.Context, opts *PackageSearchOptions) ([]*package
 		Select("package_file.*").
 		Join("INNER", "package_version", "package_version.id = package_file.version_id").
 		Join("INNER", "package", "package.id = package_version.package_id").
-		Where(opts.toCond()).
+		Where(opts.toCond().And(packages.VisibleCond(ctx))).
 		Asc("package.lower_name", "package_version.created_unix").Find(&pkgFiles)
 	if err != nil {
 		return nil, err

@@ -93,7 +93,7 @@ func getContainerBlobsLimit(ctx context.Context, opts *BlobSearchOptions, limit 
 	sess := db.GetEngine(ctx).
 		Join("INNER", "package_version", "package_version.id = package_file.version_id").
 		Join("INNER", "package", "package.id = package_version.package_id").
-		Where(opts.toConds())
+		Where(opts.toConds().And(packages.VisibleCond(ctx)))
 
 	if limit > 0 {
 		sess = sess.Limit(limit)
@@ -108,7 +108,7 @@ func getContainerBlobsLimit(ctx context.Context, opts *BlobSearchOptions, limit 
 
 // GetManifestVersions gets all package versions representing the matching manifest
 func GetManifestVersions(ctx context.Context, opts *BlobSearchOptions) ([]*packages.PackageVersion, error) {
-	cond := opts.toConds().And(builder.Eq{"package_version.is_internal": false})
+	cond := opts.toConds().And(builder.Eq{"package_version.is_internal": false}, packages.VisibleCond(ctx))
 
 	pvs := make([]*packages.PackageVersion, 0, 10)
 	return pvs, db.GetEngine(ctx).
@@ -148,7 +148,7 @@ func GetImageTags(ctx context.Context, ownerID int64, image string, n int, last 
 		Table("package_version").
 		Select("package_version.lower_version").
 		Join("INNER", "package", "package.id = package_version.package_id").
-		Where(cond).
+		Where(cond.And(packages.VisibleCond(ctx))).
 		Asc("package_version.lower_version")
 
 	if n > 0 {
@@ -214,7 +214,7 @@ func (opts *ImageTagsSearchOptions) configureOrderBy(e db.Engine) {
 func SearchImageTags(ctx context.Context, opts *ImageTagsSearchOptions) ([]*packages.PackageVersion, int64, error) {
 	sess := db.GetEngine(ctx).
 		Join("INNER", "package", "package.id = package_version.package_id").
-		Where(opts.toConds())
+		Where(opts.toConds().And(packages.VisibleCond(ctx)))
 
 	opts.configureOrderBy(sess)
 
@@ -267,7 +267,7 @@ func GetRepositories(ctx context.Context, actor *user_model.User, n int, last st
 		actor = nil
 	}
 
-	cond = cond.And(user_model.BuildCanSeeUserCondition(actor))
+	cond = cond.And(user_model.BuildCanSeeUserCondition(actor), packages.VisibleToCond(actor))
 
 	sess := db.GetEngine(ctx).
 		Table("package").

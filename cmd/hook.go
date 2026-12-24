@@ -158,7 +158,7 @@ func hookBranchroomPreReceive(ctx context.Context, stdin io.Reader, sessionKey s
 		SessionKey:                 sessionKey,
 		BearerSecret:               bearerSecret,
 		Updates:                    updates,
-		AllowSecrets:               private.GitPushOptions(pushOptions()).Bool(private.GitPushOptionAllowSecrets).Value(),
+		AllowSecrets:               pushOptions()[private.GitPushOptionAllowSecrets],
 		ObjectDirectory:            quarantine.ObjectDirectory,
 		AlternateObjectDirectories: quarantine.AlternateObjectDirectories,
 		QuarantinePath:             quarantine.QuarantinePath,

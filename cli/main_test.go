@@ -4,11 +4,19 @@
 package main
 
 import (
+	"context"
+	"net/http"
+	"net/http/cgi"
+	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -44,10 +52,10 @@ func TestTaskBranchName(t *testing.T) {
 	assert.Equal(t, "issue/3-r-sum-upload", taskBranchName(3, "  Résumé upload ", ""))
 	assert.Equal(t, "issue/4", taskBranchName(4, "???", "Not-A-Type"))
 	assert.Equal(t, "issue/5-"+strings.Repeat("a", 48), taskBranchName(5, strings.Repeat("a", 60), ""))
-	assert.True(t, isTaskBranchFor("Bug/12-anything", 12))
-	assert.True(t, isTaskBranchFor("issue/12", 12))
-	assert.False(t, isTaskBranchFor("bug/123-x", 12))
-	assert.False(t, isTaskBranchFor("hotfix/12-x", 12))
+	assert.EqualValues(t, 12, taskBranchIssue("Bug/12-anything"))
+	assert.EqualValues(t, 12, taskBranchIssue("issue/12"))
+	assert.EqualValues(t, 123, taskBranchIssue("bug/123-x"))
+	assert.Zero(t, taskBranchIssue("hotfix/12-x"))
 }
 
 func TestConfigIsPrivate(t *testing.T) {
@@ -79,4 +87,149 @@ func TestEnvTokenStaysWithItsServer(t *testing.T) {
 	t.Setenv(envHost, "")
 	assert.Equal(t, "for-a", (&config{Hosts: []*host{a}}).envTokenFor(a.URL))
 	assert.Empty(t, (&config{Hosts: []*host{a, b}}).envTokenFor(b.URL))
+}
+
+func testServer(t *testing.T, routes map[string]http.HandlerFunc) string {
+	mux := http.NewServeMux()
+	for pattern, handler := range routes {
+		mux.HandleFunc(pattern, handler)
+	}
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	t.Setenv(envConfig, t.TempDir())
+	return server.URL
+}
+
+func reply(status int, body string) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}
+}
+
+func TestDeviceLogin(t *testing.T) {
+	defer func(unit time.Duration) { pollUnit = unit }(pollUnit)
+	pollUnit = time.Millisecond
+	var polls atomic.Int32
+	serverURL := testServer(t, map[string]http.HandlerFunc{
+		"POST /login/oauth/device_authorization": func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(t, oauthScope, r.FormValue("scope"))
+			reply(http.StatusOK, `{"device_code":"dev","user_code":"AB-CD","verification_uri":"https://x/device","expires_in":600,"interval":5}`)(w, r)
+		},
+		"POST /login/oauth/access_token": func(w http.ResponseWriter, r *http.Request) {
+			switch polls.Add(1) {
+			case 1:
+				reply(http.StatusBadRequest, `{"error":"authorization_pending"}`)(w, r)
+			case 2:
+				reply(http.StatusBadRequest, `{"error":"slow_down"}`)(w, r)
+			default:
+				assert.Equal(t, "dev", r.FormValue("device_code"))
+				reply(http.StatusOK, `{"access_token":"a.b.c","refresh_token":"r","expires_in":3600}`)(w, r)
+			}
+		},
+	})
+	token, err := deviceLogin(t.Context(), serverURL)
+	require.NoError(t, err)
+	assert.Equal(t, "a.b.c", token.AccessToken)
+	assert.EqualValues(t, 3, polls.Load())
+
+	_, err = deviceLogin(t.Context(), testServer(t, nil))
+	assert.ErrorIs(t, err, errNoDeviceFlow, "a server without the flow falls back to pasting a token")
+}
+
+// using a refresh token twice can revoke the sign-in, so commands running side by side must share one refresh
+func TestExpiredTokenIsRefreshedOnce(t *testing.T) {
+	var refreshes atomic.Int32
+	serverURL := testServer(t, map[string]http.HandlerFunc{
+		"POST /login/oauth/access_token": func(w http.ResponseWriter, r *http.Request) {
+			refreshes.Add(1)
+			assert.Equal(t, "old-refresh", r.FormValue("refresh_token"))
+			reply(http.StatusOK, `{"access_token":"new","refresh_token":"new-refresh","expires_in":3600}`)(w, r)
+		},
+	})
+	old := host{URL: serverURL, Token: "old", Refresh: "old-refresh", Expires: time.Now().Add(-time.Minute).Unix()}
+	require.NoError(t, (&config{Hosts: []*host{&old}}).save())
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			h, err := fresh(t.Context(), &old)
+			if assert.NoError(t, err) {
+				assert.Equal(t, "new", h.Token)
+			}
+		})
+	}
+	wg.Wait()
+	assert.EqualValues(t, 1, refreshes.Load())
+	cfg, err := loadConfig()
+	require.NoError(t, err)
+	assert.Equal(t, "new-refresh", cfg.find(serverURL).Refresh)
+}
+
+// git runs the test binary as its credential helper
+func TestMain(m *testing.M) {
+	if len(os.Args) > 2 && os.Args[1] == "auth" && os.Args[2] == "git-credential" {
+		os.Exit(run(context.Background(), os.Args))
+	}
+	os.Exit(m.Run())
+}
+
+func TestCloneAndWorktree(t *testing.T) {
+	for k, v := range map[string]string{"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com", "GIT_CONFIG_GLOBAL": os.DevNull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0"} {
+		t.Setenv(k, v)
+	}
+	const token = "secret-token"
+	dir := t.TempDir()
+	gitExe, err := exec.LookPath("git")
+	require.NoError(t, err)
+	backend := &cgi.Handler{Path: gitExe, Args: []string{"http-backend"}, Env: []string{"GIT_PROJECT_ROOT=" + dir, "GIT_HTTP_EXPORT_ALL=1"}}
+	routes := map[string]http.HandlerFunc{
+		"/api/v1/repos/alice/demo/pulls/7": reply(http.StatusOK, `{"number":7,"head":{"ref":"feature","repo":{"full_name":"alice/demo"}}}`),
+		"/api/v1/repos/alice/demo/pulls/8": reply(http.StatusOK, `{"number":8,"head":{"ref":"main","repo":{"full_name":"mallory/demo"}}}`),
+		"/api/v1/repos/alice/demo": func(w http.ResponseWriter, r *http.Request) {
+			reply(http.StatusOK, `{"name":"demo","clone_url":"http://`+r.Host+`/alice/demo.git"}`)(w, r)
+		},
+		"/alice/demo.git/": func(w http.ResponseWriter, r *http.Request) {
+			if _, password, _ := r.BasicAuth(); password != token {
+				w.Header().Set("WWW-Authenticate", "Basic")
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			backend.ServeHTTP(w, r)
+		},
+	}
+	t.Setenv(envHost, testServer(t, routes))
+	t.Setenv(envToken, token)
+	mustGit := func(args ...string) string {
+		t.Helper()
+		out, err := git(t.Context(), args...)
+		require.NoError(t, err)
+		return out
+	}
+
+	bare, seed := filepath.Join(dir, "alice", "demo.git"), filepath.Join(dir, "seed")
+	mustGit("init", "-q", "--bare", "-b", "main", bare)
+	mustGit("init", "-q", "-b", "main", seed)
+	mustGit("-C", seed, "commit", "-q", "--allow-empty", "-m", "base")
+	mustGit("-C", seed, "push", "-q", bare, "main")
+	mustGit("-C", seed, "commit", "-q", "--allow-empty", "-m", "feature")
+	mustGit("-C", seed, "push", "-q", bare, "HEAD:refs/heads/feature", "HEAD:refs/pull/8/head")
+	feature := mustGit("-C", seed, "rev-parse", "HEAD")
+
+	clone := filepath.Join(dir, "demo")
+	require.Equal(t, exitOK, run(t.Context(), []string{name, "clone", "alice/demo", clone}))
+	config, err := os.ReadFile(filepath.Join(clone, ".git", "config"))
+	require.NoError(t, err)
+	assert.Contains(t, string(config), "git-credential")
+	assert.NotContains(t, string(config), token)
+
+	t.Chdir(clone)
+	require.NoError(t, os.WriteFile("notes.txt", []byte("unsaved"), 0o600))
+	require.Equal(t, exitOK, run(t.Context(), []string{name, "pr", "checkout", "7", "--worktree"}))
+	assert.Equal(t, feature, mustGit("-C", filepath.Join(dir, "demo-pr-7"), "rev-parse", "HEAD"))
+	assert.Equal(t, "origin/feature", mustGit("-C", filepath.Join(dir, "demo-pr-7"), "rev-parse", "--abbrev-ref", "@{upstream}"))
+	require.Equal(t, exitOK, run(t.Context(), []string{name, "pr", "checkout", "8", filepath.Join(dir, "fork"), "--worktree"}))
+	assert.Equal(t, "pr/8", mustGit("-C", filepath.Join(dir, "fork"), "branch", "--show-current"))
+	assert.Equal(t, exitError1, run(t.Context(), []string{name, "pr", "checkout", "7", "--worktree"}), "an existing directory is refused")
+	assert.Equal(t, "main", currentBranch(t.Context()))
+	assert.FileExists(t, "notes.txt")
 }

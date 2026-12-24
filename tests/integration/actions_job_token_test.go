@@ -189,6 +189,30 @@ func TestActionsJobTokenPermissiveAccess(t *testing.T) {
 					assertRespCodeForSuccess(t, resp, tt.expectGitAccess == perm.AccessModeWrite)
 				})
 
+				t.Run("SecurityEvents", func(t *testing.T) {
+					ceiling := util.Iif(repoActionsCfg.OverrideOwnerConfig, tt.repoMaxPerms, tt.ownerMaxPerms)
+					mayUpload := !tt.isFork && (ceiling == nil || ceiling[unit_model.TypeCode] == perm.AccessModeWrite)
+					upload := func(allowed bool) {
+						t.Helper()
+						req := NewRequestWithJSON(t, "PUT", "/api/v1/repos/"+repo.FullName()+"/code-scanning/analysis", structs.UploadSARIFActionOption{CommitOID: "x", Ref: "refs/heads/master", SARIF: "x"})
+						resp := MakeRequest(t, req.AddTokenAuth(task.Token), NoExpectedStatus)
+						assert.Equal(t, allowed, resp.Code == http.StatusUnprocessableEntity, resp.Code) // it got as far as the broken file
+					}
+					declared := task.Job.TokenPermissions
+					readOnly := repo_model.MakeActionsTokenPermissions(perm.AccessModeNone)
+					readOnly.UnitAccessModes[unit_model.TypeCode] = perm.AccessModeRead
+					for _, granted := range []bool{false, true} {
+						readOnly.SecurityEvents = granted
+						task.Job.TokenPermissions = &readOnly
+						_, err := db.GetEngine(t.Context()).ID(task.Job.ID).Cols("token_permissions").Update(task.Job)
+						require.NoError(t, err)
+						upload(granted && mayUpload)
+					}
+					task.Job.TokenPermissions = declared
+					_, err := db.GetEngine(t.Context()).ID(task.Job.ID).Cols("token_permissions").Nullable("token_permissions").Update(task.Job)
+					require.NoError(t, err)
+				})
+
 				t.Run("NoOtherPermissions", func(t *testing.T) {
 					req := NewRequest(t, "DELETE", "/api/v1/repos/"+repo.FullName()).AddTokenAuth(task.Token)
 					resp := MakeRequest(t, req, NoExpectedStatus)

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"sync"
 	"testing"
 
 	auth_model "gitea.dev/models/auth"
@@ -18,6 +19,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/json"
 	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/util"
 	repo_service "gitea.dev/services/repository"
 	"gitea.dev/tests"
 
@@ -120,12 +122,32 @@ func TestIssueFieldsEverywhere(t *testing.T) {
 	assert.Empty(t, results[1].Cells[col])
 	results = table(owner, "title", "Renamed in table", http.StatusOK, map[string]any{"index": 1, "expected": "wrong title"})
 	assert.True(t, results[0].Conflict)
+	// several people save the same cell at once, one wins and the others hear about it
+	const editors = 4
+	saved := make(chan bool, editors)
+	var wg sync.WaitGroup
+	for i := range editors {
+		wg.Go(func() {
+			res := table(loginUser(t, "user2"), "priority", strconv.Itoa(i+1), http.StatusOK, map[string]any{"index": 4, "expected": "0"})
+			saved <- len(res) == 1 && !res[0].Conflict && res[0].Error == ""
+		})
+	}
+	wg.Wait()
+	close(saved)
+	winners := 0
+	for ok := range saved {
+		winners += util.Iif(ok, 1, 0)
+	}
+	assert.Equal(t, 1, winners)
 	table(reader, col, "1", http.StatusForbidden, map[string]any{"index": 1, "expected": "5"})
 
 	page := owner.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/user2/repo1/issues?layout=table&columns=title,%s&field.%d=doing", col, stage.ID)), http.StatusOK).Body.String()
 	assert.Contains(t, page, `id="issue-table"`)
 	assert.Contains(t, page, "issue1")
 	assert.NotContains(t, page, "issue5", "the field filter applies to the table")
+	owner.MakeRequest(t, NewRequestWithValues(t, "POST", "/user2/repo1/issues/views", map[string]string{"name": "Closed table", "query": "state=closed&layout=table"}), http.StatusSeeOther)
+	link, _ := NewHTMLParser(t, owner.MakeRequest(t, NewRequest(t, "GET", "/user2/repo1/issues"), http.StatusOK).Body).doc.Find(".task-saved-view-pill a").Attr("href")
+	assert.Equal(t, "/user2/repo1/issues?state=closed&layout=table", link)
 	sorted := owner.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/user2/repo1/issues?sort=field-%d-desc", number.ID)), http.StatusOK).Body.String()
 	assert.Contains(t, sorted, "issue1")
 

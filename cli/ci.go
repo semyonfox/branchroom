@@ -59,6 +59,9 @@ func ciCommand() *cli.Command {
 					}
 					q := url.Values{"limit": {strconv.Itoa(cmd.Int("limit"))}}
 					if branch := cmp.Or(cmd.String("branch"), currentBranch(ctx)); branch != "" && !cmd.Bool("all") {
+						if repo, err = c.branchRepo(ctx, repo, branch); err != nil {
+							return err
+						}
 						q.Set("branch", branch)
 					}
 					if sha := cmd.String("commit"); sha != "" {
@@ -111,6 +114,9 @@ func ciLogs(ctx context.Context, cmd *cli.Command) error {
 		branch := currentBranch(ctx)
 		if branch == "" {
 			return usageErrorf("give the run ID from `%s ci list`", name)
+		}
+		if repo, err = c.branchRepo(ctx, repo, branch); err != nil {
+			return err
 		}
 		var runs struct {
 			Runs []workflowRun `json:"workflow_runs"`

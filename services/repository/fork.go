@@ -57,6 +57,9 @@ type ForkRepoOptions struct {
 
 // ForkRepository forks a repository
 func ForkRepository(ctx context.Context, doer, owner *user_model.User, opts ForkRepoOptions) (*repo_model.Repository, error) {
+	if opts.BaseRepo.IsPrivateArea() {
+		return nil, errPrivateAreaStays
+	}
 	if err := opts.BaseRepo.LoadOwner(ctx); err != nil {
 		return nil, err
 	}

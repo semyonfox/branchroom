@@ -1,0 +1,26 @@
+storage: /verdaccio/storage
+
+uplinks:
+  npmjs:
+    url: https://registry.npmjs.org/
+
+# read only, nobody can sign up or publish
+auth:
+  htpasswd:
+    file: /verdaccio/storage/htpasswd
+    max_users: -1
+
+packages:
+  "**":
+    access: $all
+    publish: nobody
+    unpublish: nobody
+    proxy: npmjs
+
+web:
+  enable: false
+
+log:
+  type: stdout
+  format: pretty
+  level: warn

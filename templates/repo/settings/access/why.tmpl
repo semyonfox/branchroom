@@ -1,0 +1,72 @@
+{{template "repo/settings/layout_head" (dict "pageClass" "repository settings")}}
+<div class="repo-setting-content">
+	<h4 class="ui top attached header">{{ctx.Locale.Tr "repo.settings.access_why"}}</h4>
+	<div class="ui attached segment">
+		<form class="ui form" method="get" action="{{.Link}}">
+			<label for="access-why-user">{{ctx.Locale.Tr "repo.settings.access_why.desc"}}</label>
+			<div class="flex-text-block tw-mt-2">
+				<input id="access-why-user" name="user" value="{{.UserName}}" autocomplete="off" autocapitalize="off" spellcheck="false">
+				<button type="submit" class="ui primary button">{{ctx.Locale.Tr "repo.settings.access_why.check"}}</button>
+			</div>
+		</form>
+	</div>
+	{{if .PersonNotFound}}
+		<div class="ui attached segment" role="status">{{ctx.Locale.Tr "repo.settings.access_why.not_found"}}</div>
+	{{end}}
+	{{with .Explanation}}
+		{{$who := ctx.Locale.Tr "repo.settings.access_why.visitor"}}
+		{{if $.Person}}{{$who = $.Person.GetDisplayName}}{{end}}
+		<div class="ui attached segment" role="status">
+			<p>
+				<strong>
+					{{if .Mode}}
+						{{ctx.Locale.Tr "repo.settings.access_why.can" $who (ctx.Locale.Tr (printf "repo.settings.collaboration.%s" .Mode.ToString))}}
+					{{else}}
+						{{ctx.Locale.Tr "repo.settings.access_why.cannot" $who}}
+					{{end}}
+				</strong>
+			</p>
+			{{if .CannotSignIn}}<p>{{ctx.Locale.Tr "repo.settings.access_why.cannot_sign_in"}}</p>{{end}}
+			<h5>{{ctx.Locale.Tr "repo.settings.access_why.reasons"}}</h5>
+			<ul>
+				{{range .Reasons}}
+					{{$mode := ""}}
+					{{if .Mode}}{{$mode = ctx.Locale.Tr (printf "repo.settings.collaboration.%s" .Mode.ToString)}}{{end}}
+					<li data-reason="{{.Kind}}">
+						{{if eq .Kind "team"}}
+							{{ctx.Locale.Tr "repo.settings.access_why.reason.team" .TeamName $mode}}
+						{{else if eq .Kind "owner_team"}}
+							{{ctx.Locale.Tr "repo.settings.access_why.reason.owner_team" .TeamName}}
+						{{else if or (eq .Kind "collaborator") (eq .Kind "public") (eq .Kind "public_unit")}}
+							{{ctx.Locale.Tr (printf "repo.settings.access_why.reason.%s" .Kind) $mode}}
+						{{else}}
+							{{ctx.Locale.Tr (printf "repo.settings.access_why.reason.%s" .Kind)}}
+						{{end}}
+					</li>
+				{{end}}
+			</ul>
+			{{if .Units}}
+				<h5>{{ctx.Locale.Tr "repo.settings.access_why.parts"}}</h5>
+				<ul>
+					{{range .Units}}
+						<li>{{ctx.Locale.Tr .Unit.Unit.NameKey}}: {{ctx.Locale.Tr (printf "repo.settings.collaboration.%s" .Mode.ToString)}}</li>
+					{{end}}
+				</ul>
+			{{end}}
+			{{if $.ShowPrivateAreas}}
+				<h5>{{ctx.Locale.Tr "repo.settings.access_why.private_areas"}}</h5>
+				<ul>
+					{{range $.PrivateAreas}}
+						<li>
+							{{.ScopeName}}: {{.Action}}{{if .TeamName}}, {{ctx.Locale.Tr "admin.users.branchroom_via_team" .TeamName}}{{end}},
+							{{if .ExpiresUnix}}{{ctx.Locale.Tr "repo.settings.branchroom.expires"}} {{DateUtils.TimeSince .ExpiresUnix}}{{else}}{{ctx.Locale.Tr "repo.settings.branchroom.never_expires"}}{{end}}
+						</li>
+					{{else}}
+						<li>{{ctx.Locale.Tr "repo.settings.access_why.private_areas_none"}}</li>
+					{{end}}
+				</ul>
+			{{end}}
+		</div>
+	{{end}}
+</div>
+{{template "repo/settings/layout_footer" .}}

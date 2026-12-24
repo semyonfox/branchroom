@@ -8,6 +8,7 @@ import {initDashboardRepoList} from './features/dashboard.ts';
 import {initGlobalCopyToClipboardListener} from './modules/clipboard.ts';
 import {initCopyContent} from './features/copycontent.ts';
 import {initRepoGraphGit} from './features/repo-graph.ts';
+import {initRepoHistory} from './features/repo-history.ts';
 import {initHeatmap} from './features/heatmap.ts';
 import {initRepoMigration} from './features/repo-migration.ts';
 import {initRepoProjectsView} from './features/repo-projects.ts';
@@ -22,6 +23,7 @@ import {initRepoFileSearch} from './features/repo-findfile.ts';
 import {initMarkupContent} from './markup/content.ts';
 import {initRepoFileView} from './features/file-view.ts';
 import {initUserExternalLogins, initUserCheckAppUrl} from './features/user-auth.ts';
+import {initRepoPullConflicts} from './features/repo-pull-conflicts.ts';
 import {initRepoPullRequestReview, initRepoIssueFilterItemLabel} from './features/repo-issue.ts';
 import {initRepoEllipsisButton, initCommitStatuses, initAvatarStackPopup, initCommitFileHistoryFollowRename} from './features/repo-commit.ts';
 import {initRepoTopicBar} from './features/repo-home.ts';
@@ -139,6 +141,7 @@ const initPerformanceTracer = callInitFunctions([
   initRepoDiffCommitBranchesAndTags,
   initRepoEditor,
   initRepoGraphGit,
+  initRepoHistory,
   initRepoIssueContentHistory,
   initRepoIssueList,
   initRepoIssueFilterItemLabel,
@@ -146,6 +149,7 @@ const initPerformanceTracer = callInitFunctions([
   initRepoMigrationStatusChecker,
   initRepoProjectsView,
   initRepoPullRequestReview,
+  initRepoPullConflicts,
   initRepoReleaseNew,
   initRepoTopicBar,
   initRepoViewFileTree,

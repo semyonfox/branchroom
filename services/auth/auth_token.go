@@ -110,6 +110,18 @@ func CreateAuthTokenForUserID(ctx context.Context, userID int64) (*auth_model.Au
 	return t, token, nil
 }
 
+// RevokeAuthToken ends the remembered sign-in a cookie value stands for
+func RevokeAuthToken(ctx context.Context, value string) error {
+	_, err := CheckAuthToken(ctx, value)
+	if errors.Is(err, ErrAuthTokenInvalidFormat) || errors.Is(err, ErrAuthTokenExpired) || errors.Is(err, ErrAuthTokenInvalidHash) {
+		return nil
+	} else if err != nil && !errors.Is(err, ErrAuthTokenStale) { // a just rotated cookie still belongs to the browser signing out
+		return err
+	}
+	id, _, _ := strings.Cut(value, ":")
+	return auth_model.DeleteAuthTokenByID(ctx, id)
+}
+
 func generateTokenAndHash() (string, string) {
 	buf := util.CryptoRandomBytes(32)
 

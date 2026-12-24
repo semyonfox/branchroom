@@ -285,6 +285,11 @@ func DeleteRunnerGroup(ctx context.Context, group *ActionRunnerGroup) error {
 		if hasRunners {
 			return util.NewInvalidArgumentErrorf("the runner group still has runners")
 		}
+		if required, err := db.Exist[ActionRunnerRequirement](ctx, builder.Eq{"group_id": group.ID}); err != nil {
+			return err
+		} else if required {
+			return util.NewInvalidArgumentErrorf("repositories still require the runner group")
+		}
 		if err := db.DeleteBeans(ctx, &ActionRunnerGroup{ID: group.ID}, &ActionRunnerAccess{GroupID: group.ID}, &ActionRunnerToken{GroupID: group.ID}); err != nil {
 			return err
 		}

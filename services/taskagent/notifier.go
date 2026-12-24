@@ -44,8 +44,35 @@ func (*notifier) IssueChangeAssignee(ctx context.Context, doer *user_model.User,
 	if err != nil || run == nil || !run.Status.IsActive() {
 		return
 	}
-	if _, err := stop(ctx, run, branchroom_model.AgentRunCancelled, "unassigned by "+doer.Name); err != nil {
+	stopped, err := stop(ctx, run, branchroom_model.AgentRunCancelled, "unassigned by "+doer.Name)
+	if err != nil {
 		log.Error("cancel agent run %d: %v", run.ID, err)
+	}
+	if stopped {
+		recordStop(ctx, run, doer)
+	}
+}
+
+// IssueChangeStatus stops agents whose issue someone else closed. An agent may close its own issue and still report.
+func (*notifier) IssueChangeStatus(ctx context.Context, doer *user_model.User, _ string, issue *issues_model.Issue, _ *issues_model.Comment, isClosed bool) {
+	if issue.IsPull || !isClosed {
+		return
+	}
+	runs, err := branchroom_model.GetAgentRunsByIssue(ctx, issue.ID)
+	if err != nil {
+		log.Error("GetAgentRunsByIssue: %v", err)
+		return
+	}
+	for _, run := range runs {
+		if !run.Status.IsActive() {
+			continue
+		}
+		if agent, err := branchroom_model.GetTaskAgentByID(ctx, run.RepoID, run.AgentID); err == nil && agent.UserID == doer.ID {
+			continue
+		}
+		if _, err := stop(ctx, run, branchroom_model.AgentRunCancelled, "issue closed by "+doer.Name); err != nil {
+			log.Error("cancel agent run %d: %v", run.ID, err)
+		}
 	}
 }
 

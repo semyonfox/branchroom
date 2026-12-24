@@ -5,6 +5,11 @@
 				<p>{{ctx.Locale.Tr "admin.dashboard.new_version_hint" .RemoteVersion AppVer "https://blog.gitea.com"}}</p>
 			</div>
 		{{end}}
+		{{if .SetupOpen}}
+			<div class="ui info message">
+				<a href="{{AppSubUrl}}/-/admin/setup">{{ctx.Locale.Tr "admin.setup.banner"}}</a>
+			</div>
+		{{end}}
 		<h4 class="ui top attached header">
 			{{ctx.Locale.Tr "admin.dashboard.maintenance_operations"}}
 		</h4>

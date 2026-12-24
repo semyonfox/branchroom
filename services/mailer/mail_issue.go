@@ -83,6 +83,11 @@ func mailIssueCommentToParticipants(ctx context.Context, comment *mailComment, m
 		customWatchers = container.SetOf(ids...)
 	}
 
+	changesRequested, err := isChangeRequest(ctx, comment)
+	if err != nil {
+		return err
+	}
+
 	visited := make(container.Set[int64], len(unfiltered)+len(mentions)+1)
 
 	// muting the repository outranks every other source, including mentions
@@ -109,7 +114,7 @@ func mailIssueCommentToParticipants(ctx context.Context, comment *mailComment, m
 	}
 	visited.AddMultiple(ids...)
 
-	unfilteredUsers, err := user_model.GetMailableUsersByIDs(ctx, unfiltered, len(customWatchers) > 0)
+	unfilteredUsers, err := user_model.GetMailableUsersByIDs(ctx, unfiltered, len(customWatchers) > 0 || changesRequested)
 	if err != nil {
 		return err
 	}
@@ -126,6 +131,11 @@ func mailIssueCommentBatch(ctx context.Context, comment *mailComment, users []*u
 		checkUnit = unit.TypePullRequests
 	}
 
+	changesRequested, err := isChangeRequest(ctx, comment)
+	if err != nil {
+		return err
+	}
+
 	langMap := make(map[string][]*user_model.User)
 	for _, user := range users {
 		if !user.IsMailable() {
@@ -135,7 +145,8 @@ func mailIssueCommentBatch(ctx context.Context, comment *mailComment, users []*u
 		// user that don't have all mails enabled or users only get mail on mention or custom watch and this is neither ...
 		if !(user.EmailNotificationsPreference == user_model.EmailNotificationsEnabled ||
 			user.EmailNotificationsPreference == user_model.EmailNotificationsAndYourOwn ||
-			user.EmailNotificationsPreference == user_model.EmailNotificationsOnMention && (fromMention || customWatchers.Contains(user.ID))) {
+			user.EmailNotificationsPreference == user_model.EmailNotificationsOnMention && (fromMention || customWatchers.Contains(user.ID)) ||
+			user.EmailNotificationsPreference == user_model.EmailNotificationsNeedsYou && (fromMention || changesRequested && user.ID == comment.Issue.PosterID)) {
 			continue
 		}
 

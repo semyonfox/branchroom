@@ -5,6 +5,7 @@
 package setting
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -50,6 +51,7 @@ type AccessTokensPanel struct {
 	TokenAgents       map[int64]*api.AgentIdentity
 	ScopeCategories   []string
 	ScopePublicOnly   auth_model.AccessTokenScope
+	ScopeProposeOnly  auth_model.AccessTokenScope
 	Link              string
 	IsBot             bool
 	NewTokenValue     string
@@ -81,6 +83,7 @@ func NewAccessTokensPanel(ctx *context.Context, owner *user_model.User, link str
 		Tokens:            tokens,
 		ScopeCategories:   auth_model.GetAccessTokenCategories(),
 		ScopePublicOnly:   auth_model.AccessTokenScopePublicOnly,
+		ScopeProposeOnly:  auth_model.AccessTokenScopeProposeOnly,
 		Link:              link,
 		IsBot:             owner.IsTypeBot(),
 	}
@@ -191,10 +194,10 @@ func CreateAccessToken(ctx *context.Context, owner *user_model.User) {
 
 	if agent := ctx.FormString("agent"); agent != "" || ctx.FormString("task_url") != "" || ctx.FormString("sponsor") != "" || ctx.FormString("model") != "" || ctx.FormString("harness") != "" {
 		t.AgentIdentity = &api.AgentIdentity{Agent: agent, TaskURL: ctx.FormString("task_url"), Sponsor: ctx.FormString("sponsor"), Model: ctx.FormString("model"), Harness: ctx.FormString("harness"), ApprovesAsOwner: ctx.FormBool("approves_as_owner")}
-		if err := branchroom_model.PrepareTokenIdentity(ctx, owner.ID, t.AgentIdentity); err != nil {
-			ctx.JSONError(err.Error())
-			return
-		}
+	}
+	if err := errors.Join(branchroom_model.PrepareTokenIdentity(ctx, owner.ID, t.AgentIdentity), t.PrepareProposeOnly()); err != nil {
+		ctx.JSONError(err.Error())
+		return
 	}
 	if err := auth_model.NewAccessToken(ctx, t); err != nil {
 		ctx.ServerErrorAuto(err)

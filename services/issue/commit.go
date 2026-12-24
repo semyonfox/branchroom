@@ -163,6 +163,9 @@ func UpdateIssuesCommit(ctx context.Context, doer *user_model.User, repo *repo_m
 			} else {
 				refRepo = repo
 			}
+			if repo.IsPrivateArea() && refRepo.ID != repo.ID {
+				continue // a comment elsewhere would name the private work
+			}
 			if !repo_model.DoerTokenAllowsRepo(ctx, doer, refRepo) {
 				continue
 			}

@@ -45,7 +45,7 @@ func EditIssueTable(ctx *gitea_context.Context) {
 		return
 	}
 	var edit issueTableEdit
-	if err := json.NewDecoder(ctx.Req.Body).Decode(&edit); err != nil || len(edit.Rows) == 0 || len(edit.Rows) > 100 {
+	if err := json.NewDecoder(ctx.Req.Body).Decode(&edit); err != nil || len(edit.Rows) == 0 || len(edit.Rows) > issueTablePageSize {
 		ctx.JSONError("invalid table edit")
 		return
 	}
@@ -79,6 +79,12 @@ func EditIssueTable(ctx *gitea_context.Context) {
 			err = issue_service.SetIssueFields(ctx, issue, ctx.Doer, []issue_service.FieldInput{{Field: field, Value: edit.Value, Expected: &row.Expected}})
 		} else {
 			err = globallock.LockAndDo(ctx, issue_service.EditLockKey(issue.ID), func(lockCtx context.Context) error {
+				// read again, the copy from before the lock may miss an edit that just finished
+				issue, err := issues_model.GetIssueByIndex(lockCtx, ctx.Repo.Repository.ID, row.Index)
+				if err != nil {
+					return err
+				}
+				issue.Repo = ctx.Repo.Repository
 				return applyIssueTableEdit(lockCtx, ctx.Doer, issue, fields, edit.Column, row.Expected, edit.Value)
 			})
 		}

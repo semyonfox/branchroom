@@ -144,7 +144,11 @@ func processQueue(ctx context.Context, repoID int64, branch string) error {
 }
 
 func (s *queueState) dropStaleEntries(ctx context.Context) error {
-	disabled := s.rule == nil || !s.rule.RequireMergeQueue || !s.repo.AllowsPulls(ctx)
+	mode, err := repo_model.GetGitHubSyncMode(ctx, s.repo.ID)
+	if err != nil {
+		return err
+	}
+	disabled := s.rule == nil || !s.rule.RequireMergeQueue || !s.repo.AllowsPulls(ctx) || mode.OwnsMerges()
 	live := s.entries[:0]
 	for _, entry := range s.entries {
 		if err := entry.RestoreInterruptedMerge(ctx); err != nil {

@@ -12,6 +12,7 @@ import (
 	packages_model "gitea.dev/models/packages"
 	"gitea.dev/models/perm"
 	"gitea.dev/models/user"
+	"gitea.dev/modules/reqctx"
 	"gitea.dev/modules/structs"
 
 	"github.com/go-chi/chi/v5"
@@ -45,7 +46,7 @@ func TestTerraformAssignment(t *testing.T) {
 	publicOnlyOwner := &user.User{ID: owner.ID, IsActive: true, ExtDoerData: user.NewTokenExtDoerData(user.CredentialAccessToken, 1, "public-only,read:package")}
 	route := chi.NewRouteContext()
 	route.URLParams.Add("name", "new-state")
-	base := &Base{Req: httptest.NewRequestWithContext(std_ctx.WithValue(t.Context(), chi.RouteCtxKey, route), http.MethodPost, "/", nil)}
+	base := &Base{RequestContext: reqctx.NewRequestContextForTest(t), Req: httptest.NewRequestWithContext(std_ctx.WithValue(t.Context(), chi.RouteCtxKey, route), http.MethodPost, "/", nil)}
 	for _, testCase := range []struct {
 		name string
 		doer *user.User

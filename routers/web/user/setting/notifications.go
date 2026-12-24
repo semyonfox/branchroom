@@ -47,6 +47,7 @@ func NotificationsEmailPost(ctx *context.Context) {
 
 	preference := ctx.FormString("preference")
 	if !(preference == user_model.EmailNotificationsEnabled ||
+		preference == user_model.EmailNotificationsNeedsYou ||
 		preference == user_model.EmailNotificationsOnMention ||
 		preference == user_model.EmailNotificationsDisabled ||
 		preference == user_model.EmailNotificationsAndYourOwn) {

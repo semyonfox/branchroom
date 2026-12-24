@@ -57,7 +57,7 @@
 					{{if $root.PullFacts}}{{$facts := index $root.PullFacts $issue.ID}}{{if $facts.Trust}}
 						<span class="forge-pull-facts">
 							{{if $facts.Size}}<span class="forge-chip" data-tooltip-content="{{ctx.Locale.Tr "forge.pull.size_hint"}}">{{$facts.Size}}</span>{{end}}
-							<span class="forge-chip{{if eq $facts.Trust "first-time contributor"}} forge-chip-new{{end}}">{{$facts.Trust}}</span>
+							<span class="forge-chip{{if eq $facts.Trust "first-time contributor"}} forge-chip-new{{end}}">{{template "user/inbox/trust" $facts.Trust}}</span>
 						</span>
 					{{end}}{{end}}
 					{{if and $issue.PullRequest ($issue.PullRequest.InMergeQueue ctx)}}

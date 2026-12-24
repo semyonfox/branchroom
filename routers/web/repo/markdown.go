@@ -97,7 +97,7 @@ func WorkMarkdown(ctx *context.Context) {
 	var err error
 	switch ctx.PathParam("document") {
 	case "readiness":
-		doc, err = repo_markdown.Readiness(ctx, issue.PullRequest)
+		doc, err = repo_markdown.Readiness(ctx, ctx.Doer, issue.PullRequest)
 	case "diff":
 		doc, err = repo_markdown.Diff(ctx, issue.PullRequest)
 	case "stack":

@@ -8,6 +8,9 @@
 
 		</div>
 	</h4>
+	{{if .RunnerRequiredGroup}}
+	<div class="ui attached segment">{{ctx.Locale.Tr "actions.runners.groups.required_notice" .RunnerRequiredGroup}}</div>
+	{{end}}
 	<div class="ui attached segment">
 		{{$filterLink := QueryBuild "?" "q" .Keyword "sort" .SortType}}
 		{{range $filter := .RunnerFilters}}{{$filterLink = QueryBuild $filterLink $filter.Param $filter.Value}}{{end}}
@@ -102,7 +105,7 @@
 							{{if .Ephemeral}}<span class="ui label">{{ctx.Locale.Tr "actions.runners.ephemeral"}}</span>{{end}}
 						</td>
 						<td>{{.ID}}</td>
-						<td>{{if .Version}}{{.Version}}{{else}}{{ctx.Locale.Tr "unknown"}}{{end}}</td>
+						<td>{{if .Version}}{{.Version}}{{else}}{{ctx.Locale.Tr "unknown"}}{{end}}{{if .SharesCacheBetweenBranches}} <span class="tw-text-yellow" data-tooltip-content="{{ctx.Locale.Tr "actions.runners.version_shares_cache"}}">{{svg "octicon-alert"}}</span>{{end}}</td>
 						<td><span data-tooltip-content="{{.BelongsToOwnerName}}">{{.BelongsToOwnerType.LocaleString ctx.Locale}}</span></td>
 						<td>
 							<span class="flex-text-inline tw-flex-wrap">{{range .AgentLabels}}<span class="ui label">{{.}}</span>{{end}}</span>

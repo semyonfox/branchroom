@@ -20,9 +20,9 @@ Assigning the bot as someone with write access starts a run. The issue sidebar s
 | Working | The agent claimed its token |
 | Needs input | The agent is waiting for a person. Its token is revoked when the workflow ends. Answer on the issue and choose **Retry** |
 | Done, Failed | The agent reported a result, or the workflow ended |
-| Cancelled | Someone chose **Cancel** or unassigned the agent |
+| Cancelled | Someone chose **Cancel**, unassigned the agent or closed the issue |
 
-Each issue has one run per agent. Assigning it again while it runs does nothing. **Retry** starts a new attempt when the agent is still assigned, with a new token. Unassigning or cancelling revokes the token and cancels the workflow run.
+Each issue has one run per agent. Assigning it again while it runs does nothing. **Retry** starts a new attempt when the agent is still assigned, with a new token. Unassigning, cancelling or closing the issue revokes the token and cancels the workflow run. An agent that closes its own issue keeps running until it reports. From a terminal, use `cearta agent list`, `stop` and `retry` with the issue number.
 
 Disconnecting an agent or deleting its account removes its runs and revokes their tokens. Transferring the repository disconnects its agents.
 

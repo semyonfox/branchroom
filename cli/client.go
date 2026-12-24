@@ -78,6 +78,9 @@ func (e *apiError) Error() string {
 	return fmt.Sprintf("%s: %s (HTTP %d)", e.what, msg, e.Status)
 }
 
+// HTTPStatus lets the stack package tell failures apart
+func (e *apiError) HTTPStatus() int { return e.Status }
+
 func (e *apiError) exitCode() int {
 	switch e.Status {
 	case http.StatusUnauthorized:
@@ -159,32 +162,38 @@ func sameServer(target, serverURL string) bool {
 }
 
 func (c *client) send(ctx context.Context, method, path string, in, out any) error {
+	_, err := c.Request(ctx, method, path, in, out)
+	return err
+}
+
+// Request sends in as JSON, decodes the answer into out and returns the status
+func (c *client) Request(ctx context.Context, method, path string, in, out any) (int, error) {
 	var body io.Reader
 	if in != nil {
 		data, err := json.Marshal(in)
 		if err != nil {
-			return fmt.Errorf("send: %w", err)
+			return 0, fmt.Errorf("Request: %w", err)
 		}
 		body = bytes.NewReader(data)
 	}
 	resp, err := c.do(ctx, method, path, body, nil)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer resp.Body.Close()
 	if out == nil {
 		_, _ = io.Copy(io.Discard, resp.Body)
-		return nil
+		return resp.StatusCode, nil
 	}
 	if raw, ok := out.(*json.Value); ok {
 		data, err := io.ReadAll(resp.Body)
 		*raw = data
-		return err
+		return resp.StatusCode, err
 	}
 	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
-		return fmt.Errorf("unexpected response from %s %s: %w", method, path, err)
+		return 0, fmt.Errorf("unexpected response from %s %s: %w", method, path, err)
 	}
-	return nil
+	return resp.StatusCode, nil
 }
 
 func jsonBody(v any) io.Reader {

@@ -144,11 +144,11 @@ func GetActiveAgentRunsByActionRun(ctx context.Context, actionRunID int64) ([]*A
 	return runs, err
 }
 
-// UpdateAgentRun writes the columns when the run is still in one of the from states, and reports whether it did
+// UpdateAgentRun writes the columns when the same attempt is still in one of the from states, and reports whether it did
 func UpdateAgentRun(ctx context.Context, run *AgentRun, from []AgentRunStatus, cols ...string) (bool, error) {
 	sess := db.GetEngine(ctx).ID(run.ID).Cols(append(cols, "updated_unix")...)
 	if len(from) > 0 {
-		sess = sess.In("status", from)
+		sess = sess.In("status", from).And("attempt = ?", run.Attempt)
 	}
 	affected, err := sess.Update(run)
 	if err != nil {

@@ -568,13 +568,13 @@ func SearchRepositoryCondition(opts SearchRepoOptions) builder.Cond {
 // SearchRepository returns repositories based on search options,
 // it returns results in given range and number of total results.
 func SearchRepository(ctx context.Context, opts SearchRepoOptions) (RepositoryList, int64, error) {
-	cond := SearchRepositoryCondition(opts)
+	cond := SearchRepositoryCondition(opts).And(notPrivateAreaCond())
 	return SearchRepositoryByCondition(ctx, opts, cond, true)
 }
 
 // CountRepository counts repositories based on search options,
 func CountRepository(ctx context.Context, opts SearchRepoOptions) (int64, error) {
-	return db.GetEngine(ctx).Where(SearchRepositoryCondition(opts)).Count(new(Repository))
+	return db.GetEngine(ctx).Where(SearchRepositoryCondition(opts).And(notPrivateAreaCond())).Count(new(Repository))
 }
 
 // SearchRepositoryByCondition search repositories by condition
@@ -722,7 +722,7 @@ func AccessibleRepositoryCondition(user *user_model.User, unitType unit.Type) bu
 			cond = userAllPublicRepoCond(cond, orgVisibilityLimit)
 		}
 	}
-	return cond.And(DoerTokenRepoCond(user), unitCond)
+	return limitPrivateAreas(user, cond).And(DoerTokenRepoCond(user), unitCond)
 }
 
 // UnitReadableRepositoryCondition extends AccessibleRepositoryCondition with the repositories

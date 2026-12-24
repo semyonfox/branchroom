@@ -233,7 +233,7 @@ func (opts *PackageFileSearchOptions) toConds() builder.Cond {
 // SearchFiles gets all files of packages matching the search options
 func SearchFiles(ctx context.Context, opts *PackageFileSearchOptions) ([]*PackageFile, int64, error) {
 	sess := db.GetEngine(ctx).
-		Where(opts.toConds())
+		Where(opts.toConds().And(visibleFilesCond(ctx)))
 
 	if opts.Paginator != nil {
 		db.SetSessionPagination(sess, opts)
@@ -246,7 +246,7 @@ func SearchFiles(ctx context.Context, opts *PackageFileSearchOptions) ([]*Packag
 
 // HasFiles tests if there are files of packages matching the search options
 func HasFiles(ctx context.Context, opts *PackageFileSearchOptions) (bool, error) {
-	return db.Exist[PackageFile](ctx, opts.toConds())
+	return db.Exist[PackageFile](ctx, opts.toConds().And(visibleFilesCond(ctx)))
 }
 
 // CalculateFileSize sums up all blob sizes matching the search options.
@@ -254,7 +254,7 @@ func HasFiles(ctx context.Context, opts *PackageFileSearchOptions) (bool, error)
 func CalculateFileSize(ctx context.Context, opts *PackageFileSearchOptions) (int64, error) {
 	return db.GetEngine(ctx).
 		Table("package_file").
-		Where(opts.toConds()).
+		Where(opts.toConds().And(visibleFilesCond(ctx))).
 		Join("INNER", "package_blob", "package_blob.id = package_file.blob_id").
 		SumInt(new(PackageBlob), "size")
 }

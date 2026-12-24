@@ -86,6 +86,8 @@ func NewComment(ctx *context.Context) {
 					} else {
 						ctx.Flash.Error(ctx.Tr("repo.issues.dependency.issue_close_blocked"))
 					}
+				} else {
+					ctx.FlashErrorAuto(err)
 				}
 			} else {
 				if err := stopTimerIfAvailable(ctx, ctx.Doer, issue); err != nil {

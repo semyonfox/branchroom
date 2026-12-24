@@ -1,0 +1,48 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository view issue pull files diff">
+	{{template "repo/header" .}}
+	<div class="ui container fluid padded">
+		{{template "repo/issue/view_title" .}}
+		{{template "repo/pulls/tab_menu" .}}
+		<a class="flex-text-inline tw-mb-3" href="{{.Issue.Link}}/files">{{svg "octicon-arrow-left"}} {{ctx.Locale.Tr "repo.pulls.unchanged_file.back"}}</a>
+		<form class="ui form ignore-dirty" method="get" action="{{.Issue.Link}}/files/unchanged">
+			<label for="unchanged-file-path">{{ctx.Locale.Tr "repo.pulls.unchanged_file.path"}}</label>
+			<div class="ui fluid action input tw-my-2">
+				<input id="unchanged-file-path" name="path" value="{{.UnchangedPath}}" required spellcheck="false" autocomplete="off" aria-describedby="unchanged-file-help" {{if not .Diff}}autofocus{{end}}>
+				<button class="ui primary button">{{ctx.Locale.Tr "repo.pulls.unchanged_file.open"}}</button>
+			</div>
+			<p class="help" id="unchanged-file-help">{{ctx.Locale.Tr "repo.pulls.unchanged_file.help"}}</p>
+		</form>
+		{{if .UnchangedFileNotShown}}
+			<div class="ui warning message">{{ctx.Locale.Tr "repo.pulls.unchanged_file.not_shown" .UnchangedPath}}</div>
+		{{else if .NoUnchangedFileMatches}}
+			<div class="ui warning message">{{ctx.Locale.Tr "repo.pulls.unchanged_file.no_match" .UnchangedPath}}</div>
+		{{else if .UnchangedFileMatches}}
+			<ul class="tw-list-none tw-p-0">
+				{{range .UnchangedFileMatches}}
+					<li class="tw-py-1"><a class="tw-font-mono tw-break-anywhere" href="{{$.Issue.Link}}/files/unchanged?path={{QueryEscape .}}">{{.}}</a></li>
+				{{end}}
+			</ul>
+		{{else if .Diff}}
+			{{$file := index .Diff.Files 0}}
+			<div id="diff-file-boxes">
+				<div class="diff-file-box file-content {{TabSizeClass $.Editorconfig $file.Name}}" id="diff-{{$file.NameHash}}">
+					<div class="diff-file-header ui top attached header">
+						<a class="muted file-link tw-font-mono tw-break-anywhere" href="{{.RepoLink}}/src/commit/{{.AfterCommitID}}/{{PathEscapeSegments $file.Name}}">{{$file.Name}}</a>
+					</div>
+					<div class="diff-file-body unicode-escaped ui attached unstackable table segment">
+						<div class="file-body file-code code-diff code-diff-unified">
+							<table class="chroma" data-paste-markdown-skip data-new-comment-url="{{.Issue.Link}}/files/reviews/new_comment" data-path="{{$file.Name}}">
+								{{template "repo/diff/section_unified" dict "file" $file}}
+							</table>
+						</div>
+					</div>
+				</div>
+			</div>
+			{{if not .Repository.IsArchived}}{{template "repo/diff/comment_editor_template" .}}{{end}}
+			{{template "repo/issue/view_content/reference_issue_dialog" .}}
+			{{template "shared/user/block_user_dialog" .}}
+		{{end}}
+	</div>
+</div>
+{{template "base/footer" .}}

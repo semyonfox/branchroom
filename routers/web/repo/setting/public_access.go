@@ -7,12 +7,15 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 
+	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/perm"
 	"gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/templates"
+	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
 )
 
@@ -137,6 +140,7 @@ func PublicAccess(ctx *context.Context) {
 
 func PublicAccessPost(ctx *context.Context) {
 	accesses := repoUnitPublicAccesses(ctx)
+	var changes []string
 	for _, ua := range accesses {
 		formVal := ctx.FormString(ua.FormKey)
 		parsed := parsePublicAccessMode(formVal, ua.PublicAccessTypes)
@@ -150,6 +154,16 @@ func PublicAccessPost(ctx *context.Context) {
 			ctx.ServerErrorAuto(err)
 			return
 		}
+		access := paNotSet
+		if parsed.AnonymousAccessMode != perm.AccessModeNone || parsed.EveryoneAccessMode != perm.AccessModeNone {
+			access = formVal
+		}
+		if access != ua.UnitPublicAccess {
+			changes = append(changes, strings.TrimPrefix(unit.Units[ua.UnitType].NameKey, "repo.")+" "+access)
+		}
+	}
+	if len(changes) > 0 {
+		audit.Record(ctx, audit_model.RepositoryPublicAccess, ctx.Repo.Repository, "access", strings.Join(changes, ", "))
 	}
 	ctx.Flash.Success(ctx.Tr("repo.settings.update_settings_success"))
 	ctx.Redirect(ctx.Repo.Repository.Link() + "/settings/public_access")

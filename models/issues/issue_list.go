@@ -476,7 +476,7 @@ func (issues IssueList) LoadAttributes(ctx context.Context) error {
 		return fmt.Errorf("issue.loadAttributes: loadTotalTrackedTimes: %w", err)
 	}
 
-	return nil
+	return issues.LoadQuestions(ctx)
 }
 
 // LoadComments loads comments

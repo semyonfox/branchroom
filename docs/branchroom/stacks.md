@@ -26,7 +26,7 @@ Add `--dry-run` to any command to see what it would push, open or retarget witho
 
 ## Merge and carry on
 
-Merge the bottom pull request on the web, or run `cearta stack merge`. It merges at the head and target the server shows, so the merge fails if someone pushed since. Pass `--style squash` or another style, or leave it out for the repository default.
+Merge the bottom pull request on the web, or run `cearta stack merge`. It merges at the head and target the server shows, so the merge fails if someone pushed since. Pass `--style squash` or another style, or leave it out for the repository default. If the target branch has a merge queue, the pull request joins it. Wait until it has landed before the next step.
 
 Then run:
 

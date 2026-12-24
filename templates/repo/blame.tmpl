@@ -23,6 +23,7 @@
 				{{end}}
 				<a class="ui tiny button" href="{{.RepoLink}}/src/{{.RefTypeNameSubURL}}/{{.TreePath | PathEscapeSegments}}">{{ctx.Locale.Tr "repo.normal_view"}}</a>
 				<a class="ui tiny button" href="{{.RepoLink}}/commits/{{.RefTypeNameSubURL}}/{{.TreePath | PathEscapeSegments}}">{{ctx.Locale.Tr "repo.file_history"}}</a>
+				<a class="ui tiny button" href="{{.RepoLink}}/graph?file={{QueryEscape .TreePath}}">{{ctx.Locale.Tr "repo.commit_graph"}}</a>
 				{{if .EscapeStatus.Escaped}}
 					<button type="button" class="ui tiny button unescape-button">{{ctx.Locale.Tr "repo.unescape_control_characters"}}</button>
 					<button type="button" class="ui tiny button escape-button tw-hidden">{{ctx.Locale.Tr "repo.escape_control_characters"}}</button>
@@ -53,6 +54,7 @@
 										<div class="blame-message muted-links" title="{{$title}}">
 											{{ctx.RenderUtils.RenderCommitMessageLinkSubject $title $row.CommitURL $.Repository}}
 										</div>
+										{{if and $row.Sha $.CommitOrigins}}<div class="tw-mx-1">{{template "repo/commit_origin" dict "Origin" (index $.CommitOrigins $row.Sha) "RepoLink" $.RepoLink "IconOnly" true}}</div>{{end}}
 										<div class="blame-time not-mobile">
 											{{$row.CommitSince}}
 										</div>

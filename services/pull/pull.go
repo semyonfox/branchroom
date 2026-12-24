@@ -14,6 +14,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
 	issues_model "gitea.dev/models/issues"
@@ -34,6 +35,7 @@ import (
 	"gitea.dev/modules/optional"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
+	"gitea.dev/services/audit"
 	git_service "gitea.dev/services/git"
 	issue_service "gitea.dev/services/issue"
 	notify_service "gitea.dev/services/notify"
@@ -82,8 +84,7 @@ func NewPullRequest(ctx context.Context, basePerm access_model.Permission, opts 
 		return util.ErrorWrapTranslatable(user_model.ErrBlockedUser, "repo.creation_blocked_by_assignee")
 	}
 
-	restriction := repo.MustGetUnit(ctx, unit.TypePullRequests).PullRequestsConfig().CreationRestriction
-	err := issue_service.CheckCreationRestriction(basePerm, unit.TypePullRequests, restriction)
+	err := issue_service.CheckPullOpener(ctx, repo, basePerm, issue.Poster)
 	if err != nil {
 		return err
 	}
@@ -300,6 +301,9 @@ func ChangeTargetBranch(ctx context.Context, pr *issues_model.PullRequest, doer 
 	// Current target branch is already the same
 	if pr.BaseBranch == targetBranch {
 		return nil
+	}
+	if err := repo_model.CheckLocalMergeAllowed(ctx, pr.BaseRepoID); err != nil {
+		return err
 	}
 
 	if pr.Issue.IsClosed {
@@ -577,6 +581,7 @@ func RemoveScheduledAutoMerge(ctx context.Context, doer *user_model.User, pull *
 		} else if n == 0 {
 			return nil
 		}
+		audit.RecordPullRequest(ctx, doer, audit_model.PullRequestAutoMergeCancel, pull)
 		_, err := issues_model.CreatePullRequestComment(ctx, issues_model.CommentTypePRUnScheduledToAutoMerge, pull, doer, reason)
 		return err
 	})

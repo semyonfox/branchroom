@@ -61,9 +61,7 @@
 								{{svg "octicon-pin" 13 "tw-text-blue"}}
 							{{end}}
 							{{$reason := index $.NotificationReasonByID $one.ID}}
-							{{if ne (print $reason) "subscribed"}}
-								<span class="tw-text-text-light-2">{{ctx.Locale.Tr (print "notification.reason." $reason)}}</span>
-							{{end}}
+							<span class="tw-text-text-light-2">{{ctx.Locale.Tr (print "notification.reason." $reason)}}</span>
 						</div>
 						<div class="tw-text-16 tw-py-0.5">
 							{{if $one.Issue}}

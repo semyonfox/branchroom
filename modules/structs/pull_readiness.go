@@ -19,8 +19,11 @@ type PullRequestReadiness struct {
 	RequiredChecks []string        `json:"required_checks"`
 	Checks         []*CommitStatus `json:"checks"`
 	// any of closed, draft, mergeability_checking, conflict, checks_failing, checks_pending, changes_requested,
-	// approvals_missing, review_requests_pending, code_owner_reviews_missing, branch_outdated, protected_files_changed and dependencies_open
+	// approvals_missing, review_requests_pending, code_owner_reviews_missing, branch_outdated, path_reviews_missing, protected_files_changed, dependencies_open,
+	// github_in_charge, github_merge_pending, github_not_ready and private_publish
 	Blockers []string `json:"blockers"`
+	// one sentence saying where the pull request stands, the same one the web page, inbox and client show
+	StatusLine string `json:"status_line"`
 	// true when nothing blocks the merge. merge permission is checked separately when merging
 	Ready bool `json:"ready"`
 	// changes whenever the head, target branch, a check, a review or the conversation does. also sent as the ETag

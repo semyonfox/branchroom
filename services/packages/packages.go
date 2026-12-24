@@ -469,6 +469,13 @@ func CheckSizeQuotaExceeded(ctx context.Context, doer, owner *user_model.User, p
 // GetOrCreateInternalPackageVersion gets or creates an internal package
 // Some package types need such internal packages for housekeeping.
 func GetOrCreateInternalPackageVersion(ctx context.Context, ownerID int64, packageType packages_model.Type, name, version string) (*packages_model.PackageVersion, error) {
+	// the prebuilt index of these registries names every package, so it can't be shown to someone who may only read some
+	if hidden, err := packages_model.HasHiddenPackages(ctx, ownerID, packageType); err != nil {
+		return nil, err
+	} else if hidden {
+		return nil, packages_model.ErrPackageNotExist
+	}
+
 	var pv *packages_model.PackageVersion
 
 	return pv, db.WithTx(ctx, func(ctx context.Context) error {

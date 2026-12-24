@@ -20,6 +20,8 @@ import (
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/translation"
+
+	"go.yaml.in/yaml/v4"
 )
 
 // CompatibilityStatus says whether a workflow runs as it is, runs once changed, or never runs here
@@ -68,7 +70,8 @@ func (w *WorkflowCompatibility) add(status CompatibilityStatus, job, code string
 
 // githubOnlyActions call GitHub APIs Cearta does not have
 var githubOnlyActions = map[string]string{
-	"github/codeql-action":             "code scanning",
+	"github/codeql-action/init":        "CodeQL",
+	"github/codeql-action/analyze":     "CodeQL",
 	"actions/deploy-pages":             "Pages",
 	"actions/configure-pages":          "Pages",
 	"actions/dependency-review-action": "dependency graph",
@@ -81,6 +84,8 @@ type compatibilityChecker struct {
 	runners *RunnersForRepo
 	secrets container.Set[string]
 	config  *repo_model.ActionsConfig
+
+	environments container.Set[string]
 }
 
 // CheckWorkflowCompatibility lists what the workflows of the commit need to run here, every folder of WORKFLOW_DIRS included
@@ -90,7 +95,7 @@ func CheckWorkflowCompatibility(ctx context.Context, repo *repo_model.Repository
 	if checker.runners, err = FindRunnersForRepo(ctx, repo.ID, repo.OwnerID); err != nil {
 		return "", nil, err
 	}
-	if checker.secrets, err = availableSecretNames(ctx, repo); err != nil {
+	if err := checker.loadSecretsAndEnvironments(ctx); err != nil {
 		return "", nil, err
 	}
 	if actionsUnit, err := repo.GetUnit(ctx, unit.TypeActions); err == nil {
@@ -127,31 +132,33 @@ func CheckWorkflowCompatibility(ctx context.Context, repo *repo_model.Repository
 	return readDir, result, nil
 }
 
-func availableSecretNames(ctx context.Context, repo *repo_model.Repository) (container.Set[string], error) {
-	names := container.SetOf("GITHUB_TOKEN", "GITEA_TOKEN")
-	for _, scope := range []actions_model.BelongingScope{actions_model.BelongingScopeOwner(repo.OwnerID), actions_model.BelongingScopeRepo(repo.ID)} {
+func (c *compatibilityChecker) loadSecretsAndEnvironments(ctx context.Context) error {
+	c.environments = make(container.Set[string])
+	c.secrets = container.SetOf("GITHUB_TOKEN", "GITEA_TOKEN")
+	for _, scope := range []actions_model.BelongingScope{actions_model.BelongingScopeOwner(c.repo.OwnerID), actions_model.BelongingScopeRepo(c.repo.ID)} {
 		secrets, err := db.Find[secret_model.Secret](ctx, secret_model.FindSecretsOptions{BelongingScope: scope})
 		if err != nil {
-			return nil, err
+			return err
 		}
 		for _, secret := range secrets {
-			names.Add(secret.Name)
+			c.secrets.Add(secret.Name)
 		}
 	}
-	envs, err := actions_model.FindEnvironments(ctx, repo.ID)
+	envs, err := actions_model.FindEnvironments(ctx, c.repo.ID)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	for _, env := range envs {
+		c.environments.Add(env.Name)
 		values, err := actions_model.EnvironmentValueNames(ctx, env)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		for _, value := range values {
-			names.Add(value.Name)
+			c.secrets.Add(value.Name)
 		}
 	}
-	return names, nil
+	return nil
 }
 
 func (c *compatibilityChecker) check(ctx context.Context, w *WorkflowCompatibility, entryName string, content []byte) {
@@ -162,6 +169,13 @@ func (c *compatibilityChecker) check(ctx context.Context, w *WorkflowCompatibili
 	}
 	workflow, err := jobparser.ReadWorkflow(content)
 	if err != nil {
+		w.add(CompatibilityUnsupported, "", "invalid", err.Error())
+		return
+	}
+	var environmentJobs struct {
+		Jobs map[string]*jobparser.Job `yaml:"jobs"` // the workflow model above drops the environment
+	}
+	if err := yaml.Unmarshal(content, &environmentJobs); err != nil {
 		w.add(CompatibilityUnsupported, "", "invalid", err.Error())
 		return
 	}
@@ -214,9 +228,25 @@ func (c *compatibilityChecker) check(ctx context.Context, w *WorkflowCompatibili
 				}
 			case RunnerMatchOffline:
 				w.add(CompatibilityNeedsChanges, id, "runner_offline", display)
+			case RunnerMatchDisabled:
+				w.add(CompatibilityNeedsChanges, id, "runner_disabled", display)
 			case RunnerMatchNoLabel:
 				w.add(CompatibilityNeedsChanges, id, "runner_label", display)
+			case RunnerMatchWrongGroup:
+				w.add(CompatibilityNeedsChanges, id, "runner_group", group)
+			case RunnerMatchNotRequired:
+				if !reportedNoRunner {
+					w.add(CompatibilityNeedsChanges, "", "runner_required_group")
+					reportedNoRunner = true
+				}
 			}
+		} else {
+			w.add(CompatibilityNeedsChanges, id, "runner_dynamic")
+		}
+		if envJob := environmentJobs.Jobs[id]; envJob == nil {
+			continue
+		} else if name := envJob.EnvironmentName(); name != "" && !strings.Contains(name, "${{") && !c.environments.Contains(strings.ToLower(name)) {
+			w.add(CompatibilityNeedsChanges, id, "environment_missing", name)
 		}
 		for _, step := range job.Steps {
 			c.checkStep(w, id, step.Uses, step.With)

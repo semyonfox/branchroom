@@ -1,0 +1,12 @@
+{{/* Origin: *repository.CommitOrigin, can be nil. RepoLink. IconOnly */}}
+{{- with .Origin -}}
+	{{- $title := ctx.Locale.Tr "repo.commit_origin.pushed" .Agent -}}
+	{{- if .PullIndex}}{{$title = ctx.Locale.Tr "repo.commit_origin.pull" .Agent .PullIndex}}{{end -}}
+	{{- $link := .TaskURL -}}
+	{{- if and .PullIndex (not $link)}}{{$link = printf "%s/pulls/%d" $.RepoLink .PullIndex}}{{end -}}
+	{{- if $link -}}
+		<a class="commit-origin flex-text-inline" href="{{$link}}" rel="nofollow noreferrer" aria-label="{{$title}}" data-tooltip-content="{{$title}}. {{if .TaskURL}}{{ctx.Locale.Tr "repo.commit_origin.open_task"}}{{else}}{{ctx.Locale.Tr "repo.commit_origin.open_pull"}}{{end}}">{{svg "octicon-agent" 14}}{{if not $.IconOnly}}<span class="gt-ellipsis">{{.Agent}}</span>{{end}}</a>
+	{{- else -}}
+		<span class="commit-origin flex-text-inline" role="img" aria-label="{{$title}}" data-tooltip-content="{{$title}}">{{svg "octicon-agent" 14}}{{if not $.IconOnly}}<span class="gt-ellipsis">{{.Agent}}</span>{{end}}</span>
+	{{- end -}}
+{{- end -}}

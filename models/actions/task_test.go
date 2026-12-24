@@ -479,6 +479,7 @@ func TestCreateTaskForRunnerRechecksRunnerScopeAtClaim(t *testing.T) {
 	require.NoError(t, err)
 	access := &ActionRunnerAccess{GroupID: group.ID, RepoID: job.RepoID}
 	require.NoError(t, db.Insert(t.Context(), access))
+	require.NoError(t, SetReposRequiringRunnerGroup(t.Context(), group, []int64{job.RepoID}))
 	runner := &ActionRunner{UUID: "owner-scoped", OwnerID: repoOwner, GroupID: group.ID, AgentLabels: []string{"ubuntu-latest"}, TokenHash: "owner-scoped"}
 	require.NoError(t, db.Insert(t.Context(), runner))
 
@@ -495,6 +496,7 @@ func TestCreateTaskForRunnerRechecksRunnerScopeAtClaim(t *testing.T) {
 		{"UPDATE action_runner SET deleted = ? WHERE id = ?", timeutil.TimeStampNow(), nil, runner.ID},
 		{"UPDATE action_runner_access SET repo_id = ? WHERE id = ?", int64(2), job.RepoID, access.ID},
 		{"UPDATE action_runner SET group_id = ? WHERE id = ?", int64(0), group.ID, runner.ID},
+		{"UPDATE branchroom_runner_requirement SET group_id = ? WHERE repo_id = ?", group.ID + 1, group.ID, job.RepoID},
 	} {
 		set := func(value any) {
 			_, err := db.Exec(t.Context(), change.query, value, change.id)
@@ -532,6 +534,45 @@ func (h *beforeTaskClaim) BeforeProcess(c *contexts.ContextHook) (context.Contex
 }
 
 func (*beforeTaskClaim) AfterProcess(_c *contexts.ContextHook) error { return nil }
+
+func TestRequiredRunnerGroup(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+
+	job := &ActionRunJob{RepoID: 1, RunsOn: []string{"ubuntu-latest"}}
+	insertWaitingJob(t, job)
+	repoOwner := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: job.RepoID}).OwnerID
+	newGroup := func(ownerID int64, name string) *ActionRunnerGroup {
+		group, err := CreateRunnerGroup(t.Context(), ownerID, name)
+		require.NoError(t, err)
+		return group
+	}
+	siteGroup, ownerGroup, strangerGroup := newGroup(0, "site"), newGroup(repoOwner, "own"), newGroup(3, "theirs")
+	inside := &ActionRunner{UUID: "inside", GroupID: siteGroup.ID, AgentLabels: job.RunsOn, TokenHash: "inside"}
+	outside := &ActionRunner{UUID: "outside", RepoID: job.RepoID, AgentLabels: job.RunsOn, TokenHash: "outside"}
+	require.NoError(t, db.Insert(t.Context(), inside, outside))
+
+	require.ErrorIs(t, SetReposRequiringRunnerGroup(t.Context(), siteGroup, []int64{job.RepoID}), util.ErrPermissionDenied, "the repository can't use the group yet")
+	for _, group := range []*ActionRunnerGroup{siteGroup, ownerGroup, strangerGroup} {
+		require.NoError(t, db.Insert(t.Context(), &ActionRunnerAccess{GroupID: group.ID, RepoID: job.RepoID}))
+	}
+	require.ErrorIs(t, SetReposRequiringRunnerGroup(t.Context(), strangerGroup, []int64{job.RepoID}), util.ErrPermissionDenied)
+	require.NoError(t, SetReposRequiringRunnerGroup(t.Context(), siteGroup, []int64{job.RepoID}))
+	require.ErrorIs(t, SetReposRequiringRunnerGroup(t.Context(), ownerGroup, []int64{job.RepoID}), util.ErrPermissionDenied, "the site's rule can't be replaced from below")
+	require.Error(t, DeleteRunnerGroup(t.Context(), siteGroup), "deleting the group would let the jobs run anywhere")
+
+	task, _, err := CreateTaskForRunner(t.Context(), outside)
+	require.NoError(t, err)
+	assert.Nil(t, task, "the repository's own runner is not in the group, although the job never named one")
+	task, _, err = CreateTaskForRunner(t.Context(), inside)
+	require.NoError(t, err)
+	require.NotNil(t, task)
+	require.NoError(t, ReleaseTaskForRunner(t.Context(), task))
+
+	require.NoError(t, SetReposRequiringRunnerGroup(t.Context(), siteGroup, nil))
+	task, _, err = CreateTaskForRunner(t.Context(), outside)
+	require.NoError(t, err)
+	require.NotNil(t, task)
+}
 
 func TestRunnerGroupMembership(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())

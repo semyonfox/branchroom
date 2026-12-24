@@ -1,0 +1,65 @@
+{{template "base/head" .}}
+<div role="main" aria-label="{{.Title}}" class="page-content repository questions">
+	{{template "repo/header" .}}
+	<div class="ui container">
+		{{template "base/alert" .}}
+		<div class="list-header flex-text-block tw-flex-wrap">
+			{{if .QuestionStats.Total}}
+				<form class="list-header-search ui form ignore-dirty">
+					{{if ne .State "all"}}<input type="hidden" name="state" value="{{.State}}">{{end}}
+					{{template "shared/search/combo" dict "Value" .Keyword "Placeholder" (ctx.Locale.Tr "repo.questions.search")}}
+				</form>
+			{{end}}
+			{{if .CanAskQuestion}}
+				<a class="ui small primary button" href="{{.RepoLink}}/questions/new">{{ctx.Locale.Tr "repo.questions.ask"}}</a>
+			{{end}}
+		</div>
+		{{if .QuestionStats.Total}}
+			{{$link := QueryBuild "?" "q" .Keyword}}
+			<nav class="small-menu-items ui compact tiny menu tw-my-4" aria-label="{{ctx.Locale.Tr "repo.questions.filter"}}">
+				<a class="{{if eq .State "all"}}active {{end}}item" {{if eq .State "all"}}aria-current="page"{{end}} href="{{$link}}">{{ctx.Locale.Tr "all"}}{{if not .Keyword}} {{ctx.Locale.PrettyNumber .QuestionStats.Total}}{{end}}</a>
+				<a class="{{if eq .State "unanswered"}}active {{end}}item" {{if eq .State "unanswered"}}aria-current="page"{{end}} href="{{QueryBuild $link "state" "unanswered"}}">{{ctx.Locale.Tr "repo.questions.unanswered"}}{{if not .Keyword}} {{ctx.Locale.PrettyNumber .QuestionStats.Unanswered}}{{end}}</a>
+				<a class="{{if eq .State "answered"}}active {{end}}item" {{if eq .State "answered"}}aria-current="page"{{end}} href="{{QueryBuild $link "state" "answered"}}">{{ctx.Locale.Tr "repo.questions.answered"}}{{if not .Keyword}} {{ctx.Locale.PrettyNumber .QuestionStats.Answered}}{{end}}</a>
+			</nav>
+		{{end}}
+		<div class="flex-divided-list items-with-main">
+			{{range $question := .Questions}}
+				<div class="item">
+					<div class="item-leading tw-mt-[3px]">{{template "shared/issueicon" (dict "Issue" $question)}}</div>
+					<div class="item-main">
+						<div class="item-header">
+							<a class="list-item-large-title tw-min-w-0" href="{{$question.Link}}">{{$question.Title | ctx.RenderUtils.RenderIssueSimpleTitle}}</a>
+						</div>
+						<div class="item-body tw-gap-2">
+							<a class="index" href="{{$question.Link}}">#{{$question.Index}}</a>
+							<span>{{template "shared/issue_last_event" $question}}</span>
+							{{if $question.Question.IsAnswered}}
+								<a class="flex-text-inline tw-text-green" href="{{$question.Link}}#issuecomment-{{$question.Question.AnswerCommentID}}">{{svg "octicon-check-circle" 14}} {{ctx.Locale.Tr "repo.questions.answered"}}</a>
+							{{end}}
+							<span class="labels-list">{{range $label := $question.Labels}}<span class="item">{{ctx.RenderUtils.RenderLabel $label}}</span>{{end}}</span>
+						</div>
+					</div>
+					{{if $question.NumComments}}
+						<div class="item-trailing">
+							<a class="muted flex-text-inline" href="{{$question.Link}}" aria-label="{{ctx.Locale.TrN $question.NumComments "repo.questions.replies_1" "repo.questions.replies_n" $question.NumComments}}">{{svg "octicon-comment"}} {{$question.NumComments}}</a>
+						</div>
+					{{end}}
+				</div>
+			{{else}}
+				<div class="tw-text-center tw-p-8">
+					{{if .IssueIndexerUnavailable}}
+						<p>{{ctx.Locale.Tr "search.keyword_search_unavailable"}}</p>
+					{{else if .QuestionStats.Total}}
+						<h3 class="tw-my-4">{{ctx.Locale.Tr "repo.questions.no_results"}}</h3>
+					{{else}}
+						{{svg "octicon-question" 24 "tw-text-text-light"}}
+						<h3 class="tw-my-4">{{ctx.Locale.Tr "repo.questions.empty"}}</h3>
+						<p class="tw-text-text-light">{{ctx.Locale.Tr "repo.questions.empty_hint"}}</p>
+					{{end}}
+				</div>
+			{{end}}
+		</div>
+		{{template "base/paginate" .}}
+	</div>
+</div>
+{{template "base/footer" .}}

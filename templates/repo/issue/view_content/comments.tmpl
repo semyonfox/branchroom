@@ -53,6 +53,7 @@
 							{{end}}
 						</div>
 						<div class="comment-header-right">
+							{{if $.Issue.Question}}{{template "repo/issue/view_content/question_mark" $comment}}{{end}}
 							{{template "repo/issue/view_content/show_role" dict "ShowRole" .ShowRole}}
 							{{template "repo/issue/view_content/context_menu" dict "ConvContentType" "issue_comment" "ConvContentItem" $comment}}
 						</div>

@@ -1,0 +1,29 @@
+<div class="flex-divided-list items-with-main" data-fetch-url="{{AppSubUrl}}/-/admin/health/rows" data-fetch-sync="$morph" data-fetch-trigger="every 10s">
+	{{range $row := .HealthRows}}
+		<div class="item" data-health="{{$row.Key}}" data-state="{{$row.State}}">
+			<div class="item-leading">
+				{{if eq $row.State "ok"}}
+					<span class="tw-text-green">{{svg "octicon-check-circle-fill" 16}}</span>
+				{{else if eq $row.State "warn"}}
+					<span class="tw-text-yellow">{{svg "octicon-alert" 16}}</span>
+				{{else if eq $row.State "broken"}}
+					<span class="tw-text-red">{{svg "octicon-x-circle-fill" 16}}</span>
+				{{else if eq $row.State "off"}}
+					<span class="tw-text-text-light">{{svg "octicon-skip" 16}}</span>
+				{{else}}
+					<span class="tw-text-text-light">{{svg "octicon-question" 16}}</span>
+				{{end}}
+			</div>
+			<div class="item-main tw-min-w-0">
+				<div class="item-title">
+					{{ctx.Locale.Tr (printf "admin.health.row.%s" $row.Key)}}
+					<span class="ui basic label">{{ctx.Locale.Tr (printf "admin.health.state.%s" $row.State)}}</span>
+				</div>
+				<div class="item-body tw-block tw-break-anywhere">{{$row.Fact}}</div>
+				{{if $row.Next}}
+					<div class="item-body tw-block tw-break-anywhere">{{if $row.Link}}<a class="tw-text-primary" href="{{$row.Link}}">{{$row.Next}}</a>{{else}}{{$row.Next}}{{end}}</div>
+				{{end}}
+			</div>
+		</div>
+	{{end}}
+</div>
