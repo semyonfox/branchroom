@@ -203,7 +203,7 @@ func CancelAbandonedJobs(ctx context.Context) error {
 		return err
 	}
 
-	updatedJobs, err := actions_model.CancelJobs(ctx, abandonedJobs, false)
+	updatedJobs, err := actions_model.CancelUnclaimedJobs(ctx, abandonedJobs)
 	if err != nil {
 		log.Warn("cancel abandoned jobs: %v", err)
 	}

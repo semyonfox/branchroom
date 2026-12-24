@@ -15,7 +15,6 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/actions/jobparser"
 	"gitea.dev/modules/container"
-	"gitea.dev/modules/log"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 	webhook_module "gitea.dev/modules/webhook"
@@ -788,15 +787,31 @@ func CancelPreviousJobsByJobConcurrency(ctx context.Context, job *ActionRunJob) 
 	return CancelJobs(ctx, append(jobs, attemptJobs...), false)
 }
 
+type cancelMode int
+
+const (
+	cancelWaitingOnly cancelMode = iota
+	cancelGracefully
+	cancelImmediately
+)
+
+func CancelUnclaimedJobs(ctx context.Context, jobs []*ActionRunJob) ([]*ActionRunJob, error) {
+	return cancelJobs(ctx, jobs, cancelWaitingOnly)
+}
+
 // CancelJobs cancels every cancellable job it is given, force skipping the graceful cancelling
 // handshake so a running task is marked cancelled without waiting for its runner. It leaves the
 // status of a run it cancelled nothing in untouched, SettleRunAfterCancel gives such a run a final one.
 func CancelJobs(ctx context.Context, jobs []*ActionRunJob, force bool) ([]*ActionRunJob, error) {
+	return cancelJobs(ctx, jobs, util.Iif(force, cancelImmediately, cancelGracefully))
+}
+
+func cancelJobs(ctx context.Context, jobs []*ActionRunJob, mode cancelMode) ([]*ActionRunJob, error) {
 	cancelledJobs := make([]*ActionRunJob, 0, len(jobs))
 
 	for _, job := range jobs {
 		if job.IsReusableCaller {
-			sub, err := cancelReusableCaller(ctx, job, force)
+			sub, err := cancelReusableCaller(ctx, job, mode)
 			if err != nil {
 				return cancelledJobs, err
 			}
@@ -804,7 +819,7 @@ func CancelJobs(ctx context.Context, jobs []*ActionRunJob, force bool) ([]*Actio
 			continue
 		}
 
-		c, err := cancelOneJob(ctx, job, force)
+		c, err := cancelOneJob(ctx, job, mode)
 		if err != nil {
 			return cancelledJobs, err
 		}
@@ -826,26 +841,34 @@ func SettleRunAfterCancel(ctx context.Context, run *ActionRun) error {
 }
 
 // cancelOneJob cancels a single job and returns the post-cancel row
-func cancelOneJob(ctx context.Context, job *ActionRunJob, force bool) (*ActionRunJob, error) {
+func cancelOneJob(ctx context.Context, job *ActionRunJob, mode cancelMode) (*ActionRunJob, error) {
 	if job.Status.IsDone() {
 		return nil, nil //nolint:nilnil // signal "nothing to cancel; not an error"
 	}
 	// No associated task: mark Cancelled directly. This includes reusable callers and jobs that never reached PickTask.
 	if job.TaskID == 0 {
-		job.Status = StatusCancelled
-		job.Stopped = timeutil.TimeStampNow()
-		n, err := UpdateRunJob(ctx, job, builder.Eq{"task_id": 0}, "status", "stopped")
+		cancelled := *job
+		cancelled.Status = StatusCancelled
+		cancelled.Stopped = timeutil.TimeStampNow()
+		unclaimed := builder.Eq{"task_id": 0}.And(builder.NotIn("status", StatusSuccess, StatusFailure, StatusCancelled, StatusSkipped))
+		n, err := UpdateRunJob(ctx, &cancelled, unclaimed, "status", "stopped")
 		if err != nil {
 			return nil, err
 		}
-		if n == 0 {
-			log.Error("Failed to cancel job %d because it has changed", job.ID)
-			return nil, nil //nolint:nilnil // signal "nothing to cancel; not an error"
+		if n != 0 {
+			*job = cancelled
+			return job, nil
 		}
-		return job, nil
+		// the runner claimed the job after cancellation selected it
+		job, err = GetRunJobByRunAndID(ctx, job.RunID, job.ID)
+		if err != nil {
+			return nil, err
+		}
 	}
-	// Has a task: stop the task and re-read the row.
-	stopStatus := util.Iif(force, StatusCancelled, StatusCancelling)
+	if mode == cancelWaitingOnly || job.TaskID == 0 || job.Status.IsDone() {
+		return nil, nil //nolint:nilnil
+	}
+	stopStatus := util.Iif(mode == cancelImmediately, StatusCancelled, StatusCancelling)
 	if err := StopTask(ctx, job.TaskID, stopStatus); err != nil {
 		return nil, err
 	}
@@ -857,7 +880,7 @@ func cancelOneJob(ctx context.Context, job *ActionRunJob, force bool) (*ActionRu
 }
 
 // cancelReusableCaller cancels `caller` and all its child jobs
-func cancelReusableCaller(ctx context.Context, caller *ActionRunJob, force bool) ([]*ActionRunJob, error) {
+func cancelReusableCaller(ctx context.Context, caller *ActionRunJob, mode cancelMode) ([]*ActionRunJob, error) {
 	cancelledJobs := make([]*ActionRunJob, 0)
 
 	attemptJobs, err := GetRunJobsByRunAndAttemptID(ctx, caller.RunID, caller.RunAttemptID)
@@ -877,7 +900,7 @@ func cancelReusableCaller(ctx context.Context, caller *ActionRunJob, force bool)
 
 	for _, job := range append(descendants, caller) {
 		if !callersWithChildren.Contains(job.ID) {
-			cancelled, err := cancelOneJob(ctx, job, force)
+			cancelled, err := cancelOneJob(ctx, job, mode)
 			if err != nil {
 				return cancelledJobs, err
 			}

@@ -389,6 +389,28 @@ func insertWaitingJob(t *testing.T, job *ActionRunJob) {
 	require.NoError(t, db.Insert(t.Context(), job, &repo_model.RepoUnit{RepoID: job.RepoID, Type: unit.TypeActions}))
 }
 
+func TestCancelJobDuringPickup(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	ctx := t.Context()
+	job := &ActionRunJob{RepoID: 1, RunsOn: []string{"linux"}}
+	insertWaitingJob(t, job)
+	runner := &ActionRunner{UUID: "pickup", AgentLabels: []string{"linux"}, HasCancellingSupport: true}
+	require.NoError(t, db.Insert(ctx, runner))
+	task, _, err := CreateTaskForRunner(ctx, runner)
+	require.NoError(t, err)
+	require.NotNil(t, task)
+	require.Equal(t, job.ID, task.JobID)
+
+	// cancellation read the job before the runner claimed it
+	swept, err := CancelUnclaimedJobs(ctx, []*ActionRunJob{job})
+	require.NoError(t, err)
+	assert.Empty(t, swept)
+	assert.Equal(t, StatusRunning, unittest.AssertExistsAndLoadBean(t, &ActionTask{ID: task.ID}).Status)
+	_, err = CancelJobs(ctx, []*ActionRunJob{job}, false)
+	require.NoError(t, err)
+	assert.Equal(t, StatusCancelling, unittest.AssertExistsAndLoadBean(t, &ActionTask{ID: task.ID}).Status)
+}
+
 func TestCreateTaskForRunnerGroupAccess(t *testing.T) {
 	require.NoError(t, unittest.PrepareTestDatabase())
 
