@@ -339,7 +339,7 @@ func ServeArtifactPreviewContent(ctx *context_module.Base, filePath string, read
 }
 
 func ArtifactsPreviewView(ctx *context_module.Context) {
-	if setting.Actions.ArtifactPreviewMaxSize == 0 {
+	if setting.Actions.ArtifactPreviewMaxSize == 0 || ctx.Repo.Repository.IsPrivateArea() {
 		ctx.NotFound()
 		return
 	}
@@ -422,12 +422,15 @@ func serveArtifactPreviewRaw(ctx *context_module.Base, artifactID int64, filePat
 	if err != nil {
 		return err
 	}
+	repo, err := repo_model.GetRepositoryByID(ctx, artifacts[0].RepoID)
+	if err != nil {
+		return err
+	}
+	if repo.IsPrivateArea() {
+		return util.ErrNotExist
+	}
 	// only the preview page shows that the content is generated, so top-level navigations go there
 	if ctx.Req.Header.Get("Sec-Fetch-Dest") == "document" {
-		repo, err := repo_model.GetRepositoryByID(ctx, artifacts[0].RepoID)
-		if err != nil {
-			return err
-		}
 		ctx.Redirect(fmt.Sprintf("%s/actions/artifacts/%d/preview/%s", repo.Link(), artifactID, util.PathEscapeSegments(filePath)))
 		return nil
 	}

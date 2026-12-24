@@ -561,7 +561,7 @@ func fillViewRunResponseSummary(ctx *context_module.Context, resp *ViewResponse,
 	}
 	resp.Artifacts = make([]*ArtifactsViewItem, 0, len(arts))
 	for _, art := range arts {
-		allowPreview := ctx.IsSigned && isArtifactPreviewSizeAllowed(art.FileSize)
+		allowPreview := ctx.IsSigned && !ctx.Repo.Repository.IsPrivateArea() && isArtifactPreviewSizeAllowed(art.FileSize)
 		previewLink := fmt.Sprintf("%s/actions/artifacts/%d/preview", ctx.Repo.RepoLink, art.ID)
 		resp.Artifacts = append(resp.Artifacts, &ArtifactsViewItem{
 			Name:        art.ArtifactName,

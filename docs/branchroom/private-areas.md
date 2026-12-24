@@ -109,6 +109,7 @@ private issue. A person can send 5 reports a day and a repository receives at mo
 ## What to know before you turn it on
 
 - Each area with branches stores a full copy of the public repository.
+- Direct storage links can keep working for up to five minutes after someone loses access.
 - Server backups and `gitea dump` include private areas.
 - Deleting the public repository deletes its areas.
 - While the public repository is archived, its areas are read-only too.

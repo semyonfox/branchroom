@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"testing"
 
 	actions_model "gitea.dev/models/actions"
@@ -144,6 +145,22 @@ func TestPrivateAreaVisibility(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, source.ID == hidden.ID, permission.CanRead(unit.TypeCode))
 			}
+		})
+
+		t.Run("Artifacts", func(t *testing.T) {
+			tests.PrepareArtifactsStorage(t)
+			run := &actions_model.ActionRun{RepoID: hidden.ID, Index: 1}
+			require.NoError(t, db.Insert(ctx, run))
+			art := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionArtifact{ID: 23})
+			art.ID, art.RepoID, art.RunID, art.RunAttemptID = 0, hidden.ID, run.ID, 0
+			require.NoError(t, db.Insert(ctx, art))
+			path := fmt.Sprintf("%s/actions/artifacts/%d", hidden.Link(), art.ID)
+			resp := MakeRequest(t, NewRequest(t, "GET", "/api/v1/repos"+path+"/zip").AddBasicAuth("user4"), NoExpectedStatus)
+			if assert.Equal(t, http.StatusOK, resp.Code) {
+				assert.Equal(t, strings.Repeat("D", 1024), resp.Body.String())
+			}
+			preview := loginUser(t, "user4").MakeRequest(t, NewRequest(t, "GET", path+"/preview"), NoExpectedStatus)
+			assert.Equal(t, http.StatusNotFound, preview.Code)
 		})
 	})
 }

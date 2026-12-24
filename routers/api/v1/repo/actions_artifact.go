@@ -291,6 +291,13 @@ func DownloadArtifact(ctx *context.APIContext) {
 			return
 		}
 
+		if ctx.Repo.Repository.IsPrivateArea() {
+			if err := actions_service.DownloadArtifactV4ReadStorage(ctx.Base, art); err != nil {
+				ctx.APIErrorInternal(err)
+			}
+			return
+		}
+
 		// @actions/toolkit asserts a 302 for the artifact download, so we have to build a signed URL and redirect to it
 		// TODO: a perma link to the code for reference
 		redirectURL := buildSigURL(ctx, buildDownloadRawEndpoint(ctx.Repo.Repository.OwnerName, ctx.Repo.Repository.Name, art.ID), art.ID)
@@ -326,6 +333,10 @@ func DownloadArtifactRaw(ctx *context.APIContext) {
 		} else {
 			ctx.APIErrorInternal(err)
 		}
+		return
+	}
+	if repo.IsPrivateArea() {
+		ctx.APIErrorNotFound()
 		return
 	}
 	art := getArtifactByPathParam(ctx, repo)
