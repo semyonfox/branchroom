@@ -19,7 +19,7 @@ import (
 
 type repoRef struct {
 	Owner, Name string
-	// the git remote it came from, empty with --repo
+	// the matching git remote, empty outside a clone
 	Remote string
 }
 
@@ -104,7 +104,7 @@ func matchRemote(serverURL, remoteURL string) (owner, repo string, ok bool) {
 		return "", "", false
 	}
 	scheme, hostname, path, ok := parseRemote(remoteURL)
-	if !ok || hostname != strings.ToLower(server.Hostname()) {
+	if !ok || hostname != strings.ToLower(server.Hostname()) || (scheme != "ssh" && !sameServer(remoteURL, serverURL)) {
 		return "", "", false
 	}
 	if scheme == "http" || scheme == "https" {
@@ -177,7 +177,14 @@ func (c *client) repo(ctx context.Context) (repoRef, error) {
 		if !ok || owner == "" || name == "" || strings.Contains(name, "/") {
 			return repoRef{}, usageErrorf("--repo must look like OWNER/NAME, got %q", flag)
 		}
-		return repoRef{Owner: owner, Name: name}, nil
+		repo := repoRef{Owner: owner, Name: name}
+		for _, r := range gitRemotes(ctx) {
+			if o, n, ok := matchRemote(c.host.URL, r.url); ok && strings.EqualFold(o, owner) && strings.EqualFold(n, name) {
+				repo.Remote = r.name
+				break
+			}
+		}
+		return repo, nil
 	}
 	for _, r := range gitRemotes(ctx) {
 		if owner, repo, ok := matchRemote(c.host.URL, r.url); ok {

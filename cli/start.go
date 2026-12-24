@@ -154,7 +154,9 @@ func startCommand() *cli.Command {
 				terminal.Statusf("Note: #%d is closed\n", n)
 			}
 
-			if branch := existingTaskBranch(ctx, repo.Remote, n); branch != "" {
+			if branch, err := existingTaskBranch(ctx, repo.Remote, n); err != nil {
+				return err
+			} else if branch != "" {
 				if _, err := git(ctx, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch); err == nil {
 					return gitInteractive(ctx, "switch", branch)
 				}
@@ -184,21 +186,25 @@ func startCommand() *cli.Command {
 }
 
 // existingTaskBranch finds a branch already linked to the issue, locally first, then on the remote
-func existingTaskBranch(ctx context.Context, remoteName string, index int64) string {
-	if out, err := git(ctx, "for-each-ref", "--format=%(refname:short)", "refs/heads/"); err == nil {
-		for b := range strings.SplitSeq(out, "\n") {
-			if taskBranchIssue(b) == index {
-				return b
-			}
+func existingTaskBranch(ctx context.Context, remoteName string, index int64) (string, error) {
+	out, err := git(ctx, "for-each-ref", "--format=%(refname:short)", "refs/heads/")
+	if err != nil {
+		return "", err
+	}
+	for b := range strings.SplitSeq(out, "\n") {
+		if taskBranchIssue(b) == index {
+			return b, nil
 		}
 	}
-	if out, err := git(ctx, "ls-remote", "--heads", remoteName); err == nil {
-		for line := range strings.SplitSeq(out, "\n") {
-			_, ref, _ := strings.Cut(line, "\t")
-			if b, ok := strings.CutPrefix(ref, "refs/heads/"); ok && taskBranchIssue(b) == index {
-				return b
-			}
+	out, err = git(ctx, "ls-remote", "--heads", remoteName)
+	if err != nil {
+		return "", err
+	}
+	for line := range strings.SplitSeq(out, "\n") {
+		_, ref, _ := strings.Cut(line, "\t")
+		if b, ok := strings.CutPrefix(ref, "refs/heads/"); ok && taskBranchIssue(b) == index {
+			return b, nil
 		}
 	}
-	return ""
+	return "", nil
 }

@@ -57,13 +57,22 @@ func ciCommand() *cli.Command {
 						return err
 					}
 					q := url.Values{"limit": {strconv.Itoa(cmd.Int("limit"))}}
-					if branch := cmp.Or(cmd.String("branch"), currentBranch(ctx)); branch != "" && !cmd.Bool("all") {
+					branch, sha := cmd.String("branch"), cmd.String("commit")
+					if branch == "" && sha == "" && !cmd.Bool("all") && repo.Remote != "" {
+						branch = currentBranch(ctx)
+						if branch == "" {
+							if sha, err = git(ctx, "rev-parse", "HEAD"); err != nil {
+								return err
+							}
+						}
+					}
+					if branch != "" && !cmd.Bool("all") {
 						if repo, err = c.branchRepo(ctx, repo, branch); err != nil {
 							return err
 						}
 						q.Set("branch", branch)
 					}
-					if sha := cmd.String("commit"); sha != "" {
+					if sha != "" {
 						q.Set("head_sha", sha)
 					}
 					raw, err := c.list(ctx, repo.path("/actions/runs?%s", q.Encode()), "workflow_runs", cmd.Int("limit"))

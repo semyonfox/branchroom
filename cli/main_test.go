@@ -38,6 +38,9 @@ func TestMatchRemote(t *testing.T) {
 		{"https://git.example.com", "https://other.example.com/alice/demo.git", ""},
 		{"https://git.example.com", "https://git.example.com/alice/demo/wiki.git", ""},
 		{"https://git.example.com", "/srv/repos/demo.git", ""},
+		{"https://git.example.com:8443", "https://git.example.com:3000/alice/demo", ""},
+		{"https://git.example.com:8443", "https://git.example.com:8443/alice/demo", "alice/demo"},
+		{"https://git.example.com", "ftp://git.example.com/alice/demo", ""},
 	}
 	for _, c := range cases {
 		owner, repo, ok := matchRemote(c.server, c.remote)
@@ -185,7 +188,14 @@ func TestCloneAndWorktree(t *testing.T) {
 	require.NoError(t, err)
 	backend := &cgi.Handler{Path: gitExe, Args: []string{"http-backend"}, Env: []string{"GIT_PROJECT_ROOT=" + dir, "GIT_HTTP_EXPORT_ALL=1"}}
 	routes := map[string]http.HandlerFunc{
+		"/api/v1/repos/alice/demo/issues/2": reply(200, `{"number":2,"title":"Start"}`),
+		"/api/v1/repos/alice/demo/actions/runs": func(w http.ResponseWriter, r *http.Request) {
+			assert.NotEmpty(t, r.URL.Query().Get("head_sha"))
+			assert.Empty(t, r.URL.Query().Get("branch"))
+			reply(200, `{"workflow_runs":[]}`)(w, r)
+		},
 		"/api/v1/repos/alice/demo/pulls/7": reply(http.StatusOK, `{"number":7,"head":{"ref":"feature","repo":{"full_name":"alice/demo"}}}`),
+		"/api/v1/repos/alice/demo/pulls/9": reply(http.StatusOK, `{"number":9,"head":{"ref":"main","repo":{"full_name":"another/demo"}}}`),
 		"/api/v1/repos/alice/demo/pulls/8": reply(http.StatusOK, `{"number":8,"head":{"ref":"main","repo":{"full_name":"mallory/demo"}}}`),
 		"/api/v1/repos/alice/demo": func(w http.ResponseWriter, r *http.Request) {
 			reply(http.StatusOK, `{"name":"demo","clone_url":"http://`+r.Host+`/alice/demo.git"}`)(w, r)
@@ -214,7 +224,7 @@ func TestCloneAndWorktree(t *testing.T) {
 	mustGit("-C", seed, "commit", "-q", "--allow-empty", "-m", "base")
 	mustGit("-C", seed, "push", "-q", bare, "main")
 	mustGit("-C", seed, "commit", "-q", "--allow-empty", "-m", "feature")
-	mustGit("-C", seed, "push", "-q", bare, "HEAD:refs/heads/feature", "HEAD:refs/pull/8/head")
+	mustGit("-C", seed, "push", "-q", bare, "HEAD:refs/heads/feature", "HEAD:refs/pull/8/head", "HEAD:refs/pull/9/head")
 	feature := mustGit("-C", seed, "rev-parse", "HEAD")
 
 	clone := filepath.Join(dir, "demo")
@@ -234,6 +244,18 @@ func TestCloneAndWorktree(t *testing.T) {
 	assert.Equal(t, exitError1, run(t.Context(), []string{name, "pr", "checkout", "7", "--worktree"}), "an existing directory is refused")
 	assert.Equal(t, "main", currentBranch(t.Context()))
 	assert.FileExists(t, "notes.txt")
+	mustGit("remote", "rename", "origin", "upstream")
+	mustGit("remote", "add", "origin", os.Getenv(envHost)+"/other/project.git")
+	mustGit("switch", "--detach")
+	for _, args := range []string{"ci list --json", "pr view", "ci logs", "start 2 --base main", "pr checkout 9 --worktree " + filepath.Join(dir, "second")} {
+		code, _, diag := cliOutput(t, append([]string{"--repo", "alice/demo"}, strings.Fields(args)...)...)
+		want := exitOK
+		if args == "pr view" || args == "ci logs" {
+			want = exitUsage
+		}
+		assert.Equal(t, want, code, "%s %s", args, diag)
+	}
+	assert.Equal(t, "issue/2-start", currentBranch(t.Context()))
 }
 
 func cliOutput(t *testing.T, args ...string) (int, string, string) {

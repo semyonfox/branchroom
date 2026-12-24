@@ -89,7 +89,7 @@ func publishCommand() *cli.Command {
 // privatePullArg is pullArg for numbers of private pull requests, which have their own repository
 func privatePullArg(ctx context.Context, cmd *cli.Command) (*client, repoRef, int64, error) {
 	c, repo, n, err := pullArg(ctx, cmd)
-	if err != nil || !cmd.Args().Present() || repo.Remote == "" {
+	if err != nil || !cmd.Args().Present() || rootCmd(ctx).String("repo") != "" {
 		return c, repo, n, err
 	}
 	if branch := currentBranch(ctx); strings.HasPrefix(branch, "private/") {
