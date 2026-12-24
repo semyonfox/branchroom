@@ -46,11 +46,12 @@ func refuse(message string, args ...any) error {
 }
 
 type Report struct {
-	Ref      string // refs/heads/... or refs/pull/N/head
-	HeadSHA  string
-	Source   string
-	Category string // tells apart reports of one source on the same ref, like one per language
-	Findings []*Reported
+	Ref       string // refs/heads/... or refs/pull/N/head
+	HeadSHA   string
+	Source    string
+	Category  string // tells apart reports of one source on the same ref, like one per language
+	Findings  []*Reported
+	Truncated bool
 }
 
 type Reported struct {
@@ -77,14 +78,19 @@ func (r *Report) normalize() error {
 	}
 	for _, f := range r.Findings {
 		f.Message = strings.TrimSpace(cleanText(f.Message))
-		f.Rule = util.TruncateRunes(strings.TrimSpace(cleanText(f.Rule)), 255)
+		rule := strings.TrimSpace(cleanText(f.Rule))
+		f.Rule = util.TruncateRunes(rule, 255)
 		if f.Message == "" {
 			f.Message = f.Rule
 		}
 		if f.Message == "" {
 			return refuse("every finding needs a message or a rule")
 		}
-		f.Message = util.TruncateRunes(f.Message, maxMessage)
+		message := util.TruncateRunes(f.Message, maxMessage)
+		if f.Rule != rule || message != f.Message {
+			r.Truncated = true
+		}
+		f.Message = message
 		f.Path = cleanPath(f.Path)
 		f.Line, f.EndLine = max(f.Line, 0), max(f.EndLine, 0)
 		if f.Path == "" {

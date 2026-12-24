@@ -124,9 +124,10 @@ func testFindings(t *testing.T, _ *url.URL) {
 
 	// a bot's next report closes what it leaves out, but nothing of another account
 	report := api.ReplaceFindingsOption{Source: "Reviewer", CommitSHA: second.Commit.SHA, Findings: []api.ReportedFinding{
-		{Path: "scan.go", Line: 1, Severity: "warning", Message: "first"}, {Path: "scan.go", Line: 4, Severity: "note", Message: "second"},
+		{Path: "scan.go", Line: 1, Severity: "warning", Message: strings.Repeat("x", 4001)}, {Path: "scan.go", Line: 4, Severity: "note", Message: "second"},
 	}}
-	call(t, "PUT", pull+"/findings", agent.Token, report, nil, http.StatusOK)
+	response := MakeRequest(t, NewRequestWithJSON(t, "PUT", repo+pull+"/findings", report).AddTokenAuth(agent.Token), http.StatusOK)
+	assert.Equal(t, "true", response.Header().Get("X-Cearta-Truncated"))
 	call(t, "PUT", pull+"/findings", agent.Token, map[string]string{"source": "Reviewer", "commit_sha": second.Commit.SHA}, nil, http.StatusUnprocessableEntity)
 	admin := getUserToken(t, "user1", auth_model.AccessTokenScopeWriteRepository)
 	call(t, "PUT", pull+"/findings", admin, api.ReplaceFindingsOption{Source: "Reviewer", CommitSHA: second.Commit.SHA, Findings: []api.ReportedFinding{}}, nil, http.StatusOK)

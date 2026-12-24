@@ -222,6 +222,9 @@ func replaceFindings(ctx *context.APIContext, report *findings.Report) int64 {
 		ctx.APIErrorAuto(err)
 		return 0
 	}
+	if report.Truncated {
+		ctx.RespHeader().Set("X-Cearta-Truncated", "true")
+	}
 	return id
 }
 
@@ -337,6 +340,9 @@ func uploadSARIF(ctx *context.APIContext, ref, sha, encoded, checkoutURI string)
 		if id, err = findings.Replace(ctx, ctx.Repo.Repository, gitRepo, ctx.Doer, report); err != nil && !errors.Is(err, findings.ErrOutdated) {
 			ctx.APIErrorAuto(err)
 			return
+		}
+		if report.Truncated {
+			ctx.RespHeader().Set("X-Cearta-Truncated", "true")
 		}
 	}
 	ctx.JSON(http.StatusAccepted, &api.SARIFUpload{

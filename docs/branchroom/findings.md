@@ -38,7 +38,7 @@ jobs:
 
 Give each upload its own `category` when one tool runs several times on a commit. Jobs for pull requests from forks have a read-only token and can not upload.
 
-Levels follow GitHub: `error`, `warning` and `note`. A rule with a `security-severity` of 7 or more counts as an error. Suppressed results are left out. An upload can be 10 MiB compressed and 64 MiB unpacked, with up to 5,000 results.
+Levels follow GitHub: `error`, `warning` and `note`. A rule with a `security-severity` of 7 or more counts as an error. Suppressed results are left out. An upload can be 10 MiB compressed and 64 MiB unpacked, with 1 to 20 runs and up to 5,000 results in total.
 
 ## Upload with the API
 
@@ -59,6 +59,8 @@ curl -X PUT https://git.example.com/api/v1/repos/alice/demo/pulls/31/findings \
   }'
 ```
 
-An empty list closes everything the bot had open. A report for an older commit than the last one is refused with 409. A finding is recognised by its rule, file and the text of its line. Send your own `fingerprint` if you have a better way to tell.
+Include `findings` even when the list is empty. An empty list closes everything the bot had open for this source. Send at most 5,000 findings per report. The API keeps the first 255 characters of each rule and 4,000 characters of each message. Both report and SARIF uploads return `X-Cearta-Truncated: true` if either was shortened.
+
+A report for an older commit than the last one is refused with 409. A finding is recognised by its rule, file and the text of its line. Send your own `fingerprint` if you have a better way to tell.
 
 `GET` on the same address lists the open and dismissed findings. `GET /api/v1/repos/{owner}/{repo}/findings?ref=main` does the same for a branch, for people who can write to the code.
