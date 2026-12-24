@@ -514,10 +514,10 @@ func getRunIDByTaskID(ctx context.Context, taskID int64) (runID int64, _ error) 
 	return runID, nil
 }
 
-// UpdateTaskByState updates the task by the state.
+// UpdateTaskByState reports whether the runner update was applied. A final task only acknowledges retries.
 // It will always update the task if the state is not final, even there is no change.
 // So it will update ActionTask.Updated to avoid the task being judged as a zombie task.
-func UpdateTaskByState(ctx context.Context, runnerID int64, state *runnerv1.TaskState) (*ActionTask, error) {
+func UpdateTaskByState(ctx context.Context, runnerID int64, state *runnerv1.TaskState) (*ActionTask, bool, error) {
 	stepStates := map[int64]*runnerv1.StepState{}
 	for _, v := range state.Steps {
 		stepStates[v.Id] = v
@@ -533,9 +533,10 @@ func UpdateTaskByState(ctx context.Context, runnerID int64, state *runnerv1.Task
 	taskID := state.Id
 	runID, err := getRunIDByTaskID(ctx, taskID)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	task := &ActionTask{}
+	var applied bool
 	applyState := func(ctx context.Context) error {
 		if has, err := db.GetEngine(ctx).ID(taskID).Get(task); err != nil {
 			return err
@@ -550,6 +551,7 @@ func UpdateTaskByState(ctx context.Context, runnerID int64, state *runnerv1.Task
 			return nil
 		}
 
+		applied = true
 		now := timeutil.TimeStampNow()
 		// state.Result is not unspecified means the task is finished
 		if state.Result != runnerv1.Result_RESULT_UNSPECIFIED {
@@ -601,7 +603,7 @@ func UpdateTaskByState(ctx context.Context, runnerID int64, state *runnerv1.Task
 		// A half-written report leaves the task done with a running job, which no retry repairs.
 		return db.WithTx(ctx, applyState)
 	})
-	return task, err
+	return task, applied && err == nil, err
 }
 
 func StopTask(ctx context.Context, taskID int64, status Status) error {

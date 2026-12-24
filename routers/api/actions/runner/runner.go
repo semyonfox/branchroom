@@ -242,7 +242,7 @@ func (s *Service) UpdateTask(
 ) (*runnerv1.UpdateTaskResponse, error) {
 	runner := GetRunner(ctx)
 
-	task, err := actions_model.UpdateTaskByState(ctx, runner.ID, req.State)
+	task, applied, err := actions_model.UpdateTaskByState(ctx, runner.ID, req.State)
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "update task: %v", err)
 	}
@@ -272,6 +272,17 @@ func (s *Service) UpdateTask(
 		// It's not to return errors, it can be handled when the runner resends sent outputs.
 	}
 
+	response := &runnerv1.UpdateTaskResponse{
+		State: &runnerv1.TaskState{
+			Id:     req.State.Id,
+			Result: task.Status.AsResult(),
+		},
+		SentOutputs: sentOutputs,
+	}
+	if !applied {
+		return response, nil
+	}
+
 	if err := task.LoadJob(ctx); err != nil {
 		return nil, status.Errorf(codes.Internal, "load job: %v", err)
 	}
@@ -294,13 +305,7 @@ func (s *Service) UpdateTask(
 		}
 	}
 
-	return &runnerv1.UpdateTaskResponse{
-		State: &runnerv1.TaskState{
-			Id:     req.State.Id,
-			Result: task.Status.AsResult(),
-		},
-		SentOutputs: sentOutputs,
-	}, nil
+	return response, nil
 }
 
 // UpdateLog uploads log of the task.

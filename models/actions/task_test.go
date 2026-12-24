@@ -147,7 +147,7 @@ func TestTaskCancellingFinalizesToCancelled(t *testing.T) {
 		taskAfterStop := unittest.AssertExistsAndLoadBean(t, &ActionTask{ID: task.ID})
 		assert.Equal(t, StatusCancelling, taskAfterStop.Status)
 
-		updatedTask, err := UpdateTaskByState(t.Context(), task.RunnerID, &runnerv1.TaskState{
+		updatedTask, _, err := UpdateTaskByState(t.Context(), task.RunnerID, &runnerv1.TaskState{
 			Id:        task.ID,
 			Result:    result,
 			StoppedAt: timestamppb.Now(),
@@ -222,7 +222,7 @@ func TestStopTaskCancellingFallsBackToCancelled(t *testing.T) {
 
 		// A runner coming back still learns the outcome from the UpdateTask response,
 		// and its late result does not overwrite the cancellation.
-		late, err := UpdateTaskByState(t.Context(), task.RunnerID, &runnerv1.TaskState{
+		late, _, err := UpdateTaskByState(t.Context(), task.RunnerID, &runnerv1.TaskState{
 			Id:        task.ID,
 			Result:    runnerv1.Result_RESULT_SUCCESS,
 			StoppedAt: timestamppb.Now(),
@@ -655,11 +655,11 @@ func TestUpdateTaskByStateIsAtomic(t *testing.T) {
 	skewed := &timestamppb.Timestamp{Seconds: 1}
 	finalState := &runnerv1.TaskState{Id: task.ID, Result: runnerv1.Result_RESULT_SUCCESS, StoppedAt: skewed, Steps: []*runnerv1.StepState{{StartedAt: skewed}}}
 	before := timeutil.TimeStampNow()
-	_, err := UpdateTaskByState(t.Context(), task.RunnerID, finalState)
+	_, _, err := UpdateTaskByState(t.Context(), task.RunnerID, finalState)
 	require.Error(t, err)
 	assert.Equal(t, StatusRunning, unittest.AssertExistsAndLoadBean(t, &ActionTask{ID: task.ID}).Status)
 	assert.Equal(t, StatusRunning, unittest.AssertExistsAndLoadBean(t, &ActionRunJob{ID: job.ID}).Status)
-	_, err = UpdateTaskByState(t.Context(), task.RunnerID, finalState)
+	_, _, err = UpdateTaskByState(t.Context(), task.RunnerID, finalState)
 	require.NoError(t, err)
 	gotJob := unittest.AssertExistsAndLoadBean(t, &ActionRunJob{ID: job.ID})
 	assert.Equal(t, StatusSuccess, gotJob.Status)
@@ -674,7 +674,7 @@ func TestUpdateTaskByStateReportedSteps(t *testing.T) {
 
 	report := func(t *testing.T, steps []*runnerv1.StepState, reported ...*runnerv1.StepState) []*ActionTaskStep {
 		t.Helper()
-		_, err := UpdateTaskByState(t.Context(), task.RunnerID, &runnerv1.TaskState{Id: task.ID, Steps: steps, ReportedSteps: reported})
+		_, _, err := UpdateTaskByState(t.Context(), task.RunnerID, &runnerv1.TaskState{Id: task.ID, Steps: steps, ReportedSteps: reported})
 		require.NoError(t, err)
 		got, err := GetTaskStepsByTaskID(t.Context(), task.ID)
 		require.NoError(t, err)
@@ -732,7 +732,7 @@ func TestUpdateTaskByStateReportedSteps(t *testing.T) {
 		doneSetup := &runnerv1.StepState{Id: 0, Name: "Set up job", Stage: runnerv1.StepStage_STEP_STAGE_SETUP, StartedAt: started, Result: runnerv1.Result_RESULT_SUCCESS}
 		runningMain := &runnerv1.StepState{Id: 1, Name: "Run echo", Stage: runnerv1.StepStage_STEP_STAGE_MAIN, StartedAt: started}
 		cleanup := &runnerv1.StepState{Id: 2, Name: "Complete job", Stage: runnerv1.StepStage_STEP_STAGE_CLEANUP}
-		_, err := UpdateTaskByState(t.Context(), task.RunnerID, &runnerv1.TaskState{
+		_, _, err := UpdateTaskByState(t.Context(), task.RunnerID, &runnerv1.TaskState{
 			Id: task.ID, Result: runnerv1.Result_RESULT_FAILURE,
 			ReportedSteps: []*runnerv1.StepState{doneSetup, runningMain, cleanup},
 		})
