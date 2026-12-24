@@ -125,3 +125,31 @@ func TestInbox(t *testing.T) {
 	require.True(t, ok)
 	assert.JSONEq(t, `{"groups":[]}`, content.Text)
 }
+
+func TestReadPRWithoutFindingsAccess(t *testing.T) {
+	server := newServer(&client{rest: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/repos/o/r/pulls/1/findings":
+			w.WriteHeader(http.StatusForbidden)
+		case "/api/v1/repos/o/r/pulls/1/reviews":
+			w.Header().Set("X-Total-Count", "0")
+			_, _ = io.WriteString(w, "[]")
+		default:
+			_, _ = io.WriteString(w, "{}")
+		}
+	})})
+	st, ct := mcp.NewInMemoryTransports()
+	session, err := server.Connect(t.Context(), st, nil)
+	require.NoError(t, err)
+	defer session.Close()
+	peer, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(t.Context(), ct, nil)
+	require.NoError(t, err)
+	defer peer.Close()
+	res, err := peer.CallTool(t.Context(), &mcp.CallToolParams{Name: "read_pr", Arguments: map[string]any{"owner": "o", "repo": "r", "index": 1}})
+	require.NoError(t, err)
+	require.False(t, res.IsError)
+	require.Len(t, res.Content, 1)
+	content, ok := res.Content[0].(*mcp.TextContent)
+	require.True(t, ok)
+	assert.Contains(t, content.Text, `"findings_error":"REST returned 403`)
+}

@@ -210,12 +210,13 @@ func newServer(c *client) *mcp.Server {
 			return result(c.json(ctx, "GET", path+fmt.Sprintf("/stack?page=%d&limit=%d", a.Page, a.Limit), nil))
 		}
 		var bundle struct {
-			Pull         api.PullRequest                   `json:"pull"`
-			Readiness    pullReadiness                     `json:"readiness"`
-			ReviewsTotal int64                             `json:"reviews_total"`
-			Reviews      []api.PullReview                  `json:"reviews"`
-			Threads      map[int64][]api.PullReviewComment `json:"threads"`
-			Findings     []api.Finding                     `json:"findings,omitempty"`
+			Pull          api.PullRequest                   `json:"pull"`
+			Readiness     pullReadiness                     `json:"readiness"`
+			ReviewsTotal  int64                             `json:"reviews_total"`
+			Reviews       []api.PullReview                  `json:"reviews"`
+			Threads       map[int64][]api.PullReviewComment `json:"threads"`
+			Findings      []api.Finding                     `json:"findings,omitempty"`
+			FindingsError string                            `json:"findings_error,omitempty"`
 		}
 		if err := c.readParts(ctx, path, a.Page, a.Limit,
 			part{"", &bundle.Pull, nil},
@@ -245,10 +246,10 @@ func newServer(c *client) *mcp.Server {
 			bundle.Threads[review.ID] = comments
 		}
 		// needs read access to the code, which the rest doesn't
-		if text, err := c.json(ctx, "GET", path+"/findings", nil); err == nil {
-			if err := json.Unmarshal([]byte(text), &bundle.Findings); err != nil {
-				return result("", err)
-			}
+		if text, err := c.json(ctx, "GET", path+"/findings", nil); err != nil {
+			bundle.FindingsError = err.Error()
+		} else if err := json.Unmarshal([]byte(text), &bundle.Findings); err != nil {
+			return result("", err)
 		}
 		bundle.Findings = slices.DeleteFunc(bundle.Findings, func(f api.Finding) bool { return f.State != "open" || f.OnTargetBranch })
 		text, err := json.Marshal(bundle)
