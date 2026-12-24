@@ -144,6 +144,13 @@ func GetActiveAgentRunsByActionRun(ctx context.Context, actionRunID int64) ([]*A
 	return runs, err
 }
 
+func GetActiveAgentRunsByAgent(ctx context.Context, agentID int64) ([]*AgentRun, error) {
+	var runs []*AgentRun
+	err := db.GetEngine(ctx).Where("agent_id = ?", agentID).
+		In("status", AgentRunQueued, AgentRunWorking, AgentRunNeedsInput).Find(&runs)
+	return runs, err
+}
+
 // UpdateAgentRun writes the columns when the same attempt is still in one of the from states, and reports whether it did
 func UpdateAgentRun(ctx context.Context, run *AgentRun, from []AgentRunStatus, cols ...string) (bool, error) {
 	sess := db.GetEngine(ctx).ID(run.ID).Cols(append(cols, "updated_unix")...)

@@ -8,6 +8,10 @@ on:
       agent_run:
         required: true
 
+permissions:
+  contents: read
+  issues: read # to claim the agent's token
+
 jobs:
   work:
     runs-on: ubuntu-latest

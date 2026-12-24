@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -102,15 +103,20 @@ func eachAgentRun(ctx context.Context, cmd *cli.Command, action, done string, ap
 		return err
 	}
 	count := 0
+	var failed []error // one agent that can't start must not keep the others from starting
 	for _, r := range runs {
 		if !applies(r) {
 			continue
 		}
 		if err := c.send(ctx, http.MethodPost, repo.path("/issues/%d/agent_runs/%d/%s", n, r.ID, action), nil, nil); err != nil {
-			return describe(err, fmt.Sprintf("the run of %s on #%d", r.name(), n))
+			failed = append(failed, describe(err, fmt.Sprintf("the run of %s on #%d", r.name(), n)))
+			continue
 		}
 		terminal.Statusf("%s %s on #%d\n", done, r.name(), n)
 		count++
+	}
+	if len(failed) != 0 {
+		return errors.Join(failed...)
 	}
 	if count == 0 {
 		return blockedErrorf("no agent on #%d to %s", n, action)

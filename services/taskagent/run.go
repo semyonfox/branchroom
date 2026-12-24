@@ -73,6 +73,15 @@ func Connect(ctx context.Context, repo *repo_model.Repository, doer *user_model.
 }
 
 func Disconnect(ctx context.Context, repo *repo_model.Repository, doer *user_model.User, agent *branchroom_model.TaskAgent) error {
+	runs, err := branchroom_model.GetActiveAgentRunsByAgent(ctx, agent.ID)
+	if err != nil {
+		return err
+	}
+	for _, run := range runs {
+		if _, err := stop(ctx, run, branchroom_model.AgentRunCancelled, "disconnected by "+doer.Name); err != nil {
+			log.Error("cancel agent run %d: %v", run.ID, err)
+		}
+	}
 	if err := branchroom_model.DeleteTaskAgent(ctx, agent); err != nil {
 		return err
 	}
@@ -100,7 +109,7 @@ func mayStart(ctx context.Context, doer *user_model.User, repo *repo_model.Repos
 
 // Start queues one run of the agent for the issue. A run that is still active is left alone.
 func Start(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, agent *branchroom_model.TaskAgent) error {
-	if issue.IsPull {
+	if issue.IsPull || issue.IsClosed {
 		return nil
 	}
 	if err := issue.LoadRepo(ctx); err != nil {
@@ -153,11 +162,22 @@ func dispatch(ctx context.Context, doer *user_model.User, issue *issues_model.Is
 		stored, err = branchroom_model.UpdateAgentRun(ctx, run, active, "action_run_id")
 		if err == nil && !stored {
 			err = cancelActionRun(ctx, run)
+		} else if err == nil {
+			err = settleFinished(ctx, run)
 		}
 	}
 	if err != nil {
 		log.Error("agent run %d: %v", run.ID, err)
 	}
+}
+
+// settleFinished catches a workflow that was over before its number was stored, like one whose only job is skipped
+func settleFinished(ctx context.Context, run *branchroom_model.AgentRun) error {
+	actionRun, err := actions_model.GetRunByRepoAndID(ctx, run.RepoID, run.ActionRunID)
+	if err == nil {
+		settle(ctx, actionRun)
+	}
+	return err
 }
 
 func dispatchWorkflow(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, agent *branchroom_model.TaskAgent, run *branchroom_model.AgentRun) (int64, error) {
@@ -226,7 +246,9 @@ func cancelStoredActionRun(ctx context.Context, run *branchroom_model.AgentRun) 
 
 func cancelActionRun(ctx context.Context, run *branchroom_model.AgentRun) error {
 	actionRun, err := actions_model.GetRunByRepoAndID(ctx, run.RepoID, run.ActionRunID)
-	if err != nil || actionRun.Status.IsDone() {
+	if errors.Is(err, util.ErrNotExist) {
+		return nil // somebody deleted the finished workflow run
+	} else if err != nil || actionRun.Status.IsDone() {
 		return err
 	}
 	jobs, err := actions_model.GetLatestAttemptJobsByRun(ctx, actionRun)
@@ -269,6 +291,9 @@ func recordStop(ctx context.Context, run *branchroom_model.AgentRun, doer *user_
 func Retry(ctx context.Context, doer *user_model.User, issue *issues_model.Issue, run *branchroom_model.AgentRun) error {
 	if run.Status.IsActive() && run.Status != branchroom_model.AgentRunNeedsInput {
 		return util.NewInvalidArgumentErrorf("the agent is still running")
+	}
+	if issue.IsClosed {
+		return util.NewInvalidArgumentErrorf("reopen the issue first")
 	}
 	if err := issue.LoadRepo(ctx); err != nil {
 		return err
@@ -331,6 +356,9 @@ func ClaimToken(ctx context.Context, doer *user_model.User, issue *issues_model.
 	if task.RepoID != run.RepoID || run.ActionRunID == 0 || task.Job.RunID != run.ActionRunID {
 		return nil, util.NewPermissionDeniedErrorf("only the agent's workflow run can claim its token")
 	}
+	if !run.Status.IsActive() {
+		return nil, util.NewAlreadyExistErrorf("this agent run has ended, choose Retry on the issue to start a new one")
+	}
 	if run.Status != branchroom_model.AgentRunQueued || run.TokenID != 0 {
 		return nil, util.NewAlreadyExistErrorf("the token was already claimed")
 	}
@@ -352,7 +380,7 @@ func ClaimToken(ctx context.Context, doer *user_model.User, issue *issues_model.
 	token := &auth_model.AccessToken{
 		UID:           agent.UserID,
 		Name:          fmt.Sprintf("agent run %d attempt %d", run.ID, run.Attempt),
-		Scope:         auth_model.AccessTokenScopeWriteIssue + "," + auth_model.AccessTokenScopeWriteRepository,
+		Scope:         auth_model.AccessTokenScopeWriteIssue + "," + auth_model.AccessTokenScopeWriteRepository + "," + auth_model.AccessTokenScopeReadUser, // clients ask who they are first
 		ExpiresUnix:   expires,
 		RepositoryIDs: []int64{run.RepoID},
 		AgentIdentity: &api.AgentIdentity{Agent: agentName(ctx, agent), TaskURL: issue.HTMLURL(ctx), Sponsor: trigger.Name},

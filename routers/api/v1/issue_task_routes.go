@@ -28,7 +28,7 @@ func addIssueTaskRoutes(m *web.Router) {
 				m.Patch("/{id}", reqToken(), bindStrict(api.ReportAgentRunOption{}), repo.ReportAgentRun)
 				m.Post("/{id}/token", reqToken(), repo.ClaimAgentRunToken)
 				m.Post("/{id}/cancel", reqToken(), reqRepoWriter(unit.TypeIssues), repo.CancelAgentRun)
-				m.Post("/{id}/retry", reqToken(), reqRepoWriter(unit.TypeIssues), repo.RetryAgentRun)
+				m.Post("/{id}/retry", reqToken(), mustNotBeArchived, reqRepoWriter(unit.TypeIssues), repo.RetryAgentRun)
 			})
 		})
 	}, mustEnableUnit(unit.TypeIssues), reqRepoReader(unit.TypeIssues))

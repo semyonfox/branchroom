@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -185,8 +186,29 @@ func TestTaskAgentRun(t *testing.T) {
 		assert.Equal(t, branchroom_model.AgentRunCancelled, loadRun().Status)
 		assert.Equal(t, actions_model.StatusCancelled, workflowRun(loadRun().ActionRunID).Status)
 
+		MakeRequest(t, NewRequest(t, "POST", runPath("/retry")).AddTokenAuth(token), http.StatusBadRequest)
+		MakeRequest(t, NewRequestWithJSON(t, "PATCH", issuePath, &api.EditIssueOption{State: new("open")}).AddTokenAuth(token), http.StatusCreated)
+
+		// a workflow that skips itself is over before its number is stored
+		skipped := strings.Replace(wf, "    runs-on", "    if: false\n    runs-on", 1)
+		createWorkflowFile(t, token, "user2", repo.Name, ".gitea/workflows/skip.yml", getWorkflowCreateFileOptions(user2, "main", "add skipped agent", skipped))
+		setWorkflow := func(name string) {
+			_, err := db.GetEngine(t.Context()).ID(agent.ID).Cols("workflow_id").Update(&branchroom_model.TaskAgent{WorkflowID: name})
+			require.NoError(t, err)
+		}
+		setWorkflow("skip.yml")
+		MakeRequest(t, NewRequest(t, "POST", runPath("/retry")).AddTokenAuth(token), http.StatusNoContent)
+		assert.Equal(t, branchroom_model.AgentRunFailed, loadRun().Status)
+		setWorkflow("agent.yml")
+
 		MakeRequest(t, NewRequest(t, "GET", issuePath+"/agent_runs").AddTokenAuth(readerToken), http.StatusOK)
 		page := session.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/user2/task-agent/issues/%d", created.Index)), http.StatusOK).Body.String()
 		assert.Contains(t, page, `data-testid="agent-run-status"`)
+
+		MakeRequest(t, NewRequest(t, "POST", runPath("/retry")).AddTokenAuth(token), http.StatusNoContent)
+		run = loadRun()
+		require.NoError(t, taskagent.Disconnect(t.Context(), repo, user2, agent))
+		unittest.AssertNotExistsBean(t, &branchroom_model.AgentRun{ID: run.ID})
+		assert.Equal(t, actions_model.StatusCancelled, workflowRun(run.ActionRunID).Status)
 	})
 }

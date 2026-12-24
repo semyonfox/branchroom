@@ -4,7 +4,7 @@ Assigning an issue to a connected agent starts one of your Actions workflows wit
 
 ## Connect an agent
 
-1. Create a bot account for the agent and give it write access to the repository's issues.
+1. Create a bot account for the agent and give it write access to the repository's issues. An agent that opens pull requests needs write access to code too.
 2. Add a workflow that accepts `workflow_dispatch` inputs named `issue` and `agent_run`.
 3. As a repository admin, open **Settings → Agents**. Choose the bot, the workflow file name and optionally a branch or tag.
 
@@ -22,9 +22,9 @@ Assigning the bot as someone with write access starts a run. The issue sidebar s
 | Done, Failed | The agent reported a result, or the workflow ended |
 | Cancelled | Someone chose **Cancel**, unassigned the agent or closed the issue |
 
-Each issue has one run per agent. Assigning it again while it runs does nothing. **Retry** starts a new attempt when the agent is still assigned, with a new token. Unassigning, cancelling or closing the issue revokes the token and cancels the workflow run. An agent that closes its own issue keeps running until it reports. From a terminal, use `cearta agent list`, `stop` and `retry` with the issue number.
+Each issue has one run per agent. Assigning it again while it runs does nothing. **Retry** starts a new attempt with a new token while the issue is open and the agent is still assigned. Re-running the workflow under Actions doesn't, because each attempt claims its token once. Unassigning, cancelling or closing the issue revokes the token and cancels the workflow run. An agent that closes its own issue keeps running until it reports. From a terminal, use `cearta agent list`, `stop` and `retry` with the issue number.
 
-Disconnecting an agent or deleting its account removes its runs and revokes their tokens. Transferring the repository disconnects its agents.
+Disconnecting an agent cancels its workflow runs, removes its run history and revokes its tokens. Deleting its account does the same, but a workflow that is already running has to be cancelled under Actions. Transferring the repository disconnects its agents.
 
 ## Contract
 
@@ -35,7 +35,7 @@ The workflow receives two inputs, both decimal numbers:
 
 Nothing else from the issue is passed. Read the title and body through the API and treat them as untrusted data. Never put them in a shell command, a file path or the workflow's expressions. Pass the inputs through `env:` as the example does.
 
-The workflow's job token can do one thing: claim the agent's token, once.
+The workflow claims the agent's token with its job token, once. That needs `permissions: issues: read`, which the example sets. Give the job no more than it needs, its own token works until the job ends.
 
 ```
 POST /api/v1/repos/{owner}/{repo}/issues/{issue}/agent_runs/{agent_run}/token
