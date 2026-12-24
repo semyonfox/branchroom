@@ -443,7 +443,7 @@ func TestCLIListPages(t *testing.T) {
 				page = "1"
 			}
 			if page > "3" {
-				http.Error(w, "past the end", 500)
+				http.Error(w, "past the end", http.StatusInternalServerError)
 				return
 			}
 			w.Header().Set("X-Total-Count", "3")
