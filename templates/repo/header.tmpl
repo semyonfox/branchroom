@@ -30,7 +30,7 @@
 						</div>
 					{{end}}
 					<div class="flex-text-block tw-shrink-0">
-						{{if not $.DisableStars}}
+						{{if not (or $.DisableStars .IsPrivateArea)}}
 							<div class="forge-repo-star">{{template "repo/header/star" $}}</div>
 						{{end}}
 						<div class="ui dropdown forge-repo-more">

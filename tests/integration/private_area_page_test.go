@@ -203,5 +203,13 @@ func TestPrivateAreaVisibility(t *testing.T) {
 			assert.Equal(t, int64(before["gitea_repositories"])+1, admin.Counter.Repo)
 			assert.Equal(t, int64(before["gitea_issues"])+1, admin.Counter.Issue)
 		})
+
+		t.Run("Stars", func(t *testing.T) {
+			page := loginUser(t, "user4").MakeRequest(t, NewRequest(t, "GET", hidden.Link()), http.StatusOK)
+			assert.Zero(t, NewHTMLParser(t, page.Body).Find(".forge-repo-star").Length())
+			resp := MakeRequest(t, NewRequest(t, "PUT", "/api/v1/user/starred/"+hidden.FullName()).AddBasicAuth("user4"), NoExpectedStatus)
+			assert.Equal(t, http.StatusForbidden, resp.Code)
+			assert.False(t, repo_model.IsStaring(ctx, 4, hidden.ID))
+		})
 	})
 }
