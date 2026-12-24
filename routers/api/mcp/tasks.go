@@ -272,7 +272,10 @@ func addTaskTools(s *mcp.Server, c *client) {
 				return result("", errors.New("milestone_id must be positive"))
 			}
 			u := fmt.Sprintf("%s/milestones/%d/rollover", repoPath, f.MilestoneID)
-			if f.TargetID > 0 {
+			if _, provided := a.Fields["target_milestone_id"]; provided {
+				if f.TargetID <= 0 {
+					return result("", errors.New("target_milestone_id must be positive"))
+				}
 				u += fmt.Sprintf("?target_milestone_id=%d", f.TargetID)
 			}
 			text, err := c.json(ctx, "POST", u, nil)
