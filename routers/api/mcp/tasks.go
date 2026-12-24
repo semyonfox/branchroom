@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"reflect"
 	"slices"
 	"strings"
 
@@ -55,15 +54,26 @@ type taskFields struct {
 	CustomFields map[string]string `json:"custom_fields,omitempty"`
 }
 
-var taskFieldNames = func() []string {
-	t := reflect.TypeFor[taskFields]()
-	names := make([]string, 0, t.NumField())
-	for f := range t.Fields() {
-		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
-		names = append(names, name)
-	}
-	return names
-}()
+const issueFields = "owner repo title body priority assignees labels milestone projects due_date issue_type recur_rule start_date is_question custom_fields"
+
+var taskFieldNames = map[string]string{
+	"read":               "owner repo index",
+	"create":             issueFields + " parent_index",
+	"update":             issueFields + " index state answer_comment_id",
+	"pr_update":          "owner repo index title body state base draft reviewers",
+	"fields":             "owner repo",
+	"list_views":         "owner repo",
+	"sub_list":           "owner repo index",
+	"sub_add":            "owner repo index sub_index",
+	"sub_remove":         "owner repo index sub_index",
+	"rollover_milestone": "owner repo milestone_id target_milestone_id",
+	"inbox_settle":       "items state reason priority",
+	"agent_runs":         "owner repo index",
+	"agent_cancel":       "owner repo index run_id",
+	"agent_retry":        "owner repo index run_id",
+	"workflow_cancel":    "owner repo run_id",
+	"workflow_rerun":     "owner repo run_id",
+}
 
 func addTaskTools(s *mcp.Server, c *client) {
 	mcp.AddTool(s, &mcp.Tool{Name: "task", Description: "read, create, update, sub_list/add/remove, fields, list_views, rollover_milestone, inbox_settle, pr_update (base, draft, reviewers), agent_runs/cancel/retry, workflow_cancel/rerun."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
@@ -72,9 +82,16 @@ func addTaskTools(s *mcp.Server, c *client) {
 	},
 	) (*mcp.CallToolResult, any, error) {
 		var f taskFields
-		for name := range a.Fields {
-			if !slices.Contains(taskFieldNames, name) {
-				return result("", fmt.Errorf("unknown field %q", name))
+		allowed := strings.Fields(taskFieldNames[a.Action])
+		if len(allowed) == 0 {
+			return result("", fmt.Errorf("unknown action %q", a.Action))
+		}
+		for name, value := range a.Fields {
+			if !slices.Contains(allowed, name) {
+				return result("", fmt.Errorf("unknown field %q for %s", name, a.Action))
+			}
+			if value == nil {
+				return result("", fmt.Errorf("%s cannot be null", name))
 			}
 		}
 		if len(a.Fields) > 0 {
@@ -85,6 +102,18 @@ func addTaskTools(s *mcp.Server, c *client) {
 			if err := json.Unmarshal(raw, &f); err != nil {
 				return result("", err)
 			}
+		}
+		if slices.Contains(allowed, "index") && f.Index <= 0 {
+			return result("", errors.New("index must be positive"))
+		}
+		if slices.Contains(allowed, "sub_index") && f.SubIndex <= 0 {
+			return result("", errors.New("sub_index must be positive"))
+		}
+		if slices.Contains(allowed, "run_id") && f.RunID <= 0 {
+			return result("", errors.New("run_id must be positive"))
+		}
+		if (a.Action == "update" || a.Action == "pr_update") && len(a.Fields) == 3 && f.Owner != "" && f.Repo != "" {
+			return result("", errors.New("provide at least one field to update"))
 		}
 		var prio *int
 		if f.Priority != "" {
@@ -109,9 +138,6 @@ func addTaskTools(s *mcp.Server, c *client) {
 		}
 		switch a.Action {
 		case "read":
-			if f.Index <= 0 {
-				return result("", errors.New("index must be positive"))
-			}
 			path := fmt.Sprintf("%s/issues/%d", repoPath, f.Index)
 			var bundle struct {
 				Issue        api.Issue      `json:"issue"`
@@ -185,12 +211,6 @@ func addTaskTools(s *mcp.Server, c *client) {
 			text, err = c.json(ctx, "GET", fmt.Sprintf("%s/issues/%d", repoPath, created.Index), nil)
 			return result(text, err)
 		case "update":
-			if f.Index <= 0 {
-				return result("", errors.New("index must be positive"))
-			}
-			if f.ParentIndex != nil {
-				return result("", errors.New("parent_index only applies to create, use sub_add and sub_remove on the parent"))
-			}
 			if len(f.CustomFields) > 0 {
 				// all field values apply or none, so they go first and stop the update when invalid
 				if _, err := c.json(ctx, "PATCH", fmt.Sprintf("%s/issues/%d/fields", repoPath, f.Index), fieldValues(f.CustomFields)); err != nil {
