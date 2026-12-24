@@ -31,8 +31,9 @@
 					</div>
 				</div>
 			</div>
-			{{if and (eq $.PageType "unread") $notificationUnreadCount}}
-				<div class="flex-text-block">
+			<div class="flex-text-block">
+				{{if $.EnableNotifyMail}}<a class="ui mini button" href="{{AppSubUrl}}/user/settings/notifications">{{svg "octicon-gear"}} {{ctx.Locale.Tr "settings"}}</a>{{end}}
+				{{if and (eq $.PageType "unread") $notificationUnreadCount}}
 					{{if .CurUnreadNotificationIDs}}
 						<button type="button" class="ui mini button link-action" data-tooltip-content="{{ctx.Locale.Tr "notification.mark_page_as_read"}}"
 							data-url="{{AppSubUrl}}/notifications/purge-page?ids={{.CurUnreadNotificationIDs}}"
@@ -41,8 +42,8 @@
 					<button type="button" class="ui mini button primary link-action" data-tooltip-content="{{ctx.Locale.Tr "notification.mark_all_as_read"}}"
 						data-url="{{AppSubUrl}}/notifications/purge"
 					>{{svg "octicon-checklist"}}</button>
-				</div>
-			{{end}}
+				{{end}}
+			</div>
 		</div>
 		<div id="notification_table">
 			{{range $one := .Notifications}}

@@ -1,5 +1,6 @@
 import {clippie, type ClippieContent} from 'clippie';
 import {showTemporaryTooltip} from './tippy.ts';
+import {showErrorToast, showSuccessToast} from './toast.ts';
 import {sleep} from '../utils.ts';
 import {svg} from '../svg.ts';
 import {createElementFromHTML} from '../utils/dom.ts';
@@ -41,7 +42,10 @@ export async function copyToClipboardWithFeedback(target: HTMLElement, content: 
   }
 
   // show feedback
-  if (feedbackSvg) {
+  if (!target.checkVisibility()) { // a menu closes when its item is chosen
+    if (success) showSuccessToast(copy_success);
+    else showErrorToast(copy_error);
+  } else if (feedbackSvg) {
     const restore = await replaceWithFeedbackSvg(feedbackSvg, success);
     await sleep(1000);
     await restore();

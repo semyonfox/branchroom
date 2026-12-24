@@ -162,6 +162,7 @@ func prepareUserNotificationsData(ctx *context.Context) {
 	ctx.Data["Notifications"] = notifications
 	ctx.Data["NotificationReasonByID"] = reasons
 	ctx.Data["NotificationReasons"] = activities_model.NotificationReasons
+	ctx.Data["EnableNotifyMail"] = setting.Service.EnableNotifyMail
 	ctx.Data["ReasonFilter"] = string(reason)
 	ctx.Data["CurUnreadNotificationIDs"] = strings.Join(base.Int64sToStrings(unreadNotificationIDs), ",")
 	ctx.Data["Link"] = setting.AppSubURL + "/notifications"
