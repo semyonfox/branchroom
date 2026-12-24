@@ -91,11 +91,18 @@ func StartPullRequestCheckImmediately(ctx context.Context, pr *issues_model.Pull
 // So we can delay the checks for PRs that were not updated recently, only mark their status as
 // "checking", and then next time when these PRs are updated or viewed, the real checks will run.
 func StartPullRequestCheckDelayable(ctx context.Context, pr *issues_model.PullRequest) {
+	wasChecking := pr.IsChecking()
 	if !markPullRequestStatusAsChecking(ctx, pr) {
 		return
 	}
 
 	if setting.Repository.PullRequest.DelayCheckForInactiveDays >= 0 {
+		// a pending check will read the new base, a running one may have read the old base
+		if wasChecking && prPatchCheckerQueue != nil {
+			if pending, err := prPatchCheckerQueue.Has(strconv.FormatInt(pr.ID, 10)); err == nil && pending {
+				return
+			}
+		}
 		if err := pr.LoadIssue(ctx); err != nil {
 			return
 		}
