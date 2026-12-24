@@ -47,6 +47,12 @@ The merge button asks GitHub to merge in your name. The page shows that it is wa
 
 **Send stack to GitHub** on a stack's page tells GitHub which pull requests build on each other. Merging one of them on GitHub also merges the ones below it, so the merge form asks you to confirm that.
 
+## Repeated checks
+
+**Repeated checks** in the GitHub sync settings counts how much runner time on GitHub went on files the same workflow had already passed, for example a push run and a pull request run of the same commit. It reads up to 100 recent runs when you press the button, lists the matching ones with links and stores nothing. The token needs read access to Actions.
+
+Some of these runs are there on purpose, so look at the list before you change a workflow. Running on `push` for the main branch only removes most of the others, on GitHub and here.
+
 ## Switch over from GitHub
 
 **Switch over from GitHub** in the settings shows a checklist. The first four points have to be fixed before you can switch, the rest are for you to judge. Type the repository name to confirm. One last sync runs, and if it finds a problem nothing changes. Then the GitHub token is deleted and all work happens here. Drafts on GitHub get a `WIP:` prefix.
