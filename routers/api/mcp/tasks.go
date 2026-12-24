@@ -220,11 +220,13 @@ func addTaskTools(s *mcp.Server, c *client) {
 					}
 				}
 			}
+			var applied []string
 			if len(f.CustomFields) > 0 {
 				// all field values apply or none, so they go first and stop the update when invalid
 				if _, err := c.json(ctx, "PATCH", fmt.Sprintf("%s/issues/%d/fields", repoPath, f.Index), fieldValues(f.CustomFields)); err != nil {
 					return result("", err)
 				}
+				applied = append(applied, "custom fields")
 			}
 			if f.Labels != nil {
 				labels := make([]any, len(f.Labels))
@@ -232,8 +234,12 @@ func addTaskTools(s *mcp.Server, c *client) {
 					labels[i] = id
 				}
 				if _, err := c.json(ctx, "PUT", fmt.Sprintf("%s/issues/%d/labels", repoPath, f.Index), api.IssueLabelsOption{Labels: labels}); err != nil {
+					if len(applied) > 0 {
+						return result("", fmt.Errorf("updated custom fields but could not replace labels: %w", err))
+					}
 					return result("", err)
 				}
+				applied = append(applied, "labels")
 			}
 			opts := api.EditIssueOption{
 				Title:     f.Title,
@@ -255,6 +261,9 @@ func addTaskTools(s *mcp.Server, c *client) {
 				opts.Deadline = optional.Some(&d)
 			}
 			text, err := c.json(ctx, "PATCH", fmt.Sprintf("%s/issues/%d", repoPath, f.Index), opts)
+			if err != nil && len(applied) > 0 {
+				return result("", fmt.Errorf("updated %s but could not finish the issue update: %w", strings.Join(applied, " and "), err))
+			}
 			return result(text, err)
 		case "sub_list":
 			text, err := c.json(ctx, "GET", fmt.Sprintf("%s/issues/%d/sub_issues", repoPath, f.Index), nil)
