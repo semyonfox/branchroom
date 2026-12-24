@@ -143,8 +143,10 @@ func httpBase(ctx *context.Context, gitService string) *serviceHandler {
 		return nil
 	}
 	// Don't allow pushing if the repo is archived
-	if repoExist && repo.IsArchived && !isPull {
-		ctx.PlainText(http.StatusForbidden, "This repo is archived. You can view files and clone it, but cannot push or open issues/pull-requests.")
+	const archiveMessage = "This repo is archived. You can view files and clone it, but cannot push or open issues/pull-requests."
+	archivedPush := repoExist && repo.IsArchived && !isPull
+	if archivedPush && !repo.IsPrivateArea() {
+		ctx.PlainText(http.StatusForbidden, archiveMessage)
 		return nil
 	}
 
@@ -217,6 +219,11 @@ func httpBase(ctx *context.Context, gitService string) *serviceHandler {
 
 			if !p.CanAccess(accessMode, unitType) {
 				ctx.PlainText(http.StatusNotFound, "Repository not found")
+				return nil
+			}
+
+			if archivedPush {
+				ctx.PlainText(http.StatusForbidden, archiveMessage)
 				return nil
 			}
 

@@ -16,12 +16,14 @@ import (
 	branchroom_model "gitea.dev/models/branchroom"
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
+	"gitea.dev/models/perm"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/metrics"
+	"gitea.dev/modules/private"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
@@ -227,6 +229,18 @@ func TestPrivateAreaVisibility(t *testing.T) {
 			require.NoError(t, privatearea.RemovePerson(ctx, area, admin, reader.ID))
 			unittest.AssertNotExistsBean(t, n)
 			unittest.AssertExistsAndLoadBean(t, &activities_model.Notification{ID: other.ID})
+		})
+
+		t.Run("Archived", func(t *testing.T) {
+			require.NoError(t, repo_model.SetArchiveRepoState(ctx, parent, true))
+			defer func() { assert.NoError(t, repo_model.SetArchiveRepoState(ctx, parent, false)) }()
+			httpStatus := func(name string) int {
+				return MakeRequest(t, NewRequest(t, "GET", hidden.Link()+".git/info/refs?service=git-receive-pack").AddBasicAuth(name), NoExpectedStatus).Code
+			}
+			assert.Equal(t, http.StatusNotFound, httpStatus("user2"))
+			assert.Equal(t, http.StatusForbidden, httpStatus("user4"))
+			_, extra := private.ServCommand(ctx, 1, hidden.OwnerName, hidden.Name, perm.AccessModeWrite, "git-receive-pack", "")
+			assert.Equal(t, http.StatusNotFound, extra.StatusCode)
 		})
 	})
 }

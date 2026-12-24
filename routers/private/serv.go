@@ -233,7 +233,8 @@ func ServCommand(ctx *context.PrivateContext) {
 	}
 
 	// Don't allow pushing if the repo is archived
-	if repo != nil && mode > perm.AccessModeRead && repo.IsArchived {
+	archivedPush := repo != nil && mode > perm.AccessModeRead && repo.IsArchived
+	if archivedPush && !repo.IsPrivateArea() {
 		ctx.PrivateUserErrorf(http.StatusUnauthorized, "Repo %s is archived.", repoLogName)
 		return
 	}
@@ -268,6 +269,11 @@ func ServCommand(ctx *context.PrivateContext) {
 			ctx.PrivateUserErrorf(http.StatusUnauthorized, "User key %d:%s has no %q permission for %s", key.ID, key.Name, modeString, repoLogName)
 			return
 		}
+	}
+
+	if archivedPush {
+		ctx.PrivateUserErrorf(http.StatusUnauthorized, "Repo %s is archived.", repoLogName)
+		return
 	}
 
 	if repo == nil {
