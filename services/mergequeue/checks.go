@@ -44,11 +44,12 @@ func (s *queueState) requestChecks(ctx context.Context, entry *QueueEntry, base 
 type groupResult struct {
 	statuses []*git_model.CommitStatus
 	runIDs   container.Set[int64]
+	started  timeutil.TimeStamp
 }
 
 func (result groupResult) dispatched() bool {
 	return len(result.runIDs) != 0 || slices.ContainsFunc(result.statuses, func(status *git_model.CommitStatus) bool {
-		return status.ID != 0 // a synthetic pending check has no posted row
+		return status.ID != 0 && status.CreatedUnix >= result.started // a synthetic pending check has no posted row
 	})
 }
 
@@ -84,8 +85,8 @@ func (s *queueState) groupChecks(ctx context.Context, built []*QueueEntry, requi
 				return status.CreatedUnix < entry.ChecksStartedUnix && !filteredSkip(status) || status.CreatorID == user_model.ActionsUserID &&
 					(strings.HasSuffix(status.Context, " (workflow_dispatch)") || strings.HasSuffix(status.Context, " (push)"))
 			})
-			group, runIDs, done := currentJobs(entry, jobs[entry.GroupHeadSHA])
-			statuses, err := s.filterOldRuns(ctx, entry, statuses, group, done)
+			group, runIDs, passed := currentJobs(entry, jobs[entry.GroupHeadSHA])
+			statuses, err := s.filterOldRuns(ctx, entry, statuses, group, passed)
 			if err != nil {
 				return nil, err
 			}
@@ -98,7 +99,7 @@ func (s *queueState) groupChecks(ctx context.Context, built []*QueueEntry, requi
 			statuses = slices.DeleteFunc(statuses, func(status *git_model.CommitStatus) bool {
 				return !requiredCheck(required, status.Context)
 			})
-			checks[entry.GroupHeadSHA] = groupResult{statuses: statuses, runIDs: runIDs}
+			checks[entry.GroupHeadSHA] = groupResult{statuses: statuses, runIDs: runIDs, started: entry.ChecksStartedUnix}
 		}
 	}
 	return checks, nil
@@ -143,8 +144,8 @@ func filteredSkip(status *git_model.CommitStatus) bool {
 	return status.CreatorID == user_model.ActionsUserID && status.State == commitstatus.CommitStatusSkipped && status.TargetURL == ""
 }
 
-// currentJobs also reports whether every run that answers this request has finished
-func currentJobs(entry *QueueEntry, jobs []groupJob) (current []groupJob, runs container.Set[int64], done bool) {
+// currentJobs also reports whether every run that answers this request has passed. A failed one may still have to report its failure
+func currentJobs(entry *QueueEntry, jobs []groupJob) (current []groupJob, runs container.Set[int64], passed bool) {
 	type workflow struct {
 		repoID int64
 		name   string
@@ -152,7 +153,7 @@ func currentJobs(entry *QueueEntry, jobs []groupJob) (current []groupJob, runs c
 	}
 	seen := make(container.Set[workflow])
 	runs = make(container.Set[int64])
-	done = true
+	passed = true
 	current = slices.DeleteFunc(jobs, func(job groupJob) bool {
 		if job.Ref != entry.GroupRef || job.Created < entry.ChecksStartedUnix || job.RunID < entry.ChecksMinRunID {
 			return true
@@ -169,15 +170,15 @@ func currentJobs(entry *QueueEntry, jobs []groupJob) (current []groupJob, runs c
 		if !runs.Contains(job.RunID) {
 			return true
 		}
-		done = done && job.RunStatus.IsDone()
+		passed = passed && (job.RunStatus.IsSuccess() || job.RunStatus.IsSkipped())
 		return job.ID == 0
 	})
-	return current, runs, done && len(runs) != 0
+	return current, runs, passed && len(runs) != 0
 }
 
 // a rerun can post after the same commit has been queued again. Its check waits for the current run,
-// unless that has finished without such a job
-func (s *queueState) filterOldRuns(ctx context.Context, entry *QueueEntry, statuses []*git_model.CommitStatus, jobs []groupJob, done bool) ([]*git_model.CommitStatus, error) {
+// unless that has passed without such a job
+func (s *queueState) filterOldRuns(ctx context.Context, entry *QueueEntry, statuses []*git_model.CommitStatus, jobs []groupJob, passed bool) ([]*git_model.CommitStatus, error) {
 	byJob := make(map[int64]int64, len(jobs))
 	for _, job := range jobs {
 		byJob[job.ID] = job.RunID
@@ -213,7 +214,7 @@ func (s *queueState) filterOldRuns(ctx context.Context, entry *QueueEntry, statu
 			}
 		}
 	}
-	return slices.DeleteFunc(statuses, func(status *git_model.CommitStatus) bool { return done && status.ID == 0 }), nil
+	return slices.DeleteFunc(statuses, func(status *git_model.CommitStatus) bool { return passed && status.ID == 0 }), nil
 }
 
 func (s *queueState) checkState(statuses []*git_model.CommitStatus, required []string) commitstatus.CommitStatusState {

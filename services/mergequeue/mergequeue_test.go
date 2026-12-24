@@ -236,9 +236,14 @@ func TestMergeQueueRebuiltRun(t *testing.T) {
 	check = "gone"
 	report(older, commitstatus.CommitStatusSuccess)
 	assert.Empty(t, readyGroup(t, state), "the current run may still get to this job")
-	_, err := db.GetEngine(ctx).Table(newest).Where("id = ?", newest.ID).Update(map[string]any{"status": actions_model.StatusSuccess})
-	require.NoError(t, err)
-	assert.Len(t, readyGroup(t, state), 1, "the current run finished without this job")
+	finish := func(status actions_model.Status) {
+		_, err := db.GetEngine(ctx).Table(newest).Where("id = ?", newest.ID).Update(map[string]any{"status": status})
+		require.NoError(t, err)
+	}
+	finish(actions_model.StatusFailure)
+	assert.Empty(t, readyGroup(t, state), "its failure may not be posted yet")
+	finish(actions_model.StatusSuccess)
+	assert.Len(t, readyGroup(t, state), 1, "the current run passed without this job")
 
 	state.rule.StatusCheckContexts = []string{"filtered"}
 	assert.Empty(t, readyGroup(t, state))
