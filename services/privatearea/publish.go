@@ -314,7 +314,7 @@ func hasLanded(ctx context.Context, parent *repo_model.Repository, publication *
 	pr, err := issues_model.GetPullRequestByID(ctx, publication.PullID)
 	if err != nil && !issues_model.IsErrPullRequestNotExist(err) {
 		return false, err
-	} else if err == nil && pr.HasMerged && pr.MergedCommitID == publication.CandidateSHA && publication.PublisherID != 0 && pr.BaseBranch == publication.TargetBranch {
+	} else if err == nil && pr.HasMerged && pr.MergedCommitID == publication.CandidateSHA && publication.PublisherID != 0 && !strings.HasPrefix(pr.BaseBranch, "private/") {
 		return true, nil
 	}
 	found, _, err := gitcmd.NewCommand("cat-file", "--batch-check=%(objecttype)").WithRepo(parent).WithStdinBytes([]byte(publication.CandidateSHA + "\n")).RunStdString(ctx)
