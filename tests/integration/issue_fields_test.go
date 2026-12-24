@@ -60,7 +60,6 @@ func TestIssueFieldsEverywhere(t *testing.T) {
 	MakeRequest(t, NewRequestWithJSON(t, "PATCH", api1+"/issues/1/fields", &api.SetIssueFieldsOption{Fields: []api.SetIssueFieldValue{{Field: "Customer", Value: "x"}}}).AddTokenAuth(readerToken), http.StatusForbidden)
 	MakeRequest(t, NewRequest(t, "DELETE", fmt.Sprintf("%s/issue_fields/%d", api1, text.ID)).AddTokenAuth(readerToken), http.StatusForbidden)
 
-	// REST sets every kind
 	set := func(tok string, status int, fields ...api.SetIssueFieldValue) *httptest.ResponseRecorder {
 		return MakeRequest(t, NewRequestWithJSON(t, "PATCH", api1+"/issues/1/fields", &api.SetIssueFieldsOption{Fields: fields}).AddTokenAuth(tok), status)
 	}
@@ -87,7 +86,6 @@ func TestIssueFieldsEverywhere(t *testing.T) {
 	set(token, http.StatusConflict, api.SetIssueFieldValue{Field: "Estimate", Value: "8", Expected: new("1")}, api.SetIssueFieldValue{Field: "Customer", Value: "y"})
 	set(token, http.StatusOK, api.SetIssueFieldValue{Field: "Estimate", Value: "3", Expected: new("2.5")})
 
-	// sidebar form
 	sidebar := func(sess *TestSession, field int64, value, expected string, status int) *httptest.ResponseRecorder {
 		return sess.MakeRequest(t, NewRequestWithValues(t, "POST", "/user2/repo1/issues/1/fields", map[string]string{"field": strconv.FormatInt(field, 10), "value": value, "expected": expected}), status)
 	}
@@ -151,7 +149,6 @@ func TestIssueFieldsEverywhere(t *testing.T) {
 	sorted := owner.MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/user2/repo1/issues?sort=field-%d-desc", number.ID)), http.StatusOK).Body.String()
 	assert.Contains(t, sorted, "issue1")
 
-	// MCP
 	out, failed := callMCPTool(t, token, "task", map[string]any{"action": "create", "fields": map[string]any{"owner": "user2", "repo": "repo1", "title": "from MCP", "custom_fields": map[string]any{"Stage": "todo", "Estimate": "1"}}})
 	require.False(t, failed, out)
 	var created api.Issue
@@ -163,7 +160,6 @@ func TestIssueFieldsEverywhere(t *testing.T) {
 	require.False(t, failed, out)
 	assert.Contains(t, out, `"Blocked"`)
 
-	// deleting a field removes its values
 	owner.MakeRequest(t, NewRequest(t, "POST", fmt.Sprintf("/user2/repo1/issues/fields/%d/delete", stage.ID)), http.StatusOK)
 	unittest.AssertNotExistsBean(t, &issues_model.IssueFieldValue{FieldID: stage.ID})
 	reader.MakeRequest(t, NewRequest(t, "POST", fmt.Sprintf("/user2/repo1/issues/fields/%d/delete", text.ID)), http.StatusForbidden)

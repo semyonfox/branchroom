@@ -216,14 +216,16 @@ func (s *queueState) readyGroup(ctx context.Context, base string) ([]*QueueEntry
 		return s.readyBatches(ctx, built, required)
 	}
 	cfg := s.rule.MergeQueue
-	timeout := time.Duration(cfg.CheckResponseTimeoutMinutes) * time.Minute
 	headGreen := cfg.GroupingStrategy == git_model.MergeQueueGroupingHeadGreen
 	var ready, failedAt int
+	var undecided bool // a failure behind an entry without a result may be that entry's fault
 	var failureReason issues_model.MergeQueueRemovalReason
+	var failedStatuses []*git_model.CommitStatus
 	for i, entry := range built {
 		state := commitstatus.CommitStatusSuccess
+		var statuses []*git_model.CommitStatus
 		if s.rule.EnableStatusCheck || len(required) > 0 {
-			statuses, err := pull_service.GetLatestPullCommitStatuses(ctx, s.repo.ID, entry.GroupHeadSHA)
+			statuses, err = pull_service.GetLatestPullCommitStatuses(ctx, s.repo.ID, entry.GroupHeadSHA)
 			if err != nil {
 				return nil, err
 			}
@@ -240,16 +242,23 @@ func (s *queueState) readyGroup(ctx context.Context, base string) ([]*QueueEntry
 			}
 		case state.IsFailure() || state.IsError():
 			reason = issues_model.MergeQueueRemovedChecksFailed
-		case entry.ChecksStartedUnix.AddDuration(timeout) <= timeutil.TimeStampNow():
-			reason = issues_model.MergeQueueRemovedChecksTimeout
+		default:
+			if expired, err := s.timedOut(ctx, entry); err != nil {
+				return nil, err
+			} else if expired {
+				reason = issues_model.MergeQueueRemovedChecksTimeout
+			}
 		}
 		if reason != "" {
 			nextState = pull_model.MergeQueueStateUnmergeable
-			if failureReason == "" && canAdvance {
-				failedAt, failureReason = i, reason
+			if failureReason == "" && canAdvance && !undecided {
+				failedAt, failureReason, failedStatuses = i, reason, statuses
 			}
-		} else if headGreen && i < cfg.MaxEntriesToMerge {
-			failureReason = "" // with HEADGREEN, a later passing entry covers an earlier failure
+		} else {
+			undecided = !state.IsSuccess()
+			if headGreen && i < cfg.MaxEntriesToMerge {
+				failureReason = "" // with HEADGREEN, a later passing entry covers an earlier failure
+			}
 		}
 		if entry.State != nextState {
 			entry.State = nextState
@@ -259,6 +268,11 @@ func (s *queueState) readyGroup(ctx context.Context, base string) ([]*QueueEntry
 		}
 	}
 	group := built[:min(ready, cfg.MaxEntriesToMerge)]
+	if failureReason == issues_model.MergeQueueRemovedChecksFailed {
+		if waiting, err := s.secondTry(ctx, built[failedAt], failedStatuses, required); err != nil || waiting {
+			return group, err
+		}
+	}
 	if failureReason != "" {
 		return group, s.dropEntry(ctx, failedAt, failureReason, "")
 	}

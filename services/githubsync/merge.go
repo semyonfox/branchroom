@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	audit_model "gitea.dev/models/audit"
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
@@ -21,6 +22,7 @@ import (
 	"gitea.dev/modules/json"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
+	"gitea.dev/services/audit"
 	pull_service "gitea.dev/services/pull"
 
 	"github.com/google/go-github/v93/github"
@@ -154,6 +156,9 @@ func RequestMerge(ctx context.Context, doer *user_model.User, perm access_model.
 	ctx = context.WithoutCancel(ctx) // closing the page must not lose the answer
 	result, _, err := client.PullRequests.MergeAsync(ctx, s.Owner, s.Name, int(item.RemoteID), req)
 	merge.State, merge.UUID, merge.Message = mergeAnswer(result, err)
+	for _, layer := range append(below, pr) {
+		audit.RecordPullRequest(ctx, doer, audit_model.PullRequestGitHubMerge, layer)
+	}
 	if errors.Is(classify(err), ErrTokenRejected) {
 		if err := repo_model.RejectGitHubAccount(ctx, account); err != nil {
 			return nil, err

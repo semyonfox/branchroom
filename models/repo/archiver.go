@@ -9,6 +9,8 @@ import (
 
 	"gitea.dev/models/db"
 	"gitea.dev/modules/timeutil"
+
+	"xorm.io/builder"
 )
 
 // ArchiveType archive types
@@ -56,6 +58,8 @@ func SetArchiveRepoState(ctx context.Context, repo *Repository, isArchived bool)
 		repo.ArchivedUnix = timeutil.TimeStamp(0)
 	}
 
-	_, err = db.GetEngine(ctx).ID(repo.ID).Cols("is_archived", "archived_unix").NoAutoTime().Update(repo)
+	// what is private to it is read-only along with it
+	areas := builder.In("id", builder.Select("hidden_repo_id").From("branchroom_area").Where(builder.Eq{"repo_id": repo.ID}))
+	_, err = db.GetEngine(ctx).Where(builder.Eq{"id": repo.ID}.Or(areas)).Cols("is_archived", "archived_unix").NoAutoTime().Update(&Repository{IsArchived: repo.IsArchived, ArchivedUnix: repo.ArchivedUnix})
 	return err
 }

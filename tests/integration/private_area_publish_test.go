@@ -134,8 +134,10 @@ func TestPrivateAreaPublish(t *testing.T) {
 			MakeRequest(t, NewRequestWithJSON(t, "PATCH", "/api/v1/repos/user2/repo1", structs.EditRepoOption{Archived: &archived}).AddBasicAuth("user2"), http.StatusOK)
 		}
 		archive(true)
-		assert.Equal(t, "archived", look("user4", http.StatusOK).Blocker)
-		postAPI[any](t, "user4", publication+"/publish", structs.PublishPrivatePublicationOption{CommitID: commitID}, http.StatusBadRequest)
+		postAPI[any](t, "user4", api+"/branches", structs.CreateBranchRepoOption{BranchName: "private/later"}, http.StatusLocked)
+		assert.Contains(t, member.MakeRequest(t, NewRequest(t, "GET", page), http.StatusOK).Body.String(), "The public repository is archived")
+		post(page+"/publish", map[string]string{"commit_id": commitID})
+		assert.Equal(t, moved, master())
 		archive(false)
 		assert.NotNil(t, postAPI[structs.PrivatePublication](t, "user4", publication+"/publish", structs.PublishPrivatePublicationOption{CommitID: commitID}, http.StatusOK).Published)
 		assert.Equal(t, commitID, master(), "the exact tested commit lands")

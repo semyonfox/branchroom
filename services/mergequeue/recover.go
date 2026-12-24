@@ -43,12 +43,12 @@ func clearLostChecksOfBranch(ctx context.Context, branch pull_model.MergeQueueBr
 		if entry.State != pull_model.MergeQueueStateAwaitingChecks || entry.ChecksStartedUnix == 0 {
 			continue
 		}
-		if reported, err := db.Exist[git_model.CommitStatus](ctx, builder.Eq{"repo_id": entry.RepoID, "sha": entry.GroupHeadSHA}); err != nil {
+		if reported, err := db.Exist[git_model.CommitStatus](ctx, builder.Eq{"repo_id": entry.RepoID, "sha": entry.GroupHeadSHA}.And(builder.Gte{"created_unix": entry.ChecksStartedUnix})); err != nil {
 			return err
 		} else if reported {
 			continue
 		}
-		if started, err := db.Exist[actions_model.ActionRun](ctx, builder.Eq{"repo_id": entry.RepoID, "commit_sha": entry.GroupHeadSHA}); err != nil {
+		if started, err := db.Exist[actions_model.ActionRun](ctx, builder.Eq{"repo_id": entry.RepoID, "commit_sha": entry.GroupHeadSHA}.And(builder.Gte{"created": entry.ChecksStartedUnix})); err != nil {
 			return err
 		} else if started {
 			continue

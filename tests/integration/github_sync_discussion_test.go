@@ -236,6 +236,11 @@ func testGitHubSyncMoved(t *testing.T) {
 	f.edit(func(f *fakeGitHub) { f.private = true })
 	_, err = githubsync.Connect(ctx, user, unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1}), githubsync.ConnectOptions{Repository: f.owner + "/" + f.name, Token: f.token, Mode: repo_model.GitHubSyncFollow})
 	require.ErrorIs(t, err, githubsync.ErrPublicHere)
+
+	// nor the other way round, also when the repository here is made public later
+	repo.IsPrivate = false
+	require.NoError(t, repo_model.UpdateRepositoryColsNoAutoTime(ctx, repo, "is_private"))
+	assert.Contains(t, runGitHubSync(t, repo).LastError, githubsync.ErrPublicHere.Error())
 }
 
 // anyone who can comment on GitHub can read a marker there and write their own

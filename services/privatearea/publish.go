@@ -245,7 +245,7 @@ func (p *Publishing) Prepare(ctx context.Context, doer *user_model.User, message
 	if p.Parent.IsArchived {
 		return util.ErrorWrapTranslatable(util.ErrInvalidArgument, ProblemPrefix+"archived")
 	}
-	return globallock.LockAndDo(ctx, p.lockKey(), func(ctx context.Context) error {
+	return globallock.LockAndDo(ctx, publishLockKey(p.Parent.ID), func(ctx context.Context) error {
 		latest, err := branchroom_model.GetLatestAreaPublication(ctx, p.Area.ID, p.Pull.ID)
 		if err != nil && !errors.Is(err, util.ErrNotExist) {
 			return err
@@ -287,8 +287,8 @@ func (p *Publishing) Prepare(ctx context.Context, doer *user_model.User, message
 	})
 }
 
-func (p *Publishing) lockKey() string {
-	return "private-area-publish-" + strconv.FormatInt(p.Parent.ID, 10)
+func publishLockKey(parentID int64) string {
+	return "private-area-publish-" + strconv.FormatInt(parentID, 10)
 }
 
 func (p *Publishing) landed(ctx context.Context) (bool, error) {
@@ -308,7 +308,7 @@ func (p *Publishing) landed(ctx context.Context) (bool, error) {
 
 // Publish pushes exactly the tested commit as doer, so the public branch's own rules decide whether they may.
 func (p *Publishing) Publish(ctx context.Context, doer *user_model.User, candidateID string) error {
-	return globallock.LockAndDo(ctx, p.lockKey(), func(ctx context.Context) error {
+	return globallock.LockAndDo(ctx, publishLockKey(p.Parent.ID), func(ctx context.Context) error {
 		fresh, err := GetPublishing(ctx, p.Hidden, doer, p.Pull.Index)
 		if err != nil {
 			return err

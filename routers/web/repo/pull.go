@@ -1368,6 +1368,10 @@ func CompareAndPullRequestPost(ctx *context.Context) {
 		return
 	}
 	ci := comparePageInfo.compareInfo
+	if !ci.BaseRef.IsBranch() || !ci.HeadRef.IsBranch() {
+		ctx.JSONErrorNotFound()
+		return
+	}
 	if ci.CompareBase == "" || ci.DirectComparison() {
 		ctx.JSONErrorForForm(ctx.Tr("repo.pulls.no_common_history"), "", showForm)
 		return

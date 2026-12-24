@@ -48,5 +48,6 @@ var (
 	PullRequestEnqueue           = define("pr:mergequeue:add", "Added pull request {pull_request} to the merge queue in repository {scope}.")
 	PullRequestDequeue           = define("pr:mergequeue:remove", "Removed pull request {pull_request} from the merge queue in repository {scope}.")
 	PullRequestAutoMergeSchedule = define("pr:automerge:schedule", "Scheduled auto-merge of pull request {pull_request} in repository {scope}.")
+	PullRequestGitHubMerge       = define("pr:github_merge", "Asked GitHub to merge pull request {pull_request} of repository {scope}.")
 	PullRequestAutoMergeCancel   = define("pr:automerge:cancel", "Cancelled auto-merge of pull request {pull_request} in repository {scope}.")
 )

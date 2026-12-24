@@ -22,15 +22,17 @@ import (
 	"github.com/google/go-github/v93/github"
 )
 
-// checkWritable keeps every rule that applies to a push from here, at the moment of each sync
-func checkWritable(ctx context.Context, mode repo_model.GitHubSyncMode, repo *repo_model.Repository, gh *github.Repository) error {
-	if (mode.WritesCode() || mode.WritesDiscussions()) && !gh.GetPrivate() {
-		if err := repo.LoadOwner(ctx); err != nil {
-			return err
-		}
-		if repo.IsPrivate || !repo.Owner.Visibility.IsPublic() { // also covers PRIVATE_ONLY, where every repository is private
-			return ErrVisibility
-		}
+// checkAllowed looks at each sync, either repository may have changed since they were connected
+func checkAllowed(ctx context.Context, mode repo_model.GitHubSyncMode, repo *repo_model.Repository, gh *github.Repository) error {
+	if err := repo.LoadOwner(ctx); err != nil {
+		return err
+	}
+	publicHere := !repo.IsPrivate && repo.Owner.Visibility.IsPublic() // never with PRIVATE_ONLY, where every repository is private
+	if gh.GetPrivate() && publicHere {
+		return ErrPublicHere
+	}
+	if (mode.WritesCode() || mode.WritesDiscussions()) && !gh.GetPrivate() && !publicHere {
+		return ErrVisibility
 	}
 	if mode.WritesCode() && !gh.GetPermissions().GetPush() {
 		return ErrNoPushAccess
@@ -71,7 +73,7 @@ type ConnectOptions struct {
 	Mode       repo_model.GitHubSyncMode
 }
 
-// Connect links repo to a GitHub repository and returns the webhook secret, which is shown once
+// Connect links repo to a GitHub repository and returns the webhook secret, which is shown once and empty when the old one still works
 func Connect(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, opts ConnectOptions) (string, error) {
 	secret, err := connect(ctx, doer, repo, opts)
 	if err == nil {
@@ -120,19 +122,12 @@ func connectLocked(ctx context.Context, doer *user_model.User, repo *repo_model.
 	if owner, name, err = parseName(gh.GetFullName()); err != nil {
 		return "", err
 	}
-	if err := checkWritable(ctx, opts.Mode, repo, gh); err != nil {
+	if err := checkAllowed(ctx, opts.Mode, repo, gh); err != nil {
 		return "", err
-	}
-	if err := repo.LoadOwner(ctx); err != nil {
-		return "", err
-	}
-	if gh.GetPrivate() && !repo.IsPrivate && repo.Owner.Visibility.IsPublic() {
-		return "", ErrPublicHere
 	}
 	if err := checkNoOpenMerge(ctx, repo.ID); err != nil {
 		return "", err
 	}
-	webhookSecret := util.CryptoRandomString(32)
 	s, err := repo_model.GetGitHubSync(ctx, repo.ID)
 	if err != nil {
 		return "", err
@@ -140,7 +135,8 @@ func connectLocked(ctx context.Context, doer *user_model.User, repo *repo_model.
 	if s == nil {
 		s = &repo_model.GitHubSync{RepoID: repo.ID}
 	}
-	if s.RemoteID != 0 && s.RemoteID != gh.GetID() || s.RemoteID == 0 && !strings.EqualFold(s.FullName(), owner+"/"+name) {
+	sameRepo := s.RemoteID == gh.GetID() || s.RemoteID == 0 && strings.EqualFold(s.FullName(), owner+"/"+name)
+	if !sameRepo {
 		// another GitHub repository shares no items with the one before
 		if err := repo_model.ResetGitHubSyncState(ctx, repo.ID); err != nil {
 			return "", err
@@ -158,8 +154,12 @@ func connectLocked(ctx context.Context, doer *user_model.User, repo *repo_model.
 	if s.Token, err = encrypt(opts.Token); err != nil {
 		return "", err
 	}
-	if s.WebhookSecret, err = encrypt(webhookSecret); err != nil {
-		return "", err
+	var newSecret string
+	if !sameRepo || s.WebhookSecret == "" { // a new token alone leaves the webhook on GitHub working
+		newSecret = util.CryptoRandomString(32)
+		if s.WebhookSecret, err = encrypt(newSecret); err != nil {
+			return "", err
+		}
 	}
 	if s.ID == 0 {
 		err = repo_model.InsertGitHubSync(ctx, s)
@@ -173,7 +173,7 @@ func connectLocked(ctx context.Context, doer *user_model.User, repo *repo_model.
 		return "", err
 	}
 	audit.Record(ctx, audit_model.RepositoryGitHubSyncConnect, repo, "github_repository", owner+"/"+name, "mode", string(opts.Mode))
-	return webhookSecret, nil
+	return newSecret, nil
 }
 
 // startExport keeps what was written here before out of GitHub, unless this side was already sending

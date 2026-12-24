@@ -67,13 +67,12 @@ func getMergeMessage(ctx context.Context, baseGitRepo *git.Repository, pr *issue
 		issueReference = "!"
 	}
 
-	reviewedOn := "Reviewed-on: " + httplib.MakeAbsoluteURL(ctx, pr.Issue.Link())
+	reviewedOn, reviewedBy := "Reviewed-on: "+httplib.MakeAbsoluteURL(ctx, pr.Issue.Link()), pr.GetApprovers(ctx)
 	if hide, err := commitsGoPublicOnGitHub(ctx, pr.BaseRepo); err != nil {
 		return "", "", err
 	} else if hide {
-		reviewedOn = ""
+		reviewedOn, reviewedBy = "", ""
 	}
-	reviewedBy := pr.GetApprovers(ctx)
 
 	if mergeStyle != "" {
 		commit, err := baseGitRepo.GetBranchCommit(ctx, pr.BaseRepo.DefaultBranch)

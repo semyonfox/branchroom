@@ -102,7 +102,7 @@ Checks may need a classic token, because fine-grained tokens can not read all ch
 
 ## Status
 
-The settings page shows the last imported commit, the last complete sync, which side is in charge, the problems from the last sync and every stopped branch or tag. Polling a repository where nothing changed does not count towards GitHub's hourly limit. Sync pauses when a fifth of that limit is left, so the owner of the token can still use GitHub, and carries on when GitHub resets it. A long history can take several hours to copy. A revoked token stops sync until you save a new one under **Replace the token**. That also makes a new webhook secret.
+The settings page shows the last imported commit, the last complete sync, which side is in charge, the problems from the last sync and every stopped branch or tag. Polling a repository where nothing changed does not count towards GitHub's hourly limit. Sync pauses when a fifth of that limit is left, so the owner of the token can still use GitHub, and carries on when GitHub resets it. A long history can take several hours to copy. A revoked token stops sync until you save a new one under **Replace the token**. The webhook keeps its secret. To get a new one, disconnect and connect again.
 
 ## Disconnect
 
@@ -110,4 +110,4 @@ The settings page shows the last imported commit, the last complete sync, which 
 
 ## Rules that still apply
 
-Blocked hosts and the allowed host list apply to every sync. Sync never writes to a public GitHub repository from a private repository here, which also holds with `PRIVATE_ONLY`. Only the repository's own branches and tags are sent, never a restricted workspace. Archived repositories do not sync.
+Blocked hosts and the allowed host list apply to every sync. Sync never writes to a public GitHub repository from a private repository here, which also holds with `PRIVATE_ONLY`, and never copies a private GitHub repository into a public one here. Both are checked every time, so sync stops with a reason when one side changes. Only the repository's own branches and tags are sent, never a restricted workspace. Archived repositories do not sync.

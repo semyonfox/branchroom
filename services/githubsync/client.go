@@ -265,7 +265,7 @@ func openRepo(ctx context.Context, s *repo_model.GitHubSync, repo *repo_model.Re
 			return nil, nil, err
 		}
 	}
-	return client, gh, checkWritable(ctx, mode, repo, gh)
+	return client, gh, checkAllowed(ctx, mode, repo, gh)
 }
 
 // remoteRepo is what sync needs to know about the GitHub repository before it writes there

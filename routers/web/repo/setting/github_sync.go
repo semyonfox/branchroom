@@ -138,6 +138,10 @@ func GitHubSyncPost(ctx *context.Context) {
 			}
 			return
 		}
+		if secret == "" { // only the token is new
+			ctx.Flash.Success(ctx.Tr("repo.settings.update_settings_success"))
+			break
+		}
 		// the secret is shown in this response only, it is never stored in a cookie or a redirect
 		prepareGitHubSync(ctx)
 		if ctx.Written() {

@@ -106,6 +106,7 @@ private issue. A person can send 5 reports a day and a repository receives at mo
 - Each area with branches stores a full copy of the public repository.
 - Server backups and `gitea dump` include private areas.
 - Deleting the public repository deletes its areas.
+- While the public repository is archived, its areas are read-only too.
 - Issue, comment and run ids are shared by the whole server, so they skip when
   something private happens, as they do for private repositories.
 - Someone who already has a private commit can tell that the server refuses it.

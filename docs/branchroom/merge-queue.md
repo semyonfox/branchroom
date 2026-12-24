@@ -22,22 +22,29 @@ same run twice.
 | --- | --- | --- |
 | Every pull request, and all must pass | One per pull request | Every commit on the branch needs its own green run |
 | Every pull request, and the last in a group must pass | One per pull request | Flaky checks shouldn't hold up a group |
-| One run per group, split in half if it fails | One per group | Many small changes land and CI is the bottleneck |
+| One run per group, split up if it fails | One per group | Many small changes land and CI is the bottleneck |
 
 The first is the default. With one run per group, the commits inside a group reach
 the branch without a run of their own. The result that was tested is always the
 exact commit the branch ends up on.
 
-When a group fails, the queue tests the first half. If that passes it lands and
-the rest is tested on top. If not, it halves again until one pull request is left.
-That one gets a fresh run on its own before it is removed, so a flaky check has to
-fail twice to remove someone from a group. In a group of eight, finding one broken change takes
-at most six runs, and the other seven still land.
+When a check fails, the queue first reruns the failed or cancelled jobs once. That
+works for Gitea Actions. Required checks from other systems count at once. A pull request is only
+removed when the second try fails too, so a flaky test rarely sends anybody away.
 
-Pull requests that arrive while a group is being tested join the next group. A
-second group only starts early when it is full and **Build concurrency** allows
-it. If no required check reports anything before the timeout, the whole group is
-removed, because the workflow is probably missing `merge_group`.
+When a group fails twice, the queue looks for the broken change with as many runs
+at once as **Build concurrency** allows. With 7, a group of eight is searched in
+one go. With 1, it is halved each time, which takes at most six rounds. The other
+seven still land.
+
+Pull requests that arrive while a group is being tested join the next group. That
+one starts early once it is half full, if **Build concurrency** allows it. If no
+required check reports anything before the timeout, the whole group is removed,
+because the workflow is probably missing `merge_group`.
+
+Finding broken changes costs more than groups save when many of them break. After
+about one failure in eight recent pull requests, each one gets its own run until
+fewer fail. The queue page says so while that lasts.
 
 ## Settings
 
@@ -63,25 +70,29 @@ How often a change breaks only once combined can't be read from history, so it i
 a setting, 5% by default. Try your own guess and double it before choosing.
 
 In a replay of 289 landings on a busy open source repository, with run times
-sampled from its recent CI, four runners and landings arriving ten times faster
-than they really did:
+sampled from its recent CI, four runners and one change in a hundred breaking:
 
-| Policy | Median wait | 95th percentile | Runner minutes per landing | Runs per landing |
+| Policy | Pace | Median wait | 95th percentile | Runner minutes per landing |
 | --- | --- | --- | --- | --- |
-| One at a time | 66 h | 139 h | 49 | 1.08 |
-| Four at once, one run each | 15 h | 46 h | 95 | 1.30 |
-| Groups of four, one run | 32 h | 74 h | 32 | 0.45 |
-| Groups of eight, one run | 25 h | 63 h | 28 | 0.37 |
+| One at a time | as it was | 107 min | 9.6 h | 48 |
+| Four at once, one run each | as it was | 87 min | 4.1 h | 70 |
+| Groups of eight | as it was | 89 min | 3.2 h | 38 |
+| Four at once, one run each | ten times faster | 10 h | 37 h | 84 |
+| Groups of eight | ten times faster | 1.9 h | 8.2 h | 27 |
 
-Groups cost a third of the compute of testing four at once and wait longer,
-because the replay tests one group at a time. At the normal pace, groups of eight
-halve the runner minutes and wait 11 minutes longer at the median. On a quiet
-repository there is little to group and little to save.
+With one change in twenty breaking, groups of eight still take about 40% fewer
+runner minutes, but the slowest landings take longer than with one run each. If
+waiting costs you more than runners, use smaller groups or one run each. Real
+waits are longer than replayed ones, so compare policies with it and don't
+promise the numbers. On a quiet repository there is little to group and little
+to save.
 
 ## Depth and feedback
 
 The simulator also has an adaptive policy, which picks how many prefixes to test
-from recent failure and flake rates. The queue itself uses the fixed settings
-above. The rule is in `services/mergequeue/depth.go`, and
+from recent failure and flake rates. The queue doesn't use that one. The rule is
+in `services/mergequeue/depth.go`, and
 [ADR-0002](../adr/0002-simulate-adaptive-merge-queue-depth.md) explains why
 durations are replayed per pull request.
+[ADR-0003](../adr/0003-merge-queue-groups.md) records how the group rules were
+chosen.

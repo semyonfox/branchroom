@@ -226,13 +226,11 @@ func testGitHubSyncCode(t *testing.T) {
 	repo, f, _ := newGitHubSyncRepo(t, "gh-code", repo_model.GitHubSyncCode)
 	runGitHubSync(t, repo)
 
-	// here to GitHub
 	_, err := createFile(user, repo, "written-here.txt")
 	require.NoError(t, err)
 	runGitHubSync(t, repo)
 	assert.Equal(t, localHead(t, repo, "main"), f.revParse("refs/heads/main"))
 
-	// GitHub to here
 	fromGitHub := f.commit("main", "", "written-there.txt", "there")
 	s := runGitHubSync(t, repo)
 	assert.Empty(t, s.LastError)

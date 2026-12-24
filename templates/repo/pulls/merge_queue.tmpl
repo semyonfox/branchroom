@@ -15,6 +15,9 @@
 				>{{svg "octicon-trash"}} {{ctx.Locale.Tr "repo.pulls.merge_queue.clear"}}</button>
 			{{end}}
 		</div>
+		{{if .MergeQueueGroupsPaused}}
+			<div class="ui info message">{{ctx.Locale.Tr "repo.pulls.merge_queue.groups_paused" .MergeQueueGroupsPaused.Failed .MergeQueueGroupsPaused.Outcomes}}</div>
+		{{end}}
 		<div class="flex-container">
 			<div class="flex-container-main">
 				<h4 class="ui top attached header flex-text-block">

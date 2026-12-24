@@ -32,6 +32,8 @@ import (
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
+	webhook_module "gitea.dev/modules/webhook"
+	actions_service "gitea.dev/services/actions"
 	"gitea.dev/services/agit"
 	notify_service "gitea.dev/services/notify"
 	pull_service "gitea.dev/services/pull"
@@ -104,6 +106,7 @@ func TestMergeQueueCheckRerunsAndHeadGreen(t *testing.T) {
 	checkQueueStatus(t, state, first, commitstatus.CommitStatusFailure, pull_model.MergeQueueStateUnmergeable)
 	checkQueueStatus(t, state, first, commitstatus.CommitStatusSuccess, pull_model.MergeQueueStateMergeable)
 	checkQueueStatus(t, state, first, commitstatus.CommitStatusPending, pull_model.MergeQueueStateAwaitingChecks)
+	checkQueueStatus(t, state, next, commitstatus.CommitStatusFailure, pull_model.MergeQueueStateUnmergeable) // it may be the fault of the first
 	state.rule.MergeQueue.CheckResponseTimeoutMinutes = 30
 	setQueueCheck(t, next, commitstatus.CommitStatusSuccess)
 	assert.Len(t, readyGroup(t, state), 2)
@@ -372,12 +375,13 @@ func TestDequeueByActionsUser(t *testing.T) {
 	require.ErrorIs(t, Dequeue(t.Context(), user_model.NewActionsUser(), access_model.Permission{}, pr), util.ErrPermissionDenied)
 }
 
-func queueBatch(t *testing.T, size int) *queueState {
+func queueBatch(t *testing.T, size, concurrency int) *queueState {
 	t.Helper()
 	const branch = "queue-batch"
 	rule, template, _ := prepareQueuePulls(t, branch, 1)
 	ctx, repo := t.Context(), rule.Repo
 	rule.MergeQueue.GroupingStrategy, rule.MergeQueue.MaxEntriesToMerge = git_model.MergeQueueGroupingBatch, size
+	rule.MergeQueue.MaxEntriesToBuild = concurrency
 	rule.EnableStatusCheck = true
 	_, err := db.GetEngine(ctx).ID(rule.ID).AllCols().Update(rule)
 	require.NoError(t, err)
@@ -407,6 +411,98 @@ func queueBatch(t *testing.T, size int) *queueState {
 	return &queueState{repo: repo, branch: branch}
 }
 
+func TestMergeQueueHealth(t *testing.T) {
+	for _, tt := range []struct {
+		Health
+		groups bool
+	}{{Health{0, 0}, true}, {Health{1, 1}, true}, {Health{2, 2}, false}, {Health{5, 50}, true}, {Health{6, 50}, false}} {
+		assert.Equal(t, tt.groups, tt.TestsGroups(), "%+v", tt.Health)
+	}
+
+	const branch = "queue-health"
+	rule, merged, removed := prepareQueuePulls(t, branch, 1)
+	merged.HasMerged, merged.MergedUnix = true, timeutil.TimeStampNow()
+	require.NoError(t, merged.UpdateCols(t.Context(), "has_merged", "merged_unix"))
+	insert := func(pr *issues_model.PullRequest, commentType issues_model.CommentType, content issues_model.MergeQueueRemovalReason) {
+		require.NoError(t, db.Insert(t.Context(), &issues_model.Comment{IssueID: pr.IssueID, Type: commentType, Content: string(content)}))
+	}
+	insert(merged, issues_model.CommentTypePRAddedToMergeQueue, "")
+	insert(removed, issues_model.CommentTypePRRemovedFromMergeQueue, issues_model.MergeQueueRemovedChecksFailed)
+	insert(removed, issues_model.CommentTypePRRemovedFromMergeQueue, issues_model.MergeQueueRemovedConflict)
+	health, err := GetHealth(t.Context(), rule.RepoID, branch)
+	require.NoError(t, err)
+	assert.Equal(t, Health{Failed: 1, Outcomes: 2}, health)
+}
+
+// a failed job gets a second try before its pull request is removed
+func TestMergeQueueSecondTry(t *testing.T) {
+	defer test.MockVariableValue(&actions_service.EmitJobsIfReadyByRun, func(int64) error { return nil })()
+	t.Run("Failure", func(t *testing.T) { testMergeQueueSecondTry(t, actions_model.StatusFailure) })
+	t.Run("Cancelled", func(t *testing.T) { testMergeQueueSecondTry(t, actions_model.StatusCancelled) })
+}
+
+func testMergeQueueSecondTry(t *testing.T, result actions_model.Status) {
+	state := queueWithPendingChecks(t)
+	first := state.entries[0]
+	state.rule.EnableStatusCheck, state.rule.StatusCheckContexts = true, []string{"ci"}
+	state.rule.MergeQueue = git_model.DefaultMergeQueueConfig(repo_model.DefaultPullRequestsConfig())
+	state.rule.MergeQueue.CheckResponseTimeoutMinutes = 180
+	run := &actions_model.ActionRun{
+		RepoID: state.repo.ID, OwnerID: state.repo.OwnerID, TriggerUserID: first.EnqueuerID, Index: 9000, WorkflowID: "ci.yaml", CommitSHA: first.GroupHeadSHA, Ref: first.GroupRef,
+		Event: webhook_module.HookEventMergeGroup, TriggerEvent: "merge_group", EventPayload: "{}", Status: actions_model.StatusRunning,
+	}
+	require.NoError(t, db.Insert(t.Context(), run))
+	attempt := &actions_model.ActionRunAttempt{RepoID: state.repo.ID, RunID: run.ID, Attempt: 1, Status: actions_model.StatusRunning}
+	require.NoError(t, db.Insert(t.Context(), attempt))
+	run.LatestAttemptID = attempt.ID
+	job := &actions_model.ActionRunJob{
+		RunID: run.ID, RunAttemptID: attempt.ID, AttemptJobID: 1, RepoID: state.repo.ID, OwnerID: state.repo.OwnerID, CommitSHA: first.GroupHeadSHA, Name: "test", JobID: "test", Status: result,
+		WorkflowPayload: []byte("name: ci\non: merge_group\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: exit 1\n"),
+	}
+	require.NoError(t, db.Insert(t.Context(), job))
+	setStatus := func(status actions_model.Status) {
+		run.Status, attempt.Status = status, status
+		require.NoError(t, actions_model.UpdateRun(t.Context(), run, "status", "latest_attempt_id"))
+		_, err := db.GetEngine(t.Context()).ID(run.LatestAttemptID).Cols("status").Update(attempt)
+		require.NoError(t, err)
+	}
+	report := func(status commitstatus.CommitStatusState) {
+		require.NoError(t, git_model.NewCommitStatus(t.Context(), git_model.NewCommitStatusOptions{
+			Repo: state.repo, Creator: user_model.NewActionsUser(), SHA: git.MustIDFromString(first.GroupHeadSHA),
+			CommitStatus: &git_model.CommitStatus{Context: "ci", State: status},
+		}))
+	}
+	require.NoError(t, git_model.NewCommitStatus(t.Context(), git_model.NewCommitStatusOptions{
+		Repo: state.repo, Creator: first.Enqueuer, SHA: git.MustIDFromString(first.GroupHeadSHA),
+		CommitStatus: &git_model.CommitStatus{Context: "optional", State: commitstatus.CommitStatusFailure},
+	}))
+	attempts := func() int { return unittest.GetCount(t, &actions_model.ActionRunAttempt{RunID: run.ID}) }
+
+	setStatus(actions_model.StatusRunning)
+	report(commitstatus.CommitStatusFailure)
+	assert.Empty(t, readyGroup(t, state))
+	assert.Equal(t, 1, attempts(), "the rest of the run has to finish first")
+	state.rule.MergeQueue.CheckResponseTimeoutMinutes = 30
+	waiting, err := state.secondTry(t.Context(), first, nil, nil)
+	require.NoError(t, err)
+	assert.False(t, waiting, "but not longer than checks may take")
+	state.rule.MergeQueue.CheckResponseTimeoutMinutes = 180
+
+	setStatus(result)
+	assert.Empty(t, readyGroup(t, state))
+	assert.Equal(t, 2, attempts())
+	report(commitstatus.CommitStatusFailure)
+	assert.Empty(t, readyGroup(t, state), "a failure of the first try says nothing about the second")
+	unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueEntry{ID: first.ID, State: pull_model.MergeQueueStateAwaitingChecks})
+
+	run = unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{ID: run.ID})
+	setStatus(result)
+	report(commitstatus.CommitStatusFailure)
+	readyGroup(t, state)
+	assert.Equal(t, 2, attempts())
+	assertRemoved(t, first.PullRequest, issues_model.MergeQueueRemovedChecksFailed)
+}
+
 func setQueueCheckNow(t *testing.T, entry *QueueEntry, creator *user_model.User, status commitstatus.CommitStatusState) {
 	t.Helper()
 	require.NoError(t, git_model.NewCommitStatus(t.Context(), git_model.NewCommitStatusOptions{
@@ -425,7 +521,7 @@ func setQueueCheckNow(t *testing.T, entry *QueueEntry, creator *user_model.User,
 func TestProcessQueueBatchWithoutRunner(t *testing.T) {
 	clock := time.Now()
 	defer timeutil.MockSet(clock)()
-	state := queueBatch(t, 4)
+	state := queueBatch(t, 4, 1)
 	ctx, repo, rounds := t.Context(), state.repo, 0
 	for {
 		require.NoError(t, processQueue(ctx, repo.ID, state.branch))
@@ -451,14 +547,15 @@ func TestProcessQueueBatchWithoutRunner(t *testing.T) {
 func TestProcessQueueBatch(t *testing.T) {
 	defer test.MockVariableValue(&setting.Repository.PullRequest.DefaultDeleteBranchAfterMerge, false)()
 	const size = 8
-	for _, broken := range []int{-1, 0, 3, 4, 7} {
-		t.Run(fmt.Sprintf("broken %d", broken), func(t *testing.T) {
+	for _, tt := range []struct{ broken, concurrency, rounds int }{{-1, 1, 1}, {4, 1, 6}, {7, 1, 6}, {4, 7, 3}, {7, 7, 3}} {
+		broken := tt.broken
+		t.Run(fmt.Sprintf("broken %d, %d at once", broken, tt.concurrency), func(t *testing.T) {
 			clock := time.Now()
 			defer timeutil.MockSet(clock)()
-			state := queueBatch(t, size)
+			state := queueBatch(t, size, tt.concurrency)
 			ctx, repo := t.Context(), state.repo
 			defer setPreReceiveHook(t, repo, "exit 0")()
-			runs := 0
+			rounds := 0
 			for {
 				clock = clock.Add(time.Minute)
 				timeutil.MockSet(clock)
@@ -468,27 +565,27 @@ func TestProcessQueueBatch(t *testing.T) {
 				if len(entries) == 0 {
 					break
 				}
+				runs := 0
 				for _, entry := range entries {
 					if entry.State != pull_model.MergeQueueStateAwaitingChecks || !hasChecks(entry) || entry.ChecksStartedUnix != timeutil.TimeStampNow() {
 						continue
 					}
 					runs++
-					require.LessOrEqual(t, runs, 2*size, "the queue keeps testing")
+					require.LessOrEqual(t, runs, tt.concurrency)
 					status := commitstatus.CommitStatusSuccess
 					if _, err := git.GetFullCommitID(ctx, repo, fmt.Sprintf("%s:batch/%d", entry.GroupHeadSHA, broken)); err == nil {
 						status = commitstatus.CommitStatusFailure
 					}
 					setQueueCheckNow(t, entry, entry.Enqueuer, status)
 				}
+				if runs > 0 {
+					rounds++
+					require.LessOrEqual(t, rounds, tt.rounds)
+				}
 			}
 			for i := range size {
 				pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{HeadBranch: fmt.Sprintf("batch-%d", i), BaseBranch: state.branch})
 				assert.Equal(t, i != broken, pr.HasMerged, "pull request %d", i)
-			}
-			if broken < 0 {
-				assert.Equal(t, 1, runs)
-			} else {
-				assert.LessOrEqual(t, runs, 6)
 			}
 		})
 	}

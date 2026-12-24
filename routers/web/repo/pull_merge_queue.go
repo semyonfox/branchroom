@@ -157,6 +157,16 @@ func MergeQueue(ctx *context.Context) {
 		}
 		ctx.Data["MergeQueueETA"] = util.TimeEstimateString(queued / int64(len(recent)))
 	}
+	if mergequeue.UsesGroups(rule) {
+		health, err := mergequeue.GetHealth(ctx, repo.ID, branch)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+		if !health.TestsGroups() {
+			ctx.Data["MergeQueueGroupsPaused"] = health
+		}
+	}
 	ctx.Data["MergeQueueMergeCount"] = len(merges)
 	ctx.Data["Title"] = ctx.Tr("repo.pulls.merge_queue.title")
 	ctx.Data["PageIsPullList"] = true

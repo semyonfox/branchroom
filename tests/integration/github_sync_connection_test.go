@@ -143,7 +143,7 @@ func testGitHubSyncDisconnect(t *testing.T) {
 }
 
 func testGitHubSyncRoutes(t *testing.T) {
-	repo, _, secret := newGitHubSyncRepo(t, "gh-routes", repo_model.GitHubSyncFollow)
+	repo, f, secret := newGitHubSyncRepo(t, "gh-routes", repo_model.GitHubSyncFollow)
 	writer := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
 	require.NoError(t, repo_service.AddOrUpdateCollaborator(t.Context(), repo, writer, perm.AccessModeWrite))
 
@@ -170,6 +170,9 @@ func testGitHubSyncRoutes(t *testing.T) {
 		req.Header.Set("X-Hub-Signature-256", signature)
 		MakeRequest(t, req, http.StatusNotFound)
 	}
+	renewed, err := githubsync.Connect(t.Context(), unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2}), repo, githubsync.ConnectOptions{Repository: "octo/gh-routes", Token: f.token, Mode: repo_model.GitHubSyncFollow})
+	require.NoError(t, err)
+	assert.Empty(t, renewed, "the webhook keeps its secret when only the token is new")
 	req := NewRequestWithBody(t, "POST", hook, strings.NewReader(string(payload)))
 	req.Header.Set("X-GitHub-Event", "ping")
 	req.Header.Set("X-Hub-Signature-256", signWebhook(secret, payload))

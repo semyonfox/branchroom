@@ -25,6 +25,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/models/webhook"
 	"gitea.dev/modules/git/gitcmd"
+	"gitea.dev/modules/globallock"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/structs"
@@ -404,10 +405,12 @@ func SyncAllPeople(ctx context.Context) error {
 
 // Delete removes the hidden repository with everything in it. Only the audit trail stays.
 func Delete(ctx context.Context, area *branchroom_model.Area, doer *user_model.User) error {
-	if err := audit(ctx, area, doer, branchroom_model.ActionManagePolicy, "private_area_deleted", audit_model.PrivateAreaDelete); err != nil {
-		return err
-	}
-	return repo_service.DeleteRepositoryDirectly(ctx, area.HiddenRepoID)
+	return globallock.LockAndDo(ctx, publishLockKey(area.RepoID), func(ctx context.Context) error { // a publish under way finishes and is recorded first
+		if err := audit(ctx, area, doer, branchroom_model.ActionManagePolicy, "private_area_deleted", audit_model.PrivateAreaDelete); err != nil {
+			return err
+		}
+		return repo_service.DeleteRepositoryDirectly(ctx, area.HiddenRepoID)
+	})
 }
 
 // audit writes the area's own trail and the audit log administrators read

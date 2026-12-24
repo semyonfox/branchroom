@@ -165,7 +165,6 @@ jobs:
 		_, err = db.GetEngine(t.Context()).ID(second.ID).Cols("flow").Update(&issues_model.PullRequest{Flow: issues_model.PullRequestFlowGithub})
 		require.NoError(t, err)
 
-		// expiry
 		MakeRequest(t, NewRequestf(t, "DELETE", "/api/v1/repos/%s/issues/%d/labels/%d", repo.FullName(), second.Index, label.ID).AddTokenAuth(token), http.StatusNoContent)
 		addLabel()
 		finish(runner.fetchTask(t), runnerv1.Result_RESULT_FAILURE)
