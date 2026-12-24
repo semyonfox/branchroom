@@ -290,6 +290,7 @@ func TestAPIMilestoneRollover(t *testing.T) {
 	rolloverURL := fmt.Sprintf("/api/v1/repos/user2/repo1/milestones/%d/rollover", sprint.ID)
 
 	MakeRequest(t, NewRequest(t, "POST", fmt.Sprintf("%s?target_milestone_id=%d", rolloverURL, sprint.ID)).AddTokenAuth(token), http.StatusBadRequest)
+	MakeRequest(t, NewRequest(t, "POST", rolloverURL+"?target_milestone_id=invalid").AddTokenAuth(token), http.StatusBadRequest)
 	assert.False(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Milestone{ID: sprint.ID}).IsClosed)
 
 	var result struct {
@@ -299,6 +300,8 @@ func TestAPIMilestoneRollover(t *testing.T) {
 	DecodeJSON(t, MakeRequest(t, NewRequest(t, "POST", rolloverURL).AddTokenAuth(token), http.StatusOK), &result)
 	assert.Equal(t, "Sprint 8", result.Target.Title)
 	assert.Equal(t, 1, result.Moved)
+	assert.Equal(t, 1, result.Target.OpenIssues)
 	unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: task.ID, MilestoneID: result.Target.ID})
 	assert.True(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Milestone{ID: sprint.ID}).IsClosed)
+	MakeRequest(t, NewRequest(t, "POST", rolloverURL).AddTokenAuth(token), http.StatusConflict)
 }

@@ -37,6 +37,9 @@ func RolloverMilestone(ctx context.Context, repo *repo_model.Repository, source 
 	var target *issues_model.Milestone
 	var moved issues_model.IssueList
 	err := db.WithTx(ctx, func(ctx context.Context) error {
+		if source.IsClosed {
+			return util.ErrorWrap(util.ErrConflict, "the source milestone is already closed")
+		}
 		if targetID > 0 {
 			var err error
 			if target, err = issues_model.GetMilestoneByRepoID(ctx, repo.ID, targetID); err != nil {
@@ -79,6 +82,7 @@ func RolloverMilestone(ctx context.Context, repo *repo_model.Repository, source 
 			}
 		}
 		moved = openIssues
+		target.NumOpenIssues += len(moved)
 		return issues_model.ChangeMilestoneStatus(ctx, source, true)
 	})
 	if err != nil {

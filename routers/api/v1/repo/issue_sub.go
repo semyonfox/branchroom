@@ -6,6 +6,7 @@ package repo
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	issues_model "gitea.dev/models/issues"
@@ -180,7 +181,14 @@ func RolloverMilestoneAPI(ctx *context.APIContext) {
 		ctx.APIErrorAuto(err)
 		return
 	}
-	targetID := ctx.FormInt64("target_milestone_id")
+	var targetID int64
+	if ctx.Req.URL.Query().Has("target_milestone_id") {
+		targetID, err = strconv.ParseInt(ctx.FormString("target_milestone_id"), 10, 64)
+		if err != nil || targetID <= 0 {
+			ctx.APIError(http.StatusBadRequest, "target_milestone_id must be a positive integer")
+			return
+		}
+	}
 	target, moved, err := issue_service.RolloverMilestone(ctx, ctx.Repo.Repository, source, ctx.Doer, targetID)
 	if err != nil {
 		ctx.APIErrorAuto(err)
