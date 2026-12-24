@@ -9,8 +9,9 @@ import (
 	"gitea.dev/services/context"
 )
 
-func validIssueLabels(ctx *context.APIContext, requested []any, labels []*issues_model.Label) bool {
-	if requested == nil {
+// replacing needs every requested label to exist, or a typo would clear the others. Adding skips unknown ones like Gitea does
+func validIssueLabels(ctx *context.APIContext, requested []any, labels []*issues_model.Label, complete bool) bool {
+	if complete && requested == nil {
 		return false
 	}
 	missing := container.SetOf(requested...)
@@ -21,5 +22,5 @@ func validIssueLabels(ctx *context.APIContext, requested []any, labels []*issues
 		missing.Remove(label.Name)
 		missing.Remove(float64(label.ID))
 	}
-	return len(missing) == 0
+	return !complete || len(missing) == 0
 }

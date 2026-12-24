@@ -98,7 +98,7 @@ func AddIssueLabels(ctx *context.APIContext) {
 	//     "$ref": "#/responses/error"
 
 	form := web.GetForm[*api.IssueLabelsOption](ctx)
-	issue, labels, err := prepareForReplaceOrAdd(ctx, *form)
+	issue, labels, err := prepareForReplaceOrAdd(ctx, *form, false)
 	if err != nil {
 		return
 	}
@@ -216,7 +216,7 @@ func ReplaceIssueLabels(ctx *context.APIContext) {
 	//   default:
 	//     "$ref": "#/responses/error"
 	form := web.GetForm[*api.IssueLabelsOption](ctx)
-	issue, labels, err := prepareForReplaceOrAdd(ctx, *form)
+	issue, labels, err := prepareForReplaceOrAdd(ctx, *form, true)
 	if err != nil {
 		return
 	}
@@ -283,7 +283,7 @@ func ClearIssueLabels(ctx *context.APIContext) {
 	ctx.Status(http.StatusNoContent)
 }
 
-func prepareForReplaceOrAdd(ctx *context.APIContext, form api.IssueLabelsOption) (*issues_model.Issue, []*issues_model.Label, error) {
+func prepareForReplaceOrAdd(ctx *context.APIContext, form api.IssueLabelsOption, complete bool) (*issues_model.Issue, []*issues_model.Label, error) {
 	issue := getRepoIssueByIndexForDoer(ctx, ctx.PathParamInt64("index"))
 	if issue == nil {
 		return nil, nil, errors.New("issue not found")
@@ -353,7 +353,7 @@ func prepareForReplaceOrAdd(ctx *context.APIContext, form api.IssueLabelsOption)
 		return nil, nil, err
 	}
 
-	if !validIssueLabels(ctx, form.Labels, labels) {
+	if !validIssueLabels(ctx, form.Labels, labels, complete) {
 		ctx.APIError(http.StatusUnprocessableEntity, "provide existing repository or organisation labels, or [] to clear them")
 		return nil, nil, errors.New("invalid labels")
 	}

@@ -29,7 +29,7 @@ func priorityFilter(ctx *context.APIContext) ([]int, bool) {
 	seen := make(map[int]bool)
 	for part := range strings.SplitSeq(raw, ",") {
 		p, ok := issues_model.ParsePriority(part)
-		if !ok || strings.TrimSpace(part) == "" {
+		if !ok {
 			ctx.APIError(http.StatusBadRequest, "invalid priority, expected none, low, medium, high or urgent")
 			return nil, false
 		}
