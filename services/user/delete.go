@@ -15,6 +15,7 @@ import (
 	branchroom_model "gitea.dev/models/branchroom"
 	"gitea.dev/models/db"
 	git_model "gitea.dev/models/git"
+	handover_model "gitea.dev/models/handover"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/organization"
 	access_model "gitea.dev/models/perm/access"
@@ -74,6 +75,9 @@ func deleteUser(ctx context.Context, u *user_model.User, purge bool) (err error)
 
 	// IDs can be used again after a restore, so nothing that gives access may outlive the account
 	if _, err = e.Where(builder.In("token_id", builder.Select("id").From("access_token").Where(builder.Eq{"uid": u.ID}))).Delete(new(branchroom_model.TokenIdentity)); err != nil {
+		return err
+	}
+	if err = handover_model.DeleteOfAccount(ctx, u.ID); err != nil {
 		return err
 	}
 	if err = branchroom_model.ForgetSponsor(ctx, u.ID); err != nil {

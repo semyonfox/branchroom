@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 
 	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/db"
@@ -97,6 +98,13 @@ func View(ctx *context.Context, opts ViewOptions) {
 		return
 	}
 
+	if opts.ScopeType == audit_model.ScopeUser {
+		for _, ev := range evs {
+			if ev.ActorID != ctx.Doer.ID && strings.HasPrefix(string(ev.Action), "user:successor:") {
+				ev.IPAddress = "" // a successor doesn't share their address with the owner
+			}
+		}
+	}
 	ctx.Data["AuditEvents"] = evs
 
 	ctx.Data["Page"] = context.NewPagerBuilder(ctx).TotalCount(total).PerPageLimit(setting.UI.Admin.NoticePagingNum).CurPage(page).Build()

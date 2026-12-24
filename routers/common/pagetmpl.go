@@ -6,6 +6,7 @@ package common
 import (
 	goctx "context"
 	"errors"
+	"net/http"
 	"sync"
 
 	activities_model "gitea.dev/models/activities"
@@ -13,9 +14,12 @@ import (
 	issues_model "gitea.dev/models/issues"
 	access_model "gitea.dev/models/perm/access"
 	"gitea.dev/models/unit"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/util"
 	"gitea.dev/services/context"
+	"gitea.dev/services/handover"
 	inbox_service "gitea.dev/services/inbox"
 )
 
@@ -97,6 +101,32 @@ type pageGlobalDataType struct {
 	GetNotificationUnreadCount func() int64
 	GetInboxNeedsCount         func() int
 	GetActiveStopwatch         func() *StopwatchTmplInfo
+
+	HandoverClaim *handover.Relation
+}
+
+// openHandoverClaim finds a claim on the visitor's own repositories. Opening a page also shows that the owner is still around
+func openHandoverClaim(ctx *context.Context) *handover.Relation {
+	if ctx.Doer == nil || !ctx.Doer.IsIndividual() || context.IsDoerSessionImpersonated(ctx.Session) {
+		return nil
+	}
+	claim, err := handover.GetRelation(ctx, ctx.Doer.ID)
+	if err != nil || !claim.IsClaimed() {
+		if err != nil && !errors.Is(err, util.ErrNotExist) {
+			log.Error("openHandoverClaim: %v", err)
+		}
+		return nil
+	}
+	// Git jobs, scripts and polling on an open tab run on after a person is gone. Browsers leave the header out on plain HTTP
+	if _, hasToken := user_model.GetDoerTokenScope(ctx.Doer); hasToken || ctx.IsBasicAuth {
+		return claim
+	}
+	if mode := ctx.Req.Header.Get("Sec-Fetch-Mode"); ctx.Req.Method == http.MethodGet && (mode == "navigate" || mode == "") {
+		if err := claim.SeeOwner(ctx); err != nil {
+			log.Error("openHandoverClaim: %v", err)
+		}
+	}
+	return claim
 }
 
 func PageGlobalData(ctx *context.Context) {
@@ -107,5 +137,6 @@ func PageGlobalData(ctx *context.Context) {
 	data.GetNotificationUnreadCount = sync.OnceValue(func() int64 { return notificationUnreadCount(ctx) })
 	data.GetInboxNeedsCount = sync.OnceValue(func() int { return inboxNeedsCount(ctx) })
 	data.GetActiveStopwatch = sync.OnceValue(func() *StopwatchTmplInfo { return getActiveStopwatch(ctx) })
+	data.HandoverClaim = openHandoverClaim(ctx)
 	ctx.Data["PageGlobalData"] = data
 }

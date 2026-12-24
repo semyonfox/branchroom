@@ -1,0 +1,50 @@
+{{template "admin/layout_head" (dict "pageClass" "admin handover")}}
+<div class="admin-setting-content">
+	<h4 class="ui top attached header">{{.Title}}</h4>
+	<div class="ui attached segment">
+		{{$claim := .Claim}}
+		<p class="tw-whitespace-pre-line tw-break-anywhere">{{ctx.Locale.Tr "handover.reason"}}: {{$claim.Reason}}</p>
+		<table class="ui very basic table">
+			<tbody>
+				<tr><td>{{ctx.Locale.Tr "admin.handover.owner"}}</td><td><a href="{{AppSubUrl}}/-/admin/users/{{$claim.OwnerID}}">{{$claim.Owner.Name}}</a>{{if or (not $claim.Owner.IsActive) $claim.Owner.ProhibitLogin}} <span class="forge-chip">{{ctx.Locale.Tr "admin.handover.cannot_sign_in"}}</span>{{end}}</td></tr>
+				<tr><td>{{ctx.Locale.Tr "admin.handover.last_sign_in"}}</td><td>{{if $claim.Owner.LastLoginUnix}}{{DateUtils.AbsoluteShort $claim.Owner.LastLoginUnix}}{{else}}{{ctx.Locale.Tr "admin.handover.never"}}{{end}}</td></tr>
+				<tr><td>{{ctx.Locale.Tr "admin.handover.seen"}}</td><td>{{if $claim.OwnerSeenUnix}}<strong>{{DateUtils.AbsoluteShort $claim.OwnerSeenUnix}}</strong>{{else}}{{ctx.Locale.Tr "admin.handover.never"}}{{end}}</td></tr>
+				<tr><td>{{ctx.Locale.Tr "admin.handover.successor"}}</td><td><a href="{{$claim.To.HomeLink}}">{{$claim.To.Name}}</a>, {{ctx.Locale.Tr "admin.handover.accepted" (DateUtils.AbsoluteShort $claim.AcceptedUnix)}}</td></tr>
+				<tr><td>{{ctx.Locale.Tr "admin.handover.claimed"}}</td><td>{{DateUtils.AbsoluteShort $claim.ClaimedUnix}}{{if $claim.Claimant}}, <a href="{{$claim.Claimant.HomeLink}}">{{$claim.Claimant.Name}}</a>{{end}}</td></tr>
+				<tr><td>{{ctx.Locale.Tr "admin.handover.notices"}}</td><td>{{if .MailEnabled}}{{ctx.Locale.Tr "admin.handover.notices_sent" $claim.Notices (DateUtils.AbsoluteShort $claim.LastNoticeUnix)}}{{else}}<strong>{{ctx.Locale.Tr "admin.handover.no_mail"}}</strong>{{end}}</td></tr>
+			</tbody>
+		</table>
+		<h5>{{ctx.Locale.Tr "admin.handover.moves"}}</h5>
+		{{template "admin/user/holdings" (dict "Repos" .Holdings.Repos "Workspaces" .Holdings.Workspaces)}}
+		{{if .StayPrivate}}<p>{{ctx.Locale.TrN .StayPrivate "admin.handover.private_1" "admin.handover.private_n" .StayPrivate}}</p>{{end}}
+		{{if or .Holdings.Organizations .Holdings.Packages}}
+			<h5>{{ctx.Locale.Tr "admin.handover.stays"}}</h5>
+			{{template "admin/user/holdings" (dict "Organizations" .Holdings.Organizations "Packages" .Holdings.Packages)}}
+			{{if .Holdings.Organizations}}<p>{{ctx.Locale.Tr "admin.users.handover.organizations"}}</p>{{end}}
+		{{end}}
+		<div class="divider"></div>
+		{{if not .CanDecide}}
+			<p>{{ctx.Locale.Tr "admin.handover.involved"}}</p>
+		{{else}}
+			{{if $claim.IsReady}}
+				<p>{{ctx.Locale.Tr "admin.handover.check"}}</p>
+				<form class="ui form form-fetch-action tw-mb-4" method="post">
+					<input type="hidden" name="decision" value="approve">
+					{{if .HasWorkspaces}}
+						<div class="field">
+							<label class="gt-checkbox"><input type="checkbox" name="retire_workspaces"> {{ctx.Locale.Tr "admin.users.handover.retire_workspaces"}}</label>
+						</div>
+					{{end}}
+					<button type="submit" class="ui primary button">{{if $claim.IsApproved}}{{ctx.Locale.Tr "admin.handover.approve_again"}}{{else}}{{ctx.Locale.Tr "admin.handover.approve"}}{{end}}</button>
+				</form>
+			{{else}}
+				<p>{{ctx.Locale.Tr "admin.handover.waits" (DateUtils.AbsoluteShort $claim.ReadyUnix)}}</p>
+			{{end}}
+			<form class="form-fetch-action" method="post">
+				<input type="hidden" name="decision" value="refuse">
+				<button type="submit" class="ui red button">{{if $claim.IsApproved}}{{ctx.Locale.Tr "admin.handover.close"}}{{else}}{{ctx.Locale.Tr "admin.handover.refuse"}}{{end}}</button>
+			</form>
+		{{end}}
+	</div>
+</div>
+{{template "admin/layout_footer" .}}

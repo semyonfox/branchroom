@@ -27357,6 +27357,23 @@
         }
       }
     },
+    "/user/successor": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "user"
+        ],
+        "summary": "Get who carries on with the authenticated user's repositories, and who named the user. Changes need a signed-in person in the browser",
+        "operationId": "userGetSuccessor",
+        "responses": {
+          "200": {
+            "$ref": "#/responses/SuccessorOverview"
+          }
+        }
+      }
+    },
     "/user/teams": {
       "get": {
         "produces": [
@@ -33749,6 +33766,11 @@
           "type": "string",
           "x-go-name": "FullName"
         },
+        "git_blocked": {
+          "description": "Whether nobody can use Git on the repositories this user owns",
+          "type": "boolean",
+          "x-go-name": "GitBlocked"
+        },
         "location": {
           "description": "The user's location or address",
           "type": "string",
@@ -33766,11 +33788,6 @@
           "x-go-name": "MaxRepoCreation"
         },
         "must_change_password": {
-        "git_blocked": {
-          "description": "Whether nobody can use Git on the repositories this user owns",
-          "type": "boolean",
-          "x-go-name": "GitBlocked"
-        },
           "description": "Whether the user must change password on next login",
           "type": "boolean",
           "x-go-name": "MustChangePassword"
@@ -39419,6 +39436,61 @@
       },
       "x-go-package": "gitea.dev/modules/structs"
     },
+    "Successor": {
+      "description": "Successor is an account that carries on with someone's repositories when they are gone",
+      "type": "object",
+      "properties": {
+        "accepted_at": {
+          "description": "null until the successor accepts",
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "AcceptedAt"
+        },
+        "claimed_at": {
+          "description": "null without an open claim",
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "ClaimedAt"
+        },
+        "decidable_at": {
+          "description": "The earliest time an administrator can decide about the open claim",
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "DecidableAt"
+        },
+        "include_private": {
+          "description": "Whether the successor also gets private repositories",
+          "type": "boolean",
+          "x-go-name": "IncludePrivate"
+        },
+        "owner": {
+          "type": "string",
+          "x-go-name": "Owner"
+        },
+        "successor": {
+          "type": "string",
+          "x-go-name": "Successor"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "SuccessorOverview": {
+      "description": "SuccessorOverview is what an account named, and who named it",
+      "type": "object",
+      "properties": {
+        "named_by": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Successor"
+          },
+          "x-go-name": "NamedBy"
+        },
+        "successor": {
+          "$ref": "#/definitions/Successor"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
     "Tag": {
       "description": "Tag represents a repository tag",
       "type": "object",
@@ -41645,6 +41717,12 @@
         "items": {
           "$ref": "#/definitions/StopWatch"
         }
+      }
+    },
+    "SuccessorOverview": {
+      "description": "SuccessorOverview",
+      "schema": {
+        "$ref": "#/definitions/SuccessorOverview"
       }
     },
     "Tag": {

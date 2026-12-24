@@ -1,0 +1,10 @@
+{{with .PageGlobalData.HandoverClaim}}
+<div class="ui warning message site-banner-container">
+	<div class="flex-text-block tw-flex-wrap site-banner-content">
+		{{svg "octicon-alert"}}
+		<span class="tw-flex-1 tw-min-w-[240px]">{{ctx.Locale.Tr "handover.banner" .To.Name (DateUtils.AbsoluteShort .ReadyUnix)}}</span>
+		<button type="button" class="ui compact tiny primary button link-action" data-url="{{AppSubUrl}}/user/settings/successor/object">{{ctx.Locale.Tr "handover.object"}}</button>
+		<a class="ui compact tiny button" href="{{AppSubUrl}}/user/settings/successor">{{ctx.Locale.Tr "handover.see"}}</a>
+	</div>
+</div>
+{{end}}
