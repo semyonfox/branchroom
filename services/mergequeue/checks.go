@@ -14,6 +14,7 @@ import (
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/commitstatus"
 	"gitea.dev/modules/container"
+	"gitea.dev/modules/timeutil"
 	webhook_module "gitea.dev/modules/webhook"
 	pull_service "gitea.dev/services/pull"
 )
@@ -38,17 +39,24 @@ func (s *queueState) groupChecks(ctx context.Context, built []*QueueEntry, requi
 		if err != nil {
 			return nil, err
 		}
+		jobs, err := s.groupJobs(ctx, latest)
+		if err != nil {
+			return nil, err
+		}
 		for _, entry := range chunk {
 			statuses := slices.DeleteFunc(latest[entry.GroupHeadSHA], func(status *git_model.CommitStatus) bool {
 				return status.CreatedUnix < entry.ChecksStartedUnix || status.CreatorID == user_model.ActionsUserID &&
 					(strings.HasSuffix(status.Context, " (workflow_dispatch)") || strings.HasSuffix(status.Context, " (push)"))
 			})
-			if err := s.filterOldRuns(ctx, entry, statuses); err != nil {
+			group := jobs[entry.GroupHeadSHA]
+			if err := s.filterOldRuns(ctx, entry, statuses, group); err != nil {
 				return nil, err
 			}
-			statuses, err = pull_service.WithDeferredChecks(ctx, statuses)
-			if err != nil {
-				return nil, err
+			if slices.ContainsFunc(group, func(job groupJob) bool { return job.IsMatrixDeferred || job.Expanded != 0 }) {
+				statuses, err = pull_service.WithDeferredChecks(ctx, statuses)
+				if err != nil {
+					return nil, err
+				}
 			}
 			checks[entry.GroupHeadSHA] = slices.DeleteFunc(statuses, func(status *git_model.CommitStatus) bool {
 				return !requiredCheck(required, status.Context)
@@ -58,8 +66,43 @@ func (s *queueState) groupChecks(ctx context.Context, built []*QueueEntry, requi
 	return checks, nil
 }
 
+type groupJob struct {
+	ID               int64
+	CommitSHA        string
+	Ref              string
+	Created          timeutil.TimeStamp
+	IsMatrixDeferred bool
+	Expanded         int
+}
+
+func (s *queueState) groupJobs(ctx context.Context, latest map[string][]*git_model.CommitStatus) (map[string][]groupJob, error) {
+	var shas []string
+	for sha, statuses := range latest {
+		if slices.ContainsFunc(statuses, func(status *git_model.CommitStatus) bool { return status.CreatorID == user_model.ActionsUserID }) {
+			shas = append(shas, sha)
+		}
+	}
+	if len(shas) == 0 {
+		return nil, nil
+	}
+	var jobs []groupJob
+	if err := db.GetEngine(ctx).Table(new(actions_model.ActionRunJob)).
+		Join("INNER", "action_run", "action_run.id = action_run_job.run_id AND action_run.latest_attempt_id = action_run_job.run_attempt_id").
+		Where("action_run.repo_id = ? AND action_run.trigger_event = ?", s.repo.ID, webhook_module.HookEventMergeGroup).
+		In("action_run.commit_sha", shas).
+		Select("action_run_job.id, action_run.commit_sha, action_run.ref, action_run.created, action_run_job.is_matrix_deferred, " +
+			"CASE WHEN action_run_job.deferred_matrix_payload IS NULL THEN 0 ELSE 1 END AS expanded").Find(&jobs); err != nil {
+		return nil, err
+	}
+	bySHA := make(map[string][]groupJob, len(shas))
+	for _, job := range jobs {
+		bySHA[job.CommitSHA] = append(bySHA[job.CommitSHA], job)
+	}
+	return bySHA, nil
+}
+
 // a rerun can post after the same commit has been queued again
-func (s *queueState) filterOldRuns(ctx context.Context, entry *QueueEntry, statuses []*git_model.CommitStatus) error {
+func (s *queueState) filterOldRuns(ctx context.Context, entry *QueueEntry, statuses []*git_model.CommitStatus, jobs []groupJob) error {
 	linked := make(map[int64]*git_model.CommitStatus)
 	for _, status := range statuses {
 		if status.CreatorID == user_model.ActionsUserID {
@@ -72,16 +115,12 @@ func (s *queueState) filterOldRuns(ctx context.Context, entry *QueueEntry, statu
 	if len(linked) == 0 {
 		return nil
 	}
-	var current []int64
-	if err := db.GetEngine(ctx).Table(new(actions_model.ActionRunJob)).
-		Join("INNER", "action_run", "action_run.id = action_run_job.run_id AND action_run.latest_attempt_id = action_run_job.run_attempt_id").
-		Where("action_run.repo_id = ? AND action_run.commit_sha = ? AND action_run.trigger_event = ? AND action_run.ref = ? AND action_run.created >= ?",
-			s.repo.ID, entry.GroupHeadSHA, webhook_module.HookEventMergeGroup, entry.GroupRef, entry.ChecksStartedUnix).
-		Select("action_run_job.id").Find(&current); err != nil {
-		return err
-	}
-	for _, id := range current {
-		delete(linked, id)
+	current := make(container.Set[int64])
+	for _, job := range jobs {
+		if job.Ref == entry.GroupRef && job.Created >= entry.ChecksStartedUnix {
+			current.Add(job.ID)
+			delete(linked, job.ID)
+		}
 	}
 	if len(linked) == 0 {
 		return nil
@@ -99,7 +138,7 @@ func (s *queueState) filterOldRuns(ctx context.Context, entry *QueueEntry, statu
 			}
 			status.Repo = s.repo
 			_, jobID, ok := status.ParseGiteaActionsTargetURL(ctx)
-			if ok && status.CreatorID == user_model.ActionsUserID && slices.Contains(current, jobID) {
+			if ok && status.CreatorID == user_model.ActionsUserID && current.Contains(jobID) {
 				*stale = *status
 				break
 			}
