@@ -278,8 +278,8 @@ func CanDoerChangeReviewRequests(ctx context.Context, doer *user_model.User, doe
 		return true
 	}
 
-	// The owner of the repo can change the reviewers
-	if doer.ID == repo.OwnerID {
+	// The owner and administrators of the repo can change the reviewers
+	if doer.ID == repo.OwnerID || doerPerm.IsAdmin() {
 		return true
 	}
 
