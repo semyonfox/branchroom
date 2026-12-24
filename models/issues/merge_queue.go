@@ -56,3 +56,18 @@ func CountMergeQueueFailures(ctx context.Context, repoID int64, branch string, l
 	}
 	return failed, len(outcomes), nil
 }
+
+// GetMergeQueueRemoval returns the comment that took a pull request out of the merge queue,
+// or nil once it was queued again, pushed to or pointed at another branch
+func GetMergeQueueRemoval(ctx context.Context, issueID int64) (*Comment, error) {
+	var newest []*Comment
+	if err := db.GetEngine(ctx).Where("issue_id = ?", issueID).
+		In("type", CommentTypePRAddedToMergeQueue, CommentTypePRRemovedFromMergeQueue, CommentTypePullRequestPush, CommentTypeChangeTargetBranch).
+		Desc("id").Limit(1).Find(&newest); err != nil {
+		return nil, fmt.Errorf("GetMergeQueueRemoval: %w", err)
+	}
+	if len(newest) == 0 || newest[0].Type != CommentTypePRRemovedFromMergeQueue {
+		return nil, nil //nolint:nilnil // most pull requests were never left out
+	}
+	return newest[0], nil
+}

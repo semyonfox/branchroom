@@ -11752,6 +11752,12 @@
       "PullRequestReadiness": {
         "description": "PullRequestReadiness reports whether a pull request can merge and every reason it can't yet",
         "properties": {
+          "after": {
+            "description": "number of the open pull request whose branch this one targets. that one goes in first. 0 when there is none",
+            "format": "int64",
+            "type": "integer",
+            "x-go-name": "After"
+          },
           "approvers": {
             "description": "a few people and teams who can give the missing review. empty for a viewer who can't choose reviewers",
             "items": {

@@ -1,6 +1,6 @@
 <div class="ui pull tabs container">
 	<div class="ui secondary pointing pull menu scroll-fade-x">
-		<a class="item {{if .PageIsPullConversation}}active{{end}}" href="{{.Issue.Link}}">
+		<a class="item {{if .PageIsPullConversation}}active{{end}}" href="{{.Issue.Link}}" data-shortcut-keys="g d">
 			{{svg "octicon-comment-discussion"}}
 			{{template "shared/misc/tabtitle" (ctx.Locale.Tr "repo.pulls.tab_conversation")}}
 			{{if .Issue.NumComments}}<span class="ui small label">{{ctx.Locale.PrettyNumber .Issue.NumComments}}</span>{{end}}
@@ -10,7 +10,7 @@
 			{{template "shared/misc/tabtitle" (ctx.Locale.Tr "repo.pulls.tab_commits")}}
 			<span class="ui small label">{{if .NumCommits}}{{ctx.Locale.PrettyNumber .NumCommits}}{{else}}-{{end}}</span>
 		</a>
-		<a class="item {{if .PageIsPullFiles}}active{{end}}" href="{{.Issue.Link}}/files">
+		<a class="item {{if .PageIsPullFiles}}active{{end}}" href="{{.Issue.Link}}/files" data-shortcut-keys="g f">
 			{{svg "octicon-diff"}}
 			{{template "shared/misc/tabtitle" (ctx.Locale.Tr "repo.pulls.tab_files")}}
 			<span class="ui small label">{{if .NumFiles}}{{.NumFiles}}{{else}}-{{end}}</span>

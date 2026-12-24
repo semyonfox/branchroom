@@ -236,6 +236,10 @@ func TestPullMergeQueueInvalidationAndBranchProtection(t *testing.T) {
 	setMergeQueueStatus(t, first.GroupHeadSHA, commitstatus.CommitStatusFailure)
 	flushMergeQueue(t)
 	unittest.AssertNotExistsBean(t, &pull_model.MergeQueueEntry{ID: first.ID})
+	setMergeQueueStatus(t, first.HeadSHA, commitstatus.CommitStatusSuccess)
+	leftOut := DecodeJSON(t, mergeQueueAPI(t, "GET", "/pulls/5/readiness", nil, http.StatusOK), &api.PullRequestReadiness{})
+	assert.True(t, leftOut.Ready)
+	assert.Contains(t, leftOut.StatusLine, "failed. The merge queue left it out")
 	assert.False(t, git.IsReferenceExist(ctx, repo, next.GroupRef))
 	unittest.AssertExistsAndLoadBean(t, &pull_model.MergeQueueEntry{ID: next.ID, State: pull_model.MergeQueueStateQueued})
 

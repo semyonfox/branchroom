@@ -55,6 +55,8 @@ type Readiness struct {
 	MissingApprovals   int64
 	RunsToApprove      bool  // workflow runs wait for a maintainer to allow them
 	After              int64 // the open pull request whose branch this one targets
+	LeftQueue          issues_model.MergeQueueRemovalReason
+	LeftQueueCheck     *git_model.CommitStatus // the check that failed in the merge queue
 
 	Fingerprint string
 }
@@ -195,7 +197,7 @@ func reviewDecision(ctx context.Context, pr *issues_model.PullRequest, blockers 
 func readinessFingerprint(pr *issues_model.PullRequest, r *Readiness) string {
 	h := sha256.New()
 	_, _ = fmt.Fprintf(h, "%s|%q|%d|%d|%t|%s|%s|%v\n", r.HeadSHA, pr.BaseBranch, pr.Status, pr.Issue.UpdatedUnix, pr.HasMerged, r.ChecksState, r.ReviewDecision, r.Blockers)
-	_, _ = fmt.Fprintf(h, "%t|%t|%q|%q|%q|%t|%d|%d\n", r.Queued, r.Scheduled, r.WaitingFor, r.ChangesRequestedBy, pr.ConflictedFiles, r.RunsToApprove, r.After, r.MissingApprovals)
+	_, _ = fmt.Fprintf(h, "%t|%t|%q|%q|%q|%t|%d|%d|%s\n", r.Queued, r.Scheduled, r.WaitingFor, r.ChangesRequestedBy, pr.ConflictedFiles, r.RunsToApprove, r.After, r.MissingApprovals, r.LeftQueue)
 	for _, s := range r.Statuses {
 		_, _ = fmt.Fprintf(h, "%d:%s=%s@%d\n", s.Index, s.Context, s.State, s.UpdatedUnix)
 	}

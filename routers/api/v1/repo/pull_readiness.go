@@ -100,6 +100,7 @@ func GetPullRequestReadiness(ctx *context.APIContext) {
 		Approvers:      approvers,
 		StatusLine:     line.English(),
 		Ready:          len(blockers) == 0,
+		After:          r.After,
 		Fingerprint:    r.Fingerprint,
 	})
 }

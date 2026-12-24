@@ -26,6 +26,8 @@ const (
 	StatusQueued = "queued"
 	StatusReady  = "ready"
 
+	StatusLeftQueue = "left_queue" // the merge queue tried it and left it out, and nothing changed since
+
 	StatusUnreadable = "unreadable" // the head commit is gone, so there is nothing to judge
 )
 
@@ -103,6 +105,9 @@ func GetStatusLine(ctx context.Context, doer *user_model.User, pr *issues_model.
 	git_model.CommitStatusesApplyDoerPermission(ctx, doer, r.Statuses)
 
 	code := firstBlocker(r.Blockers)
+	if code == "" && r.LeftQueue != "" {
+		return line, line.sayLeftQueue(ctx, doer, r)
+	}
 	if code == "" {
 		line.Blocking = false
 		code = openQuestion(r)
@@ -259,6 +264,18 @@ func (l *StatusLine) sayFailing(ctx context.Context, failing []*git_model.Commit
 	return nil
 }
 
+func (l *StatusLine) sayLeftQueue(ctx context.Context, doer *user_model.User, r *Readiness) error {
+	l.Code, l.Blocking = StatusLeftQueue, false
+	if check := r.LeftQueueCheck; check != nil {
+		git_model.CommitStatusesApplyDoerPermission(ctx, doer, []*git_model.CommitStatus{check})
+		if err := l.sayFailing(ctx, []*git_model.CommitStatus{check}); err != nil {
+			return err
+		}
+	}
+	l.say("left_queue." + string(r.LeftQueue))
+	return nil
+}
+
 // failedStep finds the workflow step behind a failing Actions check. Its URL is already gone for a viewer who can't read Actions
 func failedStep(ctx context.Context, status *git_model.CommitStatus) (int64, string, error) {
 	_, jobID, ok := status.ParseGiteaActionsTargetURL(ctx)
@@ -333,6 +350,11 @@ func (r *Readiness) loadStatusFacts(ctx context.Context, pr *issues_model.PullRe
 			r.After = below[i].Index
 		}
 	}
+	if len(r.Blockers) == 0 && !r.Queued {
+		if err := r.loadLeftQueue(ctx, pr); err != nil {
+			return fmt.Errorf("loadStatusFacts: %w", err)
+		}
+	}
 	requests, err := issues_model.FindOpenReviewRequests(ctx, pr.IssueID)
 	if err != nil {
 		return fmt.Errorf("loadStatusFacts: %w", err)
@@ -352,6 +374,22 @@ func (r *Readiness) loadStatusFacts(ctx context.Context, pr *issues_model.PullRe
 	latest = slices.DeleteFunc(latest, func(review *issues_model.Review) bool { return review.Dismissed })
 	if r.ChangesRequestedBy, err = reviewerNames(ctx, latest); err != nil {
 		return fmt.Errorf("loadStatusFacts: %w", err)
+	}
+	return nil
+}
+
+// loadLeftQueue skips the reasons that say nothing about the change itself, and the ones that are blockers by now
+func (r *Readiness) loadLeftQueue(ctx context.Context, pr *issues_model.PullRequest) error {
+	removal, err := issues_model.GetMergeQueueRemoval(ctx, pr.IssueID)
+	if err != nil || removal == nil {
+		return err
+	}
+	switch reason := issues_model.MergeQueueRemovalReason(removal.Content); reason {
+	case issues_model.MergeQueueRemovedChecksFailed, issues_model.MergeQueueRemovedChecksTimeout, issues_model.MergeQueueRemovedConflict, issues_model.MergeQueueRemovedPushRejected:
+		r.LeftQueue = reason
+	}
+	if meta := removal.CommentMetaData; r.LeftQueue != "" && meta != nil && meta.FailedCheck != "" {
+		r.LeftQueueCheck = &git_model.CommitStatus{RepoID: pr.BaseRepoID, Repo: pr.BaseRepo, Context: meta.FailedCheck, TargetURL: meta.FailedCheckURL}
 	}
 	return nil
 }

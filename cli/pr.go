@@ -53,6 +53,7 @@ type readiness struct {
 	ChecksState    string   `json:"checks_state"`
 	Blockers       []string `json:"blockers"`
 	Ready          bool     `json:"ready"`
+	After          int64    `json:"after"`
 	StatusLine     string   `json:"status_line"`
 	Approvers      []struct {
 		Name      string `json:"name"`
@@ -359,6 +360,10 @@ func prView(ctx context.Context, cmd *cli.Command) error {
 }
 
 func printReadiness(number int64, r readiness) {
+	if r.Ready && r.After > 0 {
+		terminal.Printf("\nMerge #%d first, this one builds on it.\n", r.After)
+		return
+	}
 	if r.Ready {
 		terminal.Printf("\nMerge it with `%s pr merge %d --head %s`\n", name, number, r.HeadSHA)
 		return

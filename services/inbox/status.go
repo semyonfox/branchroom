@@ -88,7 +88,7 @@ func getPullStatus(ctx context.Context, locale translation.Locale, doer *user_mo
 	}
 	switch {
 	case holdsUp(r):
-		status.Yours = r.ChecksState.IsFailure() || r.ReviewDecision == issues_model.PullReviewChangesRequested ||
+		status.Yours = r.LeftQueue != "" || r.ChecksState.IsFailure() || r.ReviewDecision == issues_model.PullReviewChangesRequested ||
 			slices.ContainsFunc(r.Blockers, func(b pull_service.ReadinessBlocker) bool { return yourBlockers[b] })
 	case line.Code == pull_service.StatusReady && !r.Scheduled:
 		if status.Yours, err = pull_service.IsUserAllowedToMerge(ctx, issue.PullRequest, permission, doer); err != nil {
@@ -102,7 +102,7 @@ func getPullStatus(ctx context.Context, locale translation.Locale, doer *user_mo
 }
 
 func holdsUp(r *pull_service.Readiness) bool {
-	return !r.Queued && (len(r.Blockers) > 0 || r.ChecksState.IsFailure() || r.ReviewDecision == issues_model.PullReviewChangesRequested)
+	return !r.Queued && (len(r.Blockers) > 0 || r.LeftQueue != "" || r.ChecksState.IsFailure() || r.ReviewDecision == issues_model.PullReviewChangesRequested)
 }
 
 // blockedReason says what holds up the doer's own pull request, or nothing when it is only waiting for others

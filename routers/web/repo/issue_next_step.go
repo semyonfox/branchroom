@@ -99,6 +99,11 @@ func pullNextStep(in conversationNextInput) conversationNextStep {
 		return step("waiting", util.Iif(in.Writer && !in.Author, "repo.conversation.review", ""), "files")
 	case pull_service.BlockerPrivatePublish:
 		return step("ready", "repo.private.publish", "#private-publish")
+	case pull_service.StatusLeftQueue:
+		if in.Status.LogURL != "" {
+			return step(yours, "repo.conversation.failing_log", in.Status.LogURL)
+		}
+		return step(yours, "repo.conversation.merge_requirements", "#pull-merge-box")
 	case pull_service.StatusReady:
 		return step("ready", util.Iif(in.CanMerge, "repo.conversation.merge", ""), "#pull-merge-box")
 	default:

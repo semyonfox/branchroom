@@ -28,6 +28,8 @@ type PullRequestReadiness struct {
 	StatusLine string `json:"status_line"`
 	// true when nothing blocks the merge. merge permission is checked separately when merging
 	Ready bool `json:"ready"`
+	// number of the open pull request whose branch this one targets. that one goes in first. 0 when there is none
+	After int64 `json:"after"`
 	// changes whenever the head, target branch, a check, a review or the conversation does. also sent as the ETag
 	Fingerprint string `json:"fingerprint"`
 }
