@@ -69,18 +69,21 @@ func (im *importer) insertPull(ctx context.Context, issue *issues_model.Issue, p
 	return issues_model.InsertPullRequests(ctx, pr)
 }
 
-// updatePullHead points this pull request's head ref at GitHub's head, from the refs sync fetched
+// a new pull can start at the local tip. Keep GitHub's checks apart until the heads agree
 func (im *importer) updatePullHead(ctx context.Context, pr *issues_model.PullRequest, pull *github.PullRequest) (moved bool, err error) {
 	head := pull.GetHead().GetSHA()
+	if !im.repo.IsMirror && pr.Flow == issues_model.PullRequestFlowGithub && pull.GetState() == "open" {
+		if tip := revParse(ctx, im.repo, git.BranchPrefix+pr.HeadBranch); tip != "" && tip != head {
+			if pr.ID != 0 {
+				return false, errHeadMismatch
+			}
+			head = tip
+		}
+	}
 	if !im.repo.IsMirror && revParse(ctx, im.repo, head) == "" {
 		return false, errNotArrived
 	}
 	if current := revParse(ctx, im.repo, pr.GetGitHeadRefName()); current != head && !im.repo.IsMirror { // a mirror fetches refs/pull/* from GitHub itself
-		if pr.Flow == issues_model.PullRequestFlowGithub && pull.GetState() == "open" {
-			if tip := revParse(ctx, im.repo, git.BranchPrefix+pr.HeadBranch); tip != "" && tip != head {
-				return false, errHeadMismatch
-			}
-		}
 		expect := current
 		if expect == "" {
 			expect = git.ObjectFormatFromName(im.repo.ObjectFormatName).EmptyObjectID().String()

@@ -309,6 +309,31 @@ func testGitHubSyncCode(t *testing.T) {
 	assert.Equal(t, here, ref.LocalSHA)
 	assert.Equal(t, there, ref.RemoteSHA)
 
+	// a new pull can arrive after the branches have already diverged
+	require.NoError(t, git.UpdateRef(t.Context(), repo, "refs/heads/split", here))
+	var remoteHead string
+	f.edit(func(f *fakeGitHub) {
+		remoteHead = f.addPull(3, "Already split", "split", "main", mona).HeadSHA
+		f.results[remoteHead] = []map[string]any{{"context": "build", "state": "success"}}
+		f.addIssue(4, "After the split", mona)
+	})
+	s = runGitHubSync(t, repo)
+	assert.Equal(t, f.issues[4].Updated.Unix(), int64(s.Cursor))
+	unittest.AssertCount(t, &issues_model.Issue{RepoID: repo.ID, Title: "After the split"}, 1)
+	refName := importedPull(t, repo, 3).GetGitHeadRefName()
+	pullHead, err = git.GetFullCommitID(t.Context(), repo, refName)
+	require.NoError(t, err)
+	assert.Equal(t, here, pullHead)
+	status := &git_model.CommitStatus{RepoID: repo.ID, Context: "GitHub: build"}
+	unittest.AssertCount(t, status, 0)
+	require.NoError(t, git.UpdateRef(t.Context(), repo, "refs/heads/split", remoteHead))
+	runGitHubSync(t, repo)
+	pullHead, err = git.GetFullCommitID(t.Context(), repo, refName)
+	require.NoError(t, err)
+	assert.Equal(t, remoteHead, pullHead)
+	status.SHA = remoteHead
+	unittest.AssertCount(t, status, 1)
+
 	// a commit from GitHub that carries a secret is stopped by push protection, like a push here would be
 	defer test.MockVariableValue(&setting.SecretScanning.PushProtection, true)()
 	f.commit("leaky", fromGitHub, "config.ini", "aws_access_key_id = AKIA"+"Q3EGRKMT2OQ5VY7Z\n")
