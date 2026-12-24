@@ -82,7 +82,8 @@ Once all its checks pass, someone who may publish can publish exactly that commi
 The protection rules of the public branch apply as for a merge: who may merge,
 required approvals, code owners and protected files. Approvals on the private pull
 request count when that person's approval counts in public. The Publish page lists
-what is missing before you make the commit, and nobody can skip it there. When a
+what is missing before you make the commit, and nobody can skip it there, not even people who may push to that branch. It lands as
+one commit whatever merge methods the repository allows. When a
 team has to approve, one of its members needs access to the private area to do so.
 If either branch moves, make a new commit and test it again. The branch name,
 discussion and separate commits stay private.

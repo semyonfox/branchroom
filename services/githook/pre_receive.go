@@ -218,6 +218,11 @@ func preReceiveBranch(ctx *preReceiveContext, oldCommitID, newCommitID string, r
 		return fmt.Errorf("Unable to get protected branch: %v", err)
 	}
 
+	publishing, err := publishesPrivateWork(ctx, branchName, oldCommitID, newCommitID)
+	if err != nil {
+		return err
+	}
+
 	// Allow pushes to non-protected branches
 	if protectBranch == nil {
 		return nil
@@ -234,11 +239,6 @@ func preReceiveBranch(ctx *preReceiveContext, oldCommitID, newCommitID string, r
 			return util.NewPermissionDeniedErrorf("Branch %s is protected from deletion", branchName)
 		}
 		return nil
-	}
-
-	publishing, err := publishesPrivateWork(ctx, branchName, oldCommitID, newCommitID)
-	if err != nil {
-		return fmt.Errorf("Unable to check private publication: %v", err)
 	}
 
 	requiresMergeQueue := isUpdate && !ctx.IsWiki && protectBranch.RequireMergeQueue

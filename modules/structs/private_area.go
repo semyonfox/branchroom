@@ -45,7 +45,7 @@ type PrivatePublication struct {
 	// enum: ["","closed","archived","target_moved","head_moved","no_tests","tests_failed","tests_running"]
 	Blocker string `json:"blocker"`
 	// what the rule of the public branch still asks of the caller, as for a merge. Known before a commit was prepared.
-	// Any of protected_files, merge_permission, approvals, changes_requested, review_requests, code_owners and path_reviews
+	// Any of github, draft, dependencies, latest_push, merge_permission, protected_files, approvals, changes_requested, review_requests, code_owners and path_reviews
 	Needs []string `json:"needs"`
 	// whether the caller has the publish role
 	CanPublish bool `json:"can_publish"`

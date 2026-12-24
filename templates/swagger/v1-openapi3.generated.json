@@ -10864,7 +10864,7 @@
             "x-go-name": "MissingChecks"
           },
           "needs": {
-            "description": "what the rule of the public branch still asks of the caller, as for a merge. Known before a commit was prepared.\nAny of protected_files, merge_permission, approvals, changes_requested, review_requests, code_owners and path_reviews",
+            "description": "what the rule of the public branch still asks of the caller, as for a merge. Known before a commit was prepared.\nAny of github, draft, dependencies, latest_push, merge_permission, protected_files, approvals, changes_requested, review_requests, code_owners and path_reviews",
             "items": {
               "type": "string"
             },

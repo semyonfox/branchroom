@@ -84,8 +84,7 @@ func SyncPublic(ctx context.Context, parent *repo_model.Repository, area *branch
 		}
 		if hidden.IsEmpty || hidden.DefaultBranch != parent.DefaultBranch {
 			if !hidden.IsEmpty { // an area only publishes to the public default branch, so its open pull requests move along
-				if _, err := db.GetEngine(ctx).Where("base_repo_id = ? AND base_branch = ? AND has_merged = ?", hidden.ID, hidden.DefaultBranch, false).
-					Cols("base_branch").Update(&issues_model.PullRequest{BaseBranch: parent.DefaultBranch}); err != nil {
+				if err := moveOpenPulls(ctx, hidden, parent.DefaultBranch); err != nil {
 					return fmt.Errorf("SyncPublic: %w", err)
 				}
 			}
@@ -123,4 +122,26 @@ func SyncPublicAreas(ctx context.Context, parent *repo_model.Repository) error {
 		}
 	}
 	return nil
+}
+
+func moveOpenPulls(ctx context.Context, hidden *repo_model.Repository, branch string) error {
+	return db.WithTx(ctx, func(ctx context.Context) error {
+		var pulls []*issues_model.PullRequest
+		if err := db.GetEngine(ctx).Where("base_repo_id = ? AND base_branch = ? AND has_merged = ?", hidden.ID, hidden.DefaultBranch, false).Find(&pulls); err != nil {
+			return err
+		}
+		for _, pr := range pulls {
+			pr.BaseBranch = branch
+			if err := pr.UpdateCols(ctx, "base_branch"); err != nil {
+				return err
+			}
+			if err := pr.LoadIssue(ctx); err != nil {
+				return err
+			}
+			if err := issues_model.RecalculateReviewsOfficial(ctx, pr.Issue); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }

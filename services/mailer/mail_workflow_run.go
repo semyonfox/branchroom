@@ -13,7 +13,10 @@ import (
 	"time"
 
 	actions_model "gitea.dev/models/actions"
+	"gitea.dev/models/perm"
+	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/base"
 	"gitea.dev/modules/container"
@@ -177,6 +180,11 @@ func MailActionsTrigger(ctx context.Context, recipient *user_model.User, repo *r
 	// "failure-only" skips non-failure runs
 	if notifyPref != user_model.SettingEmailNotificationGiteaActionsAll && !run.Status.IsFailure() {
 		return nil
+	}
+
+	// whoever started it may have lost access while it ran
+	if canRead, err := access_model.HasAccessUnit(ctx, recipient, repo, unit.TypeActions, perm.AccessModeRead); err != nil || !canRead {
+		return err
 	}
 
 	log.Debug("MailActionsTrigger: Initiate email composition")

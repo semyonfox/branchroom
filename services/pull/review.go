@@ -267,10 +267,14 @@ func checkReviewerNotBlocked(ctx context.Context, doer *user_model.User, issue *
 	if err := repo_model.CheckGitHubActor(ctx, issue.RepoID, doer.ID); err != nil {
 		return err
 	}
-	if !user_model.IsUserBlockedBy(ctx, doer, issue.PosterID, issue.Repo.OwnerID) || access_model.IsUserRepoAdmin(ctx, issue.Repo, doer) {
+	rulesRepo, err := issue.Repo.RulesRepo(ctx)
+	if err != nil {
+		return err
+	}
+	if !user_model.IsUserBlockedBy(ctx, doer, issue.PosterID, rulesRepo.OwnerID) || access_model.IsUserRepoAdmin(ctx, rulesRepo, doer) {
 		return nil
 	}
-	if !user_model.IsUserBlockedBy(ctx, doer, issue.Repo.OwnerID) { // the author's block must not keep official reviewers from requesting changes
+	if !user_model.IsUserBlockedBy(ctx, doer, rulesRepo.OwnerID) { // the author's block must not keep official reviewers from requesting changes
 		if official, err := issues_model.IsOfficialReviewer(ctx, issue, doer); err != nil || official {
 			return err
 		}
@@ -479,7 +483,14 @@ func MarkReviewsAsStale(ctx context.Context, doer *user_model.User, pr *issues_m
 	}
 
 	markErr := issues_model.MarkReviewsAsStale(ctx, pr.IssueID, staleCommitIDs)
-	pb, err := git_model.GetFirstMatchProtectedBranchRule(ctx, pr.BaseRepoID, pr.BaseBranch)
+	if err := pr.LoadBaseRepo(ctx); err != nil {
+		return errors.Join(markErr, err)
+	}
+	rulesRepo, err := pr.BaseRepo.RulesRepo(ctx)
+	if err != nil {
+		return errors.Join(markErr, err)
+	}
+	pb, err := git_model.GetFirstMatchProtectedBranchRule(ctx, rulesRepo.ID, pr.BaseBranch)
 	if err != nil || pb == nil || !pb.DismissStaleApprovals {
 		return errors.Join(markErr, err)
 	}

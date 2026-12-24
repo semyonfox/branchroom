@@ -9,12 +9,14 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	branchroom_model "gitea.dev/models/branchroom"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/git/gitcmd"
+	"gitea.dev/modules/globallock"
 	"gitea.dev/modules/private"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/timeutil"
@@ -48,6 +50,29 @@ func CheckPrivateBranchName(ctx context.Context, repo *repo_model.Repository, br
 		return util.NewPermissionDeniedErrorf("Private work stays on branches that start with private/. To make it public, use Publish on the private pull request.")
 	}
 	return nil
+}
+
+// PublishLockKey is held while private work of the repository is being published.
+func PublishLockKey(parentID int64) string {
+	return "private-area-publish-" + strconv.FormatInt(parentID, 10)
+}
+
+// PublicationInFlight returns the publication that doerID is pushing to branch right now, nil otherwise.
+// A crash can leave a claim behind, which must not work as a pass for a later push.
+func PublicationInFlight(ctx context.Context, repoID, doerID int64, branch, commitID string) (*branchroom_model.AreaPublication, error) {
+	publication, err := branchroom_model.GetAreaPublicationInFlight(ctx, repoID, doerID, branch, commitID)
+	if err != nil || publication == nil {
+		return nil, err
+	}
+	abandoned, release, err := globallock.TryLock(ctx, PublishLockKey(repoID))
+	if err != nil {
+		return nil, fmt.Errorf("PublicationInFlight: %w", err)
+	}
+	if abandoned {
+		release()
+		return nil, nil //nolint:nilnil // no publication is an ordinary answer
+	}
+	return publication, nil
 }
 
 // checkPrivateCommits refuses a write that would copy private commits out of the area that holds them, for everyone and under any ref.
@@ -100,7 +125,7 @@ func checkPrivateCommits(ctx context.Context, doer *user_model.User, target *rep
 				continue
 			}
 			if doer != nil {
-				publishing, err := branchroom_model.GetAreaPublicationInFlight(ctx, target.ID, doer.ID, branch, commitID)
+				publishing, err := PublicationInFlight(ctx, target.ID, doer.ID, branch, commitID)
 				if err != nil {
 					return err
 				}

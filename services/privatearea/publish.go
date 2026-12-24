@@ -28,6 +28,7 @@ import (
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
+	branchroom_service "gitea.dev/services/branchroom"
 	notify_service "gitea.dev/services/notify"
 	pull_service "gitea.dev/services/pull"
 )
@@ -50,6 +51,7 @@ type Publishing struct {
 	Problem    string   // why the candidate can't be published, a locale key
 	Needs      []string // what the rule of the public branch still asks for, each a suffix of NeedPrefix
 	CanPublish bool
+	Unfinished bool // the commit is public already, publishing again only records it
 }
 
 // GetPublishing returns not exist for anyone outside the area.
@@ -94,7 +96,7 @@ func GetPublishing(ctx context.Context, hidden *repo_model.Repository, doer *use
 
 // loadNeeds also answers before a commit was made, so nobody waits for its tests only to be refused.
 func (p *Publishing) loadNeeds(ctx context.Context, doer *user_model.User) error {
-	if !p.CanPublish || p.Pull.HasMerged || p.Pull.Issue.IsClosed || p.Candidate != nil && p.Candidate.PublishedUnix != 0 {
+	if !p.CanPublish || p.Pull.HasMerged || p.Pull.Issue.IsClosed || p.Candidate != nil && p.Candidate.PublishedUnix != 0 || p.Unfinished {
 		return nil
 	}
 	head, err := p.headID(ctx)
@@ -159,6 +161,7 @@ func (p *Publishing) inspect(ctx context.Context) error {
 	}
 	if p.Candidate.PublisherID != 0 { // the push went through and something after it failed, only Publish can finish that
 		if landed, err := p.landed(ctx); err != nil || landed {
+			p.Unfinished = landed
 			return err
 		}
 	}
@@ -196,10 +199,7 @@ func (p *Publishing) inspect(ctx context.Context) error {
 		return err
 	}
 	required = pull_service.MergeQueueRequiredContexts(required)
-	if p.Checks, err = git_model.GetLatestCommitStatus(ctx, p.Hidden.ID, p.Candidate.CandidateSHA, db.ListOptionsAll); err != nil {
-		return err
-	}
-	if p.Checks, err = pull_service.WithDeferredChecks(ctx, p.Checks); err != nil {
+	if p.Checks, err = pull_service.GetLatestPullCommitStatuses(ctx, p.Hidden.ID, p.Candidate.CandidateSHA); err != nil {
 		return err
 	}
 	if len(p.Checks) == 0 {
@@ -271,7 +271,7 @@ func (p *Publishing) Prepare(ctx context.Context, doer *user_model.User, message
 	if p.Parent.IsArchived {
 		return util.ErrorWrapTranslatable(util.ErrInvalidArgument, ProblemPrefix+"archived")
 	}
-	return globallock.LockAndDo(ctx, publishLockKey(p.Parent.ID), func(ctx context.Context) error {
+	return globallock.LockAndDo(ctx, branchroom_service.PublishLockKey(p.Parent.ID), func(ctx context.Context) error {
 		latest, err := branchroom_model.GetLatestAreaPublication(ctx, p.Area.ID, p.Pull.ID)
 		if err != nil && !errors.Is(err, util.ErrNotExist) {
 			return err
@@ -313,28 +313,21 @@ func (p *Publishing) Prepare(ctx context.Context, doer *user_model.User, message
 	})
 }
 
-func publishLockKey(parentID int64) string {
-	return "private-area-publish-" + strconv.FormatInt(parentID, 10)
-}
-
+// landed reports whether the commit is on any public branch, the one it was pushed to may have been renamed since.
 func (p *Publishing) landed(ctx context.Context) (bool, error) {
-	target, err := p.targetID(ctx)
-	if err != nil {
-		return false, err
-	}
 	if err := gitcmd.NewCommand("cat-file", "-e").AddDynamicArguments(p.Candidate.CandidateSHA + "^{commit}").WithRepo(p.Parent).RunWithStderr(ctx); err != nil {
 		return false, nil //nolint:nilerr // the public repository doesn't have the commit
 	}
-	err = gitcmd.NewCommand("merge-base", "--is-ancestor").AddDynamicArguments(p.Candidate.CandidateSHA, target).WithRepo(p.Parent).Run(ctx)
-	if err == nil || gitcmd.IsErrorExitCode(err, 1) {
-		return err == nil, nil
+	refs, _, err := gitcmd.NewCommand("for-each-ref", "--count=1").AddOptionValues("--contains", p.Candidate.CandidateSHA).AddArguments(git.BranchPrefix).WithRepo(p.Parent).RunStdString(ctx)
+	if err != nil {
+		return false, fmt.Errorf("landed: %w", err)
 	}
-	return false, fmt.Errorf("landed: %w", err)
+	return refs != "", nil
 }
 
 // Publish pushes exactly the tested commit as doer, so the public branch's own rules decide whether they may.
 func (p *Publishing) Publish(ctx context.Context, doer *user_model.User, candidateID string) error {
-	return globallock.LockAndDo(ctx, publishLockKey(p.Parent.ID), func(ctx context.Context) error {
+	return globallock.LockAndDo(ctx, branchroom_service.PublishLockKey(p.Parent.ID), func(ctx context.Context) error {
 		fresh, err := GetPublishing(ctx, p.Hidden, doer, p.Pull.Index)
 		if err != nil {
 			return err
@@ -387,7 +380,7 @@ func (p *Publishing) Publish(ctx context.Context, doer *user_model.User, candida
 	})
 }
 
-func (p *Publishing) finish(ctx context.Context, doer *user_model.User) error {
+func (p *Publishing) finish(ctx context.Context, doer *user_model.User) (err error) {
 	// only now, so that a refused commit leaves no private file in the public repository. Publishing again repeats it after a failure
 	if setting.LFS.StartServer {
 		if err := pull_service.LFSPush(ctx, p.Hidden, p.Candidate.CandidateSHA, p.Candidate.TargetSHA, &issues_model.PullRequest{HeadRepoID: p.Hidden.ID, HeadRepo: p.Hidden, BaseRepoID: p.Parent.ID, BaseRepo: p.Parent}); err != nil {
@@ -396,6 +389,13 @@ func (p *Publishing) finish(ctx context.Context, doer *user_model.User) error {
 	}
 	if err := SyncPublic(ctx, p.Parent, p.Area); err != nil {
 		return err
+	}
+	if p.Candidate.PublisherID != 0 && p.Candidate.PublisherID != doer.ID { // somebody else pushed it and didn't get to record it
+		if doer, err = user_model.GetUserByID(ctx, p.Candidate.PublisherID); user_model.IsErrUserNotExist(err) {
+			doer = user_model.NewGhostUser()
+		} else if err != nil {
+			return err
+		}
 	}
 	if !p.Pull.HasMerged {
 		if _, err := pull_service.MarkAsMerged(ctx, p.Pull, p.Candidate.CandidateSHA, timeutil.TimeStampNow(), doer, issues_model.PullRequestStatusManuallyMerged); err != nil {

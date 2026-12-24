@@ -28,6 +28,7 @@ import (
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
+	branchroom_service "gitea.dev/services/branchroom"
 	"gitea.dev/services/privatearea"
 	repo_service "gitea.dev/services/repository"
 
@@ -123,17 +124,43 @@ func TestPrivateAreaPublish(t *testing.T) {
 		assert.Contains(t, post(page+"/publish", map[string]string{"commit_id": stale}), "newer commit")
 
 		// publishing counts as a merge: the rule asks for the same, and approvals given in private count
-		rule := &git_model.ProtectedBranch{RepoID: parent.ID, RuleName: "master", RequiredApprovals: 1, BlockOnRejectedReviews: true, RequireMergeQueue: true, ProtectedFilePatterns: "fix.txt"}
+		rule := &git_model.ProtectedBranch{RepoID: parent.ID, RuleName: "master", CanPush: true, RequiredApprovals: 1, BlockOnRejectedReviews: true, ProtectedFilePatterns: "fix.txt"}
 		updateRule := func() {
 			require.NoError(t, git_model.UpdateProtectBranch(t.Context(), parent, rule, git_model.WhitelistOptions{}))
 		}
 		updateRule()
 		assert.Equal(t, []string{"protected_files", "approvals"}, look("user4", http.StatusOK).Needs)
 		assert.Contains(t, post(page+"/publish", map[string]string{"commit_id": commitID}), "changes a protected file")
-		rule.ProtectedFilePatterns = ""
+		rule.ProtectedFilePatterns, rule.CanPush, rule.RequireMergeQueue = "", false, true
 		updateRule()
 		assert.Contains(t, post(page+"/publish", map[string]string{"commit_id": commitID}), "More approvals")
 		assert.Equal(t, moved, master())
+		setTitle := func(title string) {
+			MakeRequest(t, NewRequestWithJSON(t, "PATCH", fmt.Sprintf("%s/pulls/%d", api, pull.Index), structs.EditPullRequestOption{Title: title}).AddBasicAuth("user4"), http.StatusCreated)
+		}
+		setTitle("WIP: Fix the parser")
+		assert.Equal(t, []string{"draft", "approvals"}, look("user4", http.StatusOK).Needs)
+		setTitle("Fix the parser")
+
+		// a commit made for one default branch must not go out under the rules of the next
+		setDefault := func(branch string) {
+			MakeRequest(t, NewRequestWithJSON(t, "PATCH", "/api/v1/repos/user2/repo1", structs.EditRepoOption{DefaultBranch: &branch}).AddBasicAuth("user2"), http.StatusOK)
+		}
+		postAPI[any](t, "user2", "/api/v1/repos/user2/repo1/branches", structs.CreateBranchRepoOption{BranchName: "next", OldRefName: "master"}, http.StatusCreated)
+		setDefault("next")
+		assert.Equal(t, "target_moved", look("user4", http.StatusOK).Blocker)
+		setDefault("master")
+		assert.Empty(t, look("user4", http.StatusOK).Blocker)
+
+		// a claim that a crash left behind is no pass
+		claimed, err := branchroom_model.GetLatestAreaPublication(t.Context(), area.ID, unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{BaseRepoID: hidden.ID}).ID)
+		require.NoError(t, err)
+		require.NoError(t, branchroom_model.SetAreaPublisher(t.Context(), claimed, 4))
+		inFlight, err := branchroom_service.PublicationInFlight(t.Context(), parent.ID, 4, "master", commitID)
+		require.NoError(t, err)
+		assert.Nil(t, inFlight)
+		require.NoError(t, branchroom_model.SetAreaPublisher(t.Context(), claimed, 0))
+
 		_, err = gitIn(t, clone, "push", "origin", "private/hotfix:refs/heads/oops")
 		require.Error(t, err)
 

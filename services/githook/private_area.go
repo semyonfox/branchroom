@@ -7,36 +7,41 @@ import (
 	"fmt"
 	"path/filepath"
 
-	branchroom_model "gitea.dev/models/branchroom"
 	issues_model "gitea.dev/models/issues"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitrepo"
 	"gitea.dev/modules/setting"
+	"gitea.dev/modules/util"
 	branchroom_service "gitea.dev/services/branchroom"
 	pull_service "gitea.dev/services/pull"
 )
 
-// publishesPrivateWork reports whether this push is a private pull request that meets the branch rule as a merge would
+// publishesPrivateWork reports whether this push is a private pull request on its way out. It must meet the branch rule as a
+// merge would, and is refused otherwise, even for people who may push.
 func publishesPrivateWork(ctx *preReceiveContext, branchName, oldCommitID, newCommitID string) (bool, error) {
 	if !setting.Branchroom.PrivateAreas || ctx.IsWiki || ctx.PullRequestID != 0 {
 		return false, nil
 	}
-	publication, err := branchroom_model.GetAreaPublicationInFlight(ctx, ctx.Repo.ID, ctx.Doer.ID, branchName, newCommitID)
-	if err != nil || publication == nil || publication.TargetSHA != oldCommitID {
+	publication, err := branchroom_service.PublicationInFlight(ctx, ctx.Repo.ID, ctx.Doer.ID, branchName, newCommitID)
+	if err != nil || publication == nil {
 		return false, err
 	}
 	pr, err := issues_model.GetPullRequestByID(ctx, publication.PullID)
 	if err != nil {
 		return false, fmt.Errorf("publishesPrivateWork: %w", err)
 	}
-	if pr.BaseBranch != branchName { // the default branch changed since the commit was made, its rule says nothing about this one
-		return false, nil
-	}
 	if err := pr.LoadBaseRepo(ctx); err != nil {
 		return false, err
 	}
 	needs, err := pull_service.PublicationNeeds(ctx, ctx.Repo, pr, ctx.Doer, publication.HeadSHA, publication.TargetSHA, newCommitID)
-	return err == nil && len(needs) == 0, err
+	if err != nil {
+		return false, err
+	}
+	// the default branch may have changed since the commit was made, the needs of that one say nothing about this
+	if len(needs) > 0 || pr.BaseBranch != branchName || publication.TargetSHA != oldCommitID {
+		return false, util.NewPermissionDeniedErrorf("Something changed while this was being published. Look at the private pull request again.")
+	}
+	return true, nil
 }
 
 func checkPrivateArea(ctx *preReceiveContext, oldCommitID, newCommitID string, refFullName git.RefName) error {

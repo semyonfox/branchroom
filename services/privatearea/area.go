@@ -32,6 +32,7 @@ import (
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 	audit_service "gitea.dev/services/audit"
+	branchroom_service "gitea.dev/services/branchroom"
 	repo_service "gitea.dev/services/repository"
 )
 
@@ -405,7 +406,7 @@ func SyncAllPeople(ctx context.Context) error {
 
 // Delete removes the hidden repository with everything in it. Only the audit trail stays.
 func Delete(ctx context.Context, area *branchroom_model.Area, doer *user_model.User) error {
-	return globallock.LockAndDo(ctx, publishLockKey(area.RepoID), func(ctx context.Context) error { // a publish under way finishes and is recorded first
+	return globallock.LockAndDo(ctx, branchroom_service.PublishLockKey(area.RepoID), func(ctx context.Context) error { // a publish under way finishes and is recorded first
 		if err := audit(ctx, area, doer, branchroom_model.ActionManagePolicy, "private_area_deleted", audit_model.PrivateAreaDelete); err != nil {
 			return err
 		}

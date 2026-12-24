@@ -315,7 +315,11 @@ Loop:
 				return false, nil, nil, &ErrWontSign{twofa}
 			}
 		case approved:
-			protectedBranch, err := git_model.GetFirstMatchProtectedBranchRule(ctx, repo.ID, pr.BaseBranch)
+			rulesRepo, err := repo.RulesRepo(ctx)
+			if err != nil {
+				return false, nil, nil, err
+			}
+			protectedBranch, err := git_model.GetFirstMatchProtectedBranchRule(ctx, rulesRepo.ID, pr.BaseBranch)
 			if err != nil {
 				return false, nil, nil, err
 			}
