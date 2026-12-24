@@ -220,6 +220,7 @@ type MergeQueueGroupingStrategy string
 const (
 	MergeQueueGroupingAllGreen  MergeQueueGroupingStrategy = "ALLGREEN"
 	MergeQueueGroupingHeadGreen MergeQueueGroupingStrategy = "HEADGREEN"
+	MergeQueueGroupingBatch     MergeQueueGroupingStrategy = "BATCH"
 )
 
 // BranchProtectionMergeQueue holds the merge queue settings of a branch protection
@@ -234,7 +235,7 @@ type BranchProtectionMergeQueue struct {
 	MaxEntriesToMerge int `json:"max_entries_to_merge"`
 	// Minutes to wait for the minimum group size before merging anyway
 	MinEntriesToMergeWaitMinutes int `json:"min_entries_to_merge_wait_minutes"`
-	// ALLGREEN requires every entry to pass, HEADGREEN only the last entry of a group
+	// ALLGREEN requires every entry to pass, HEADGREEN only the last entry of a group, BATCH only tests the last entry of a group
 	GroupingStrategy MergeQueueGroupingStrategy `json:"grouping_strategy"`
 	// Minutes after which required checks that did not report count as failed
 	CheckResponseTimeoutMinutes int `json:"check_response_timeout_minutes"`
@@ -252,7 +253,7 @@ type BranchProtectionMergeQueueOption struct {
 	MaxEntriesToMerge *int `json:"max_entries_to_merge"`
 	// Minutes to wait for the minimum group size before merging anyway
 	MinEntriesToMergeWaitMinutes *int `json:"min_entries_to_merge_wait_minutes"`
-	// ALLGREEN requires every entry to pass, HEADGREEN only the last entry of a group
+	// ALLGREEN requires every entry to pass, HEADGREEN only the last entry of a group, BATCH only tests the last entry of a group
 	GroupingStrategy *MergeQueueGroupingStrategy `json:"grouping_strategy"`
 	// Minutes after which required checks that did not report count as failed
 	CheckResponseTimeoutMinutes *int `json:"check_response_timeout_minutes"`

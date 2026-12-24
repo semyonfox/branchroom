@@ -327,11 +327,13 @@
 						{{template "repo/settings/merge_queue_number" dict "field" "max_entries_to_merge" "min" 1 "max" 100 "value" $queue.MaxEntriesToMerge}}
 						{{template "repo/settings/merge_queue_number" dict "field" "min_entries_to_merge_wait_minutes" "min" 0 "max" 360 "value" $queue.MinEntriesToMergeWaitMinutes}}
 						<div class="field">
-							<div class="ui checkbox">
-								<input name="merge_queue_grouping_strategy" type="checkbox" value="ALLGREEN" {{if eq $queue.GroupingStrategy "ALLGREEN"}}checked{{end}}>
-								<label>{{ctx.Locale.Tr "repo.settings.merge_queue.all_green"}}</label>
-								<p class="help">{{ctx.Locale.Tr "repo.settings.merge_queue.all_green_desc"}}</p>
-							</div>
+							<label>{{ctx.Locale.Tr "repo.settings.merge_queue.testing"}}</label>
+							<select class="ui selection dropdown" name="merge_queue_grouping_strategy">
+								<option value="ALLGREEN" {{if eq $queue.GroupingStrategy "ALLGREEN"}}selected{{end}}>{{ctx.Locale.Tr "repo.settings.merge_queue.testing_all_green"}}</option>
+								<option value="HEADGREEN" {{if eq $queue.GroupingStrategy "HEADGREEN"}}selected{{end}}>{{ctx.Locale.Tr "repo.settings.merge_queue.testing_head_green"}}</option>
+								<option value="BATCH" {{if eq $queue.GroupingStrategy "BATCH"}}selected{{end}}>{{ctx.Locale.Tr "repo.settings.merge_queue.testing_batch"}}</option>
+							</select>
+							<p class="help">{{ctx.Locale.Tr "repo.settings.merge_queue.testing_desc"}}</p>
 						</div>
 						{{template "repo/settings/merge_queue_number" dict "field" "check_response_timeout_minutes" "min" 1 "max" 360 "value" $queue.CheckResponseTimeoutMinutes}}
 					</fieldset>

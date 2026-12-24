@@ -218,6 +218,5 @@ func MergeQueuePullRequests(ctx context.Context, entries []*MergeQueueEntry) (er
 			log.Error("MarkAsMerged %-v: %v", pr, err)
 		}
 	}
-	addTestPullRequestTaskAfterWebOperation(last.PullRequest, last.Enqueuer)
 	return nil
 }

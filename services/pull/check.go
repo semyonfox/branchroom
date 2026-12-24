@@ -617,5 +617,6 @@ func Init() error {
 
 	go graceful.GetManager().RunWithCancel(prPatchCheckerQueue)
 	go graceful.GetManager().RunWithShutdownContext(InitializePullRequests)
+	go graceful.GetManager().RunWithShutdownContext(resyncLostPushes)
 	return nil
 }

@@ -25,6 +25,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/egress/policy"
 	"gitea.dev/modules/git"
 	"gitea.dev/modules/git/gitcmd"
 	"gitea.dev/modules/git/gitrepo"
@@ -482,7 +483,9 @@ func testGitHubSyncFailures(t *testing.T) {
 	require.NoError(t, repo_model.UpdateGitHubSyncCols(t.Context(), s, "paused_until"))
 
 	// blocked hosts apply to every sync, not only when connecting
-	defer test.MockVariableValue(&setting.Migrations.BlockedHostList, "loopback")()
+	loopback, err := policy.NewRule(policy.RuleSpec{CIDRs: []string{"loopback"}})
+	require.NoError(t, err)
+	defer test.MockVariableValue(&setting.Egress.Migrations.Deny, []policy.Rule{loopback})()
 	s = runGitHubSync(t, repo)
 	assert.NotEmpty(t, s.LastError)
 }

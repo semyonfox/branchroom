@@ -673,8 +673,10 @@ func TestBranchroomSmartHTTPWriteGateway(t *testing.T) {
 
 				// a closed pull request isn't synced, so an admin reopening it must not publish what was pushed meanwhile
 				MakeRequest(t, NewRequestWithJSON(t, "PATCH", fmt.Sprintf("/api/v1/repos/user2/repo1/pulls/%d", pull.Index), map[string]string{"state": "closed"}).AddBasicAuth("user2"), http.StatusCreated)
-				response = loginUser(t, "user2").MakeRequest(t, NewRequestWithValues(t, "POST", fmt.Sprintf("/user2/repo1/issues/%d/comments", pull.Index), map[string]string{"status": "reopen"}), http.StatusForbidden)
-				assert.Contains(t, response.Body.String(), "restricted workspace")
+				session := loginUser(t, "user2")
+				session.MakeRequest(t, NewRequestWithValues(t, "POST", fmt.Sprintf("/user2/repo1/issues/%d/comments", pull.Index), map[string]string{"status": "reopen"}), http.StatusOK)
+				assert.Contains(t, session.GetCookieFlashMessage().ErrorMsg, "restricted workspace")
+				unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: pull.IssueID, IsClosed: true})
 				assertUnreachable()
 			})
 		})

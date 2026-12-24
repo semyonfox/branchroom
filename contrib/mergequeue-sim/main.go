@@ -122,6 +122,7 @@ type policy struct {
 	retry  string
 	hedge  bool
 	payoff float64
+	batch  int // one run for up to this many entries, instead of one each
 }
 
 type scenario struct {
@@ -163,6 +164,7 @@ type outcome struct {
 type result struct {
 	outcomes      []outcome
 	runnerMinutes float64
+	runs          int
 	maxBacklog    int
 }
 
@@ -201,6 +203,7 @@ func simulate(h history, p policy, s scenario, rng *rand.Rand) result {
 			c.failed = c.failed || e.broken
 		}
 		c.finish = now + longest
+		res.runs++
 		if !c.failed && rng.Float64() < h.flake[month()] {
 			c.failed, c.flaked = true, true
 		}
@@ -389,13 +392,22 @@ func main() {
 		{name: "c=0.25, retry", depth: "formula", retry: "always", payoff: 0.25},
 		{name: "c=0.25, auto", depth: "formula", retry: "auto", payoff: 0.25},
 		adaptive,
+		{name: "batch 4", batch: 4},
+		{name: "batch 8", batch: 8},
 	}
 	replay := func(h history, p policy) result {
 		var all result
 		for r := range *reps {
-			res := simulate(h, p, s, rand.New(rand.NewPCG(uint64(r), 1)))
+			rng := rand.New(rand.NewPCG(uint64(r), 1))
+			var res result
+			if p.batch > 0 {
+				res = simulateBatch(h, p.batch, s, rng)
+			} else {
+				res = simulate(h, p, s, rng)
+			}
 			all.outcomes = append(all.outcomes, res.outcomes...)
 			all.runnerMinutes += res.runnerMinutes
+			all.runs += res.runs
 			all.maxBacklog = max(all.maxBacklog, res.maxBacklog)
 		}
 		return all
@@ -408,14 +420,14 @@ func main() {
 		}
 		fmt.Fprintf(out, "\n%s: %d PRs from %s, speed x%g, %d runners, break human %.0f%% agent %.0f%%\n",
 			repo, len(h.prs), h.start.Format("2006-01-02"), *speed, *runners, *humanBreak*100, *agentBreak*100)
-		fmt.Fprintf(out, "%-20s %9s %9s %11s %10s %12s %8s\n", "policy", "land p50", "land p95", "removed p50", "false/100", "runner/land", "backlog")
-		fmt.Fprintln(out, strings.Repeat("-", 86))
+		fmt.Fprintf(out, "%-20s %9s %9s %11s %10s %12s %10s %8s\n", "policy", "land p50", "land p95", "removed p50", "false/100", "runner/land", "runs/land", "backlog")
+		fmt.Fprintln(out, strings.Repeat("-", 97))
 		for _, p := range policies {
 			res := replay(h, p)
 			sum := summarise(res.outcomes)
-			fmt.Fprintf(out, "%-20s %9.1f %9.1f %11.1f %10.1f %12.1f %8d\n", p.name,
+			fmt.Fprintf(out, "%-20s %9.1f %9.1f %11.1f %10.1f %12.1f %10.2f %8d\n", p.name,
 				percentile(sum.landed, 0.5), percentile(sum.landed, 0.95), percentile(sum.removed, 0.5),
-				100*float64(sum.falsely)/float64(len(res.outcomes)), res.runnerMinutes/float64(max(len(sum.landed), 1)), res.maxBacklog)
+				100*float64(sum.falsely)/float64(len(res.outcomes)), res.runnerMinutes/float64(max(len(sum.landed), 1)), float64(res.runs)/float64(max(len(sum.landed), 1)), res.maxBacklog)
 		}
 		if !*monthly {
 			continue

@@ -47,6 +47,7 @@ func Init() error {
 	}
 	branchQueue.Store(worker)
 	go graceful.GetManager().RunWithCancel(worker)
+	go graceful.GetManager().RunWithShutdownContext(clearLostChecks)
 	return nil
 }
 
@@ -188,7 +189,7 @@ func (s *queueState) dropStaleEntries(ctx context.Context) error {
 
 func (s *queueState) validateChain(ctx context.Context, base string) ([]*QueueEntry, error) {
 	for i, entry := range s.entries {
-		if entry.BaseSHA != base || entry.GroupRef != pull_model.MergeQueueGroupRef(s.branch, entry.PullRequest.Index, base) {
+		if entry.BaseSHA != base || (!hasChecks(entry) && !s.batches()) || entry.GroupRef != pull_model.MergeQueueGroupRef(s.branch, entry.PullRequest.Index, base) {
 			return s.entries[:i], s.invalidateFrom(ctx, i)
 		}
 		base = entry.GroupHeadSHA
@@ -206,6 +207,9 @@ func (s *queueState) readyGroup(ctx context.Context, base string) ([]*QueueEntry
 		return nil, err
 	}
 	required = pull_service.MergeQueueRequiredContexts(required)
+	if s.batches() {
+		return s.readyBatches(ctx, built, required)
+	}
 	cfg := s.rule.MergeQueue
 	timeout := time.Duration(cfg.CheckResponseTimeoutMinutes) * time.Minute
 	headGreen := cfg.GroupingStrategy == git_model.MergeQueueGroupingHeadGreen
@@ -292,7 +296,7 @@ func (s *queueState) mergeReadyEntries(ctx context.Context, base string) (bool, 
 	cfg := s.rule.MergeQueue
 	cutoff := timeutil.TimeStampNow().AddDuration(-time.Duration(cfg.MinEntriesToMergeWaitMinutes) * time.Minute)
 	canMerge := func(entries []*QueueEntry) bool {
-		return len(entries) >= cfg.MinEntriesToMerge || slices.ContainsFunc(entries, func(entry *QueueEntry) bool { return entry.CreatedUnix <= cutoff })
+		return s.batches() || len(entries) >= cfg.MinEntriesToMerge || slices.ContainsFunc(entries, func(entry *QueueEntry) bool { return entry.CreatedUnix <= cutoff })
 	}
 	if !canMerge(group) {
 		return false, nil
@@ -315,6 +319,9 @@ func (s *queueState) mergeReadyEntries(ctx context.Context, base string) (bool, 
 		err = pull_service.MergeQueuePullRequests(ctx, group)
 		message, declined = pull_service.HookDeclinedMessage(err)
 	}
+	if declined && s.batches() && len(group) > 1 {
+		return false, s.splitBatch(ctx, group)
+	}
 	if declined {
 		last := len(group) - 1
 		log.Warn("Merge queue push of %-v declined by a hook: %s", group[last].PullRequest, message)
@@ -334,6 +341,9 @@ func (s *queueState) mergeReadyEntries(ctx context.Context, base string) (bool, 
 }
 
 func (s *queueState) buildEntries(ctx context.Context, base string) error {
+	if s.batches() {
+		return s.buildBatches(ctx, base)
+	}
 	building, scheduled := 0, false
 	for _, entry := range s.entries {
 		if !entry.IsBuilt() {
@@ -372,7 +382,9 @@ func destroyGroup(ctx context.Context, repo *repo_model.Repository, doer *user_m
 	if err := git.RemoveRef(ctx, repo, entry.GroupRef); err != nil {
 		log.Error("RemoveRef %s: %v", entry.GroupRef, err)
 	}
-	notify_service.MergeGroupChanged(ctx, doer, repo, entry, api.HookMergeGroupDestroyed, reason)
+	if entry.ChecksStartedUnix != 0 {
+		notify_service.MergeGroupChanged(ctx, doer, repo, entry, api.HookMergeGroupDestroyed, reason)
+	}
 }
 
 func (s *queueState) removeEntries(ctx context.Context, reason issues_model.MergeQueueRemovalReason, entries ...*QueueEntry) error {
@@ -411,6 +423,9 @@ func removeEntry(ctx context.Context, repo *repo_model.Repository, entry *pull_m
 	}
 	if pr != nil {
 		notify_service.PullRequestMergeQueueChanged(ctx, doer, pr, api.HookIssueDequeued, reason)
+		if !pr.HasMerged && !pr.Issue.IsClosed {
+			pull_service.RefreshDequeued(ctx, pr)
+		}
 	}
 	if reason == issues_model.MergeQueueRemovedMerged {
 		repo_service.DeleteBranchAfterMergeIfNeeded(ctx, doer, repo, pr, &entry.DeleteBranchAfterMerge)

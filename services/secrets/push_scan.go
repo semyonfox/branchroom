@@ -78,7 +78,7 @@ func scanPush(ctx context.Context, repo git.RepositoryFacade, env, newIDs, oldID
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	batch, err := git.NewBatchWithEnv(ctx, repo, env)
+	batch, err := git.NewBatch(ctx, repo, env)
 	if err != nil {
 		return nil, err
 	}

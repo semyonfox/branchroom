@@ -128,7 +128,6 @@ func runDump(ctx context.Context, cmd *cli.Command) error {
 		if exist, _ := util.IsExist(outFileName); exist {
 			fatal("Dump file %q exists", outFileName)
 		}
-		// created private rather than chmodded at the end, since it may hold restricted source
 		if outFile, err = os.OpenFile(outFileName, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600); err != nil {
 			fatal("Unable to create dump file %q: %v", outFileName, err)
 		}

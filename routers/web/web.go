@@ -1689,6 +1689,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware, limiter *common.R
 		m.Get("/compatibility", reqRepoAdmin, actions.Compatibility)
 		m.Post("/disable", reqRepoAdmin, actions.DisableWorkflowFile)
 		m.Post("/enable", reqRepoAdmin, actions.EnableWorkflowFile)
+		m.Post("/{action:(pin|unpin)}", reqRepoActionsWriter, actions.PinOrUnpinWorkflow)
 		m.Post("/run", reqRepoActionsWriter, actions.Run)
 		m.Get("/workflow-dispatch-inputs", reqRepoActionsWriter, actions.WorkflowDispatchInputs)
 		m.Post("/approve-all-checks", reqRepoActionsWriter, actions.ApproveAllChecks)

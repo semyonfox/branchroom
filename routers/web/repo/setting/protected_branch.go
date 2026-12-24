@@ -329,7 +329,7 @@ func SettingsProtectedBranchPost(ctx *context.Context) {
 		MinEntriesToMerge:            f.MergeQueueMinEntriesToMerge,
 		MaxEntriesToMerge:            f.MergeQueueMaxEntriesToMerge,
 		MinEntriesToMergeWaitMinutes: f.MergeQueueMinEntriesToMergeWaitMinutes,
-		GroupingStrategy:             util.Iif(f.MergeQueueGroupingStrategy == string(git_model.MergeQueueGroupingAllGreen), git_model.MergeQueueGroupingAllGreen, git_model.MergeQueueGroupingHeadGreen),
+		GroupingStrategy:             git_model.MergeQueueGroupingStrategy(f.MergeQueueGroupingStrategy),
 		CheckResponseTimeoutMinutes:  f.MergeQueueCheckResponseTimeoutMinutes,
 	}, ctx.Repo.Repository.MustGetUnit(ctx, unit.TypePullRequests).PullRequestsConfig()); err != nil {
 		errKey := util.Iif(errors.Is(err, git_model.ErrMergeQueueMethodNotAllowed), "repo.settings.merge_queue.merge_method_not_allowed", "repo.settings.merge_queue.invalid_settings")

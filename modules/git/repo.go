@@ -300,7 +300,7 @@ func (repo *Repository) CatFileBatch() (_ CatFileBatch, closeFunc func(), err er
 
 	// if no cached batcher, make a new managed one, and cache it
 	if repo.catFileBatchCloser == nil {
-		repo.catFileBatchCloser, err = NewBatch(repo.catFileBatchCtx, repo)
+		repo.catFileBatchCloser, err = NewBatch(repo.catFileBatchCtx, repo, nil)
 		if err != nil {
 			repo.catFileBatchCloser = nil // otherwise it is "interface(nil)" and will cause wrong logic
 			return nil, nil, err
@@ -318,7 +318,7 @@ func (repo *Repository) CatFileBatch() (_ CatFileBatch, closeFunc func(), err er
 	}
 
 	// return a temp one (won't be cached or shared)
-	tempBatch, err := NewBatch(repo.catFileBatchCtx, repo)
+	tempBatch, err := NewBatch(repo.catFileBatchCtx, repo, nil)
 	if err != nil {
 		return nil, nil, err
 	}

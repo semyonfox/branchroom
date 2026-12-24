@@ -87,6 +87,7 @@ type MergeQueueGroupingStrategy string
 const (
 	MergeQueueGroupingAllGreen  MergeQueueGroupingStrategy = "ALLGREEN"
 	MergeQueueGroupingHeadGreen MergeQueueGroupingStrategy = "HEADGREEN"
+	MergeQueueGroupingBatch     MergeQueueGroupingStrategy = "BATCH"
 )
 
 type MergeQueueConfig struct {
@@ -146,7 +147,7 @@ func (protectBranch *ProtectedBranch) SetMergeQueue(require bool, cfg MergeQueue
 		return util.NewInvalidArgumentErrorf("merge queue wait time must be between 0 and 360 minutes")
 	case outOfRange(cfg.CheckResponseTimeoutMinutes, 1, 360):
 		return util.NewInvalidArgumentErrorf("merge queue check timeout must be between 1 and 360 minutes")
-	case cfg.GroupingStrategy != MergeQueueGroupingAllGreen && cfg.GroupingStrategy != MergeQueueGroupingHeadGreen:
+	case !slices.Contains([]MergeQueueGroupingStrategy{MergeQueueGroupingAllGreen, MergeQueueGroupingHeadGreen, MergeQueueGroupingBatch}, cfg.GroupingStrategy):
 		return util.NewInvalidArgumentErrorf("merge queue grouping strategy %q is not supported", cfg.GroupingStrategy)
 	}
 	protectBranch.RequireMergeQueue, protectBranch.MergeQueue = require, cfg

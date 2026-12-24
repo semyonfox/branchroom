@@ -19,6 +19,7 @@ func initActionsTasks() {
 	registerStopEndlessTasks()
 	registerCancelAbandonedJobs()
 	registerScheduleTasks()
+	registerMissingPullRuns()
 	registerActionsCleanup()
 	registerCleanupActionRuns()
 }
@@ -63,6 +64,16 @@ func registerScheduleTasks() {
 	}, func(ctx context.Context, _ *user_model.User, _ *BaseConfig) error {
 		// Call the function to start schedule tasks and pass the context.
 		return actions_service.StartScheduleTasks(ctx)
+	})
+}
+
+func registerMissingPullRuns() {
+	RegisterTaskFatal("start_missing_pull_runs", &BaseConfig{
+		Enabled:    true,
+		RunAtStart: true,
+		Schedule:   "@every 10m",
+	}, func(ctx context.Context, _ *user_model.User, _ *BaseConfig) error {
+		return actions_service.StartMissingPullRuns(ctx)
 	})
 }
 

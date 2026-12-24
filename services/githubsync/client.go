@@ -18,6 +18,7 @@ import (
 
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/modules/egress"
+	"gitea.dev/modules/egress/policy"
 	"gitea.dev/modules/secret"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/timeutil"
@@ -127,7 +128,7 @@ func (t *politeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 
 func newClient(token string) (*github.Client, error) {
 	// the migration egress policy applies blocked hosts and the allow list on every connection
-	transport := &politeTransport{next: egress.NewMigrationPolicy().NewHTTPTransport()}
+	transport := &politeTransport{next: egress.NewMigrationPolicy().WrapTransport(policy.DefaultHTTPTransport())}
 	httpClient := &http.Client{Transport: transport, Timeout: time.Minute}
 	return github.NewClient(github.WithHTTPClient(httpClient), github.WithAuthToken(token), github.WithEnterpriseURLs(APIBaseURL, APIBaseURL))
 }

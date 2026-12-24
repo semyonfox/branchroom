@@ -42,6 +42,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	pull_service.AddPullRequestToCheckQueue = func(int64) {}
 	unittest.MainTest(m)
 }
 
@@ -346,4 +347,92 @@ func TestDequeueByActionsUser(t *testing.T) {
 	pr.Issue.PosterID = user_model.ActionsUserID // opened by another job
 	require.NoError(t, db.Insert(t.Context(), &pull_model.MergeQueueEntry{RepoID: pr.BaseRepoID, BaseBranch: pr.BaseBranch, PullID: pr.ID, EnqueuerID: 2}))
 	require.ErrorIs(t, Dequeue(t.Context(), user_model.NewActionsUser(), access_model.Permission{}, pr), util.ErrPermissionDenied)
+}
+
+func queueBatch(t *testing.T, size int) *queueState {
+	t.Helper()
+	const branch = "queue-batch"
+	rule, template, _ := prepareQueuePulls(t, branch, 1)
+	ctx, repo := t.Context(), rule.Repo
+	rule.MergeQueue.GroupingStrategy, rule.MergeQueue.MaxEntriesToMerge = git_model.MergeQueueGroupingBatch, size
+	rule.EnableStatusCheck = true
+	_, err := db.GetEngine(ctx).ID(rule.ID).AllCols().Update(rule)
+	require.NoError(t, err)
+	require.NoError(t, git.CreateBranch(ctx, repo, branch, repo.DefaultBranch))
+	t.Cleanup(func() { _ = git.RemoveRef(context.Background(), repo, git.BranchPrefix+branch) })
+	require.NoError(t, template.LoadIssue(ctx))
+	for i := range size {
+		issue := &issues_model.Issue{RepoID: repo.ID, Index: int64(900 + i), PosterID: template.Issue.PosterID, Title: fmt.Sprintf("batch %d", i), IsPull: true}
+		require.NoError(t, db.Insert(ctx, issue))
+		pr := &issues_model.PullRequest{
+			IssueID: issue.ID, Index: issue.Index, HeadRepoID: repo.ID, BaseRepoID: repo.ID, BaseRepo: repo, HeadBranch: fmt.Sprintf("batch-%d", i),
+			BaseBranch: branch, Status: issues_model.PullRequestStatusMergeable,
+		}
+		require.NoError(t, db.Insert(ctx, pr))
+		ref := pr.GetGitHeadRefName()
+		require.NoError(t, git.ForceFastImport(ctx, repo, []git.FastImportCommand{{
+			Ref: ref, From: git.BranchPrefix + branch, Files: []git.FastImportFile{{Path: fmt.Sprintf("batch/%d", i), Content: "x"}},
+		}}))
+		t.Cleanup(func() { _ = git.RemoveRef(context.Background(), repo, ref) })
+		head, err := git.GetFullCommitID(ctx, repo, ref)
+		require.NoError(t, err)
+		require.NoError(t, git.UpdateRef(ctx, repo, git.BranchPrefix+pr.HeadBranch, head))
+		t.Cleanup(func() { _ = git.RemoveRef(context.Background(), repo, git.BranchPrefix+pr.HeadBranch) })
+		require.NoError(t, db.Insert(ctx, &git_model.Branch{RepoID: repo.ID, Name: pr.HeadBranch, CommitID: head, PusherID: repo.OwnerID}))
+		enqueuePull(t, pr, false)
+	}
+	return &queueState{repo: repo, branch: branch}
+}
+
+// TestProcessQueueBatch lands eight pull requests with one broken one at each position, a check fails when its commit contains the broken one
+func TestProcessQueueBatch(t *testing.T) {
+	defer test.MockVariableValue(&setting.Repository.PullRequest.DefaultDeleteBranchAfterMerge, false)()
+	const size = 8
+	for _, broken := range []int{-1, 0, 3, 4, 7} {
+		t.Run(fmt.Sprintf("broken %d", broken), func(t *testing.T) {
+			clock := time.Now()
+			defer timeutil.MockSet(clock)()
+			state := queueBatch(t, size)
+			ctx, repo := t.Context(), state.repo
+			defer setPreReceiveHook(t, repo, "exit 0")()
+			runs := 0
+			for {
+				clock = clock.Add(time.Minute)
+				timeutil.MockSet(clock)
+				require.NoError(t, processQueue(ctx, repo.ID, state.branch))
+				entries, err := GetQueue(ctx, repo, state.branch)
+				require.NoError(t, err)
+				if len(entries) == 0 {
+					break
+				}
+				for _, entry := range entries {
+					if entry.State != pull_model.MergeQueueStateAwaitingChecks || !hasChecks(entry) || entry.ChecksStartedUnix != timeutil.TimeStampNow() {
+						continue
+					}
+					runs++
+					require.LessOrEqual(t, runs, 2*size, "the queue keeps testing")
+					status := commitstatus.CommitStatusSuccess
+					if _, err := git.GetFullCommitID(ctx, repo, fmt.Sprintf("%s:batch/%d", entry.GroupHeadSHA, broken)); err == nil {
+						status = commitstatus.CommitStatusFailure
+					}
+					setQueueCheck(t, entry, status)
+					var reported git_model.CommitStatus
+					_, err := db.GetEngine(ctx).Where("sha = ?", entry.GroupHeadSHA).Desc("id").Get(&reported)
+					require.NoError(t, err)
+					reported.CreatedUnix = timeutil.TimeStampNow() // xorm doesn't see the mocked clock
+					_, err = db.GetEngine(ctx).ID(reported.ID).NoAutoTime().Cols("created_unix").Update(&reported)
+					require.NoError(t, err)
+				}
+			}
+			for i := range size {
+				pr := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{HeadBranch: fmt.Sprintf("batch-%d", i), BaseBranch: state.branch})
+				assert.Equal(t, i != broken, pr.HasMerged, "pull request %d", i)
+			}
+			if broken < 0 {
+				assert.Equal(t, 1, runs)
+			} else {
+				assert.LessOrEqual(t, runs, 6)
+			}
+		})
+	}
 }

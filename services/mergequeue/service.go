@@ -40,7 +40,7 @@ func Enqueue(ctx context.Context, doer *user_model.User, pr *issues_model.PullRe
 		DeleteBranchAfterMerge: deleteBranchAfterMerge,
 	}
 	added := true
-	err = globallock.LockAndDo(ctx, pull_model.MergeQueueLockKey(pr.BaseRepoID, pr.BaseBranch), func(ctx context.Context) error {
+	err = withEnqueueLock(ctx, pr, jump, func(ctx context.Context) error {
 		release, err := pull_service.LockPullTarget(ctx, pr)
 		if err != nil {
 			return err

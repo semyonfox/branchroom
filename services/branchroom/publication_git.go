@@ -151,7 +151,7 @@ func validatePublicationChanges(ctx context.Context, restricted gitrepo.Reposito
 	}
 	ctx, cancel := context.WithTimeout(ctx, publicationGitTimeout)
 	defer cancel()
-	batch, err := git.NewBatch(ctx, restricted)
+	batch, err := git.NewBatch(ctx, restricted, nil)
 	if err != nil {
 		return err
 	}
