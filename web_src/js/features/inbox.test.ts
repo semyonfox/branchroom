@@ -4,7 +4,7 @@ test('bulk actions require a selection and closing requires a reason', () => {
   document.body.innerHTML = `<form class="forge-inbox-form">
     <div class="forge-inbox-bulk tw-hidden">
       <button name="action" value="done" disabled data-palette-action="Mark done">Done</button>
-      <button name="action" value="close" disabled data-palette-action="Close">Close</button>
+      <button name="action" value="close" disabled>Close</button>
       <select name="reason"><option value="">Choose</option><option value="duplicate">Duplicate</option></select>
     </div>
     <article class="forge-inbox-row"><input type="checkbox" name="items" value="1"></article>

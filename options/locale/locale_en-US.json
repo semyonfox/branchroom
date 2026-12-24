@@ -82,6 +82,8 @@
   "forge.palette.your_settings": "Your settings",
   "forge.palette.settings_detail": "Profile, keys, tokens and appearance",
   "forge.palette.repo_settings": "Repository settings",
+  "forge.palette.org_settings": "Organization settings",
+  "forge.palette.page": "On this page",
   "planning.title": "Planning",
   "planning.detail": "Issues and milestones across repositories",
   "planning.repo_hint": "owner/name",

@@ -2,7 +2,8 @@ import '../css/index.css';
 import {initInbox} from './features/inbox.ts';
 import {initInboxQueue} from './features/inbox-queue.ts';
 import {initBranchroom} from './features/branchroom.ts';
-import {rememberRepo} from './features/palette-pages.ts';
+import {followControlLink} from './features/palette-controls.ts';
+import {forgetPages, rememberRepo} from './features/palette-pages.ts';
 import {localUserSettings, paletteRecentKey} from './modules/user-settings.ts';
 
 import {initDashboardRepoList} from './features/dashboard.ts';
@@ -201,6 +202,8 @@ window.config.frontendInited = true;
 // e.g.: expand hidden comments or load incomplete diff files
 initAsyncHashChangeListeners();
 
+if (window.location.hash.startsWith('#go=')) followControlLink();
+
 const paletteTrigger = document.querySelector<HTMLFormElement>('#forge-palette-trigger');
 if (paletteTrigger) {
   const triggerInput = paletteTrigger.querySelector<HTMLInputElement>('input')!;
@@ -224,6 +227,7 @@ if (paletteTrigger) {
   document.addEventListener('keydown', (event) => {
     if (event.key.toLowerCase() === 'k' && (event.ctrlKey || event.metaKey) && !event.altKey && !event.isComposing) {
       event.preventDefault();
+      triggerInput.focus(); // keeps what is typed while the palette loads
       openPalette();
     }
   }, {capture: true});
@@ -244,6 +248,7 @@ if (paletteTrigger) {
         if (target instanceof Element && target.closest('a')?.getAttribute('href') === `${window.config.appSubUrl}/user/logout`) {
           try {
             localUserSettings.remove(recentKey);
+            forgetPages();
           } catch { /* storage can be disabled */ }
         }
       }, {capture: true});

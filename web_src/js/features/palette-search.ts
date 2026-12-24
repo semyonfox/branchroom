@@ -3,6 +3,7 @@ export type PaletteText = {
   detail?: string;
   keywords?: string; // other words people use for it, never shown
   found?: boolean; // by the server, which also matches descriptions and comments the label doesn't show
+  secondary?: boolean; // a row or button of a page, which comes after a page that fits as well
 };
 export type Ranked<T> = {item: T, score: number};
 
@@ -175,6 +176,7 @@ export function searchPalette<T extends PaletteText>(items: T[], query: string):
     else if (label.startsWith(text)) score += 0.15;
     else if (label.includes(text)) score += 0.07;
     score -= Math.min(length, 20) / 1000; // of two equal matches the shorter name is meant
+    if (item.secondary) score -= 0.05;
     if (item.found) score = Math.max(score, 0.5);
     return {item, score, fit, index};
   }).sort((a, b) => b.score - a.score || a.index - b.index);

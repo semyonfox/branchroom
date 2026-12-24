@@ -33,7 +33,7 @@ const pages: Record<string, string> = {
   '/wiki': 'documentation docs pages',
   '/packages': 'registry container docker images npm libraries',
   '/projects': 'board boards kanban columns',
-  '/activity': 'statistics stats contributors insights graphs history commits',
+  '/activity': 'who works on this people members maintainers owner statistics stats contributors insights graphs history commits',
   '/-/private': 'private secret hidden branch folder security fix embargo',
   '/settings': 'rename name description visibility public private delete transfer archive general',
   '/settings/collaboration': 'invite add people members teams access permissions share give',

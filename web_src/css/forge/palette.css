@@ -116,3 +116,20 @@
 .forge-palette-option[aria-selected="true"] > span > small {
   color: var(--color-text-light);
 }
+
+.forge-palette-found {
+  animation: forge-palette-found 2s;
+}
+
+@keyframes forge-palette-found {
+  0%,
+  70% {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 4px;
+  }
+
+  100% {
+    outline: 2px solid transparent;
+    outline-offset: 4px;
+  }
+}

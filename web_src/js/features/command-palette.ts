@@ -1,24 +1,29 @@
-import {GET} from '../modules/fetch.ts';
 import {localUserSettings, paletteRecentKey} from '../modules/user-settings.ts';
+import {sleep} from '../utils.ts';
 import {pathEscapeSegments} from '../utils/url.ts';
+import {goToControl, pageControls} from './palette-controls.ts';
 import {fileKeywords, pageKeywords} from './palette-keywords.ts';
-import {menuPages, paletteRepo, settingsPages} from './palette-pages.ts';
+import {controlsOn, menuPages, pagesWithControls, paletteRepo, settingsPages} from './palette-pages.ts';
+import {isRecord, readAllIssues, readIssues, readJSON, readRepositories} from './palette-results.ts';
 import {searchPalette} from './palette-search.ts';
+import type {PaletteControl} from './palette-controls.ts';
 import type {PalettePage} from './palette-pages.ts';
 
-type Section = 'recent' | 'repositories' | 'files' | 'issues' | 'elsewhere' | 'commands' | 'wider';
+type Section = 'recent' | 'page' | 'repositories' | 'files' | 'issues' | 'elsewhere' | 'commands' | 'wider';
 export type PaletteResult = {
   label: string;
   section: Section;
   detail?: string;
   keywords?: string;
   found?: boolean; // by the server, which also matches descriptions and comments the label doesn't show
+  secondary?: boolean;
   url?: string;
   key?: string;
   action?: HTMLElement;
+  control?: PaletteControl;
 };
 
-const sections: Section[] = ['recent', 'repositories', 'files', 'issues', 'elsewhere', 'commands'];
+const sections: Section[] = ['recent', 'page', 'repositories', 'files', 'issues', 'elsewhere', 'commands'];
 
 // the best match decides which section comes first. without a query the sections keep their order
 export function groupPaletteResults(items: PaletteResult[], query: string): {groups: [Section, PaletteResult[]][], closest: PaletteResult[]} {
@@ -33,16 +38,6 @@ export function groupPaletteResults(items: PaletteResult[], query: string): {gro
 }
 
 let open: ((query: string) => void) | undefined;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
-
-async function readJSON(url: string, signal: AbortSignal): Promise<unknown> {
-  const response = await GET(url, {signal});
-  if (!response.ok) throw new Error(`Search failed: ${response.status}`);
-  return response.json();
-}
 
 function createPalette() {
   const dialog = document.querySelector<HTMLDialogElement>('#forge-palette')!;
@@ -92,8 +87,10 @@ function createPalette() {
   let files: PaletteResult[] | undefined;
   let latest: Promise<PaletteResult[]> | undefined;
   let pages: PalettePage[] = [];
-  let pagesLoaded = false;
+  let pagesLoading: Promise<void> | undefined;
+  let onPage: PaletteResult[] | undefined;
   let loading = false;
+  let answered = false; // the searches are back, only other pages may still be read
   let openFirst = false; // Enter was pressed before the results were there
   let failed = false;
   let fits = false; // something matches, and isn't only close
@@ -120,6 +117,8 @@ function createPalette() {
     }
     for (const item of items) item.keywords ??= item.url && pageKeywords(item.url);
     if (!query) return items;
+    onPage ??= pageControls(document).filter(({el}) => !el.closest('[data-palette-action]')).map((control) => ({section: 'page', label: control.label, detail: control.under || undefined, control, secondary: true}));
+    items.push(...onPage);
     const known = new Set(items.map((item) => item.url));
     for (const page of [...(repo?.pages ?? []), ...menuPages(), ...pages]) {
       if (known.has(page.url)) continue;
@@ -173,11 +172,14 @@ function createPalette() {
     const result = visible[index];
     if (!result) return;
     dialog.close();
-    if (result.action) result.action.click();
+    if (result.control) goToControl(result.control);
+    else if (result.action?.matches('[type="submit"]')) result.action.focus();
+    else if (result.action) result.action.click();
     else if (result.url) window.location.assign(result.url);
   }
 
   function render() {
+    const chosen = selected > 0 ? visible[selected] : undefined; // stays chosen when more results arrive
     list.replaceChildren();
     visible = [];
     const {groups, closest} = groupPaletteResults([...recents(), ...commands(), ...results], input.value);
@@ -224,64 +226,49 @@ function createPalette() {
       list.append(group);
     }
     status.textContent = failed ? text('error') : loading ? text('loading') : fits || !input.value.trim() ? '' : text('empty');
-    select(0);
-  }
-
-  function readRepositories(data: unknown): PaletteResult[] {
-    if (!isRecord(data) || !Array.isArray(data.data)) throw new Error('Invalid repositories');
-    // the web search wraps each repository, the API search does not
-    const repos = data.data.filter(isRecord).map((item) => isRecord(item.repository) ? item.repository : item);
-    repos.sort((a, b) => Number(a.fork === true) - Number(b.fork === true)); // a fork has the same name as what it was forked from
-    return repos.flatMap((repo): PaletteResult[] => {
-      if (typeof repo.full_name !== 'string') return [];
-      const description = typeof repo.description === 'string' ? repo.description : '';
-      return [{section: 'repositories', label: repo.full_name, detail: description || undefined, url: `${window.config.appSubUrl}/${repo.full_name}`}];
-    });
-  }
-
-  function readIssues(data: unknown): PaletteResult[] {
-    if (!Array.isArray(data)) throw new Error('Invalid issues');
-    return data.filter(isRecord).flatMap((item): PaletteResult[] => {
-      if (typeof item.number !== 'number' || typeof item.title !== 'string') return [];
-      return [{section: 'issues', label: `#${item.number} ${item.title}`, url: `${repoLink}/${item.pull_request ? 'pulls' : 'issues'}/${item.number}`}];
-    });
-  }
-
-  function readAllIssues(data: unknown): PaletteResult[] {
-    if (!Array.isArray(data)) throw new Error('Invalid issues');
-    return data.filter(isRecord).flatMap((item): PaletteResult[] => {
-      if (typeof item.number !== 'number' || typeof item.title !== 'string' || !isRecord(item.repository)) return [];
-      const repo = item.repository.full_name;
-      if (typeof repo !== 'string' || repo === scope.textContent) return []; // this repository has its own section
-      return [{section: 'elsewhere', label: `#${item.number} ${item.title}`, detail: repo, url: `${window.config.appSubUrl}/${repo}/${item.pull_request ? 'pulls' : 'issues'}/${item.number}`}];
-    });
+    const again = chosen ? visible.findIndex((item) => item.label === chosen.label && item.url === chosen.url && item.control === chosen.control) : 0;
+    select(again > 0 ? again : fits || !closest.length ? 0 : -1); // Enter shouldn't open something that only looks similar
   }
 
   // the server only finds the exact words, so the latest of everything is also matched here
   async function loadLatest(): Promise<PaletteResult[]> {
     const lists: [string, (data: unknown) => PaletteResult[]][] = [
       [`${repoSearchURL}?sort=updated&order=desc&limit=50${signedIn ? `&priority_owner_id=${userID}` : ''}`, readRepositories],
-      [`${allIssuesURL}?state=open&limit=50`, readAllIssues],
+      [`${allIssuesURL}?state=open&limit=50`, (data) => readAllIssues(data, scope.textContent)],
     ];
-    if (repoLink) lists.push([`${issueSearchURL}?state=all&type=all&limit=50`, readIssues]);
+    if (repoLink) lists.push([`${issueSearchURL}?state=all&type=all&limit=50`, (data) => readIssues(data, repoLink)]);
     const {signal} = new AbortController(); // outlives the query it started with
     const loaded = await Promise.allSettled(lists.map(async ([url, read]) => read(await readJSON(url, signal))));
     return loaded.flatMap((list) => list.status === 'fulfilled' ? list.value : []);
   }
 
-  async function loadPages() {
-    if (pagesLoaded || !userID) return;
-    pagesLoaded = true;
+  async function loadPages(user: string) {
     const base = window.config.appSubUrl;
-    const admin = document.querySelector(`a[href="${CSS.escape(`${base}/-/admin`)}"]`);
+    const admin = document.querySelector(`#navbar a[href="${CSS.escape(`${base}/-/admin`)}"]`);
+    // people can write links too, so only one that is exactly this page is read
+    const org = Array.from(document.querySelectorAll('.page-content a[href$="/settings"]')).find((link) => {
+      const href = link.getAttribute('href')!;
+      return !link.closest('.markup') && href.startsWith(`${base}/org/`) && /^\w[\w.-]*\/settings$/.test(href.slice(base.length + 5));
+    });
     // some pages have the same name in each menu, the nearest one comes first
     const menus: [string, string][] = [];
     if (repo?.pages.some((page) => page.url === `${repoLink}/settings`)) menus.push([`${repoLink}/settings`, text('repo-settings')]);
+    if (org) menus.push([org.getAttribute('href')!, text('org-settings')]);
     menus.push([`${base}/user/settings`, text('settings')]);
     if (admin) menus.push([`${base}/-/admin`, admin.textContent.trim()]);
-    const loaded = await Promise.allSettled(menus.map(([url, detail]) => settingsPages(url, userID, detail)));
-    pages = loaded.flatMap((menu) => menu.status === 'fulfilled' ? menu.value : []);
+    const loaded = await Promise.allSettled(menus.map(([url, detail]) => settingsPages(url, user, detail)));
+    const settings = loaded.flatMap((menu) => menu.status === 'fulfilled' ? menu.value : []);
+    pages = settings;
     if (dialog.open && input.value.trim()) render();
+    const queue = pagesWithControls(settings, repo);
+    const found: PalettePage[][] = queue.map(() => []);
+    const next = queue.entries();
+    await Promise.all(Array.from({length: 4}, async () => {
+      for (const [index, page] of next) {
+        found[index] = await controlsOn(page, user);
+        pages = [...settings, ...found.flat()];
+      }
+    }));
   }
 
   // the last repository may be gone by now, which is no reason to report an error here
@@ -293,6 +280,9 @@ function createPalette() {
       return [];
     }
   }
+
+  // nothing that is still being read could fit better
+  const isSure = () => answered && fits && visible[0].label.toLowerCase().includes(input.value.trim().toLowerCase());
 
   async function search(query: string) {
     controller = new AbortController();
@@ -315,35 +305,44 @@ function createPalette() {
     }));
     if (repoLink) tasks.push(inRepository(async () => {
       const data = await readJSON(`${issueSearchURL}?q=${encoded}&state=all&type=all&limit=6`, signal);
-      return readIssues(data).map((item) => ({...item, found: true}));
+      return readIssues(data, repoLink).map((item) => ({...item, found: true}));
     }));
     tasks.push((async () => {
       const data = await readJSON(`${allIssuesURL}?q=${encoded}&state=all&limit=10`, signal);
-      return readAllIssues(data).map((item) => ({...item, found: true}));
+      return readAllIssues(data, scope.textContent).map((item) => ({...item, found: true}));
     })());
     latest ??= loadLatest();
+    if (userID) pagesLoading ??= loadPages(userID);
     const [near, ...responses] = await Promise.allSettled([latest, ...tasks]);
     if (signal.aborted) return;
     const found = responses.flatMap((response) => response.status === 'fulfilled' ? response.value : []);
     const known = new Set(found.map((item) => item.url));
     results = [...found, ...(near.status === 'fulfilled' ? near.value : []).filter((item) => !known.has(item.url))];
     failed = responses.some((response) => response.status === 'rejected');
+    answered = true;
+    render();
+    if (openFirst && isSure()) return choose(0);
+    await Promise.race([pagesLoading, sleep(2000)]);
+    if (signal.aborted) return;
     loading = false;
     render();
-    if (openFirst && fits) choose(0);
+    if (openFirst && fits) return choose(0);
+    await pagesLoading;
+    if (!signal.aborted) render();
   }
 
   function updateSearch() {
     clearTimeout(timer);
     controller?.abort();
     results = [];
+    selected = 0;
     failed = false;
     openFirst = false;
+    answered = false;
     const query = input.value.trim();
     loading = Boolean(query);
     render();
     if (!query) return;
-    loadPages();
     timer = setTimeout(() => search(query), 180);
   }
   input.addEventListener('input', updateSearch);
@@ -356,16 +355,16 @@ function createPalette() {
       event.preventDefault();
       if (!visible.length) return;
       const direction = event.key === 'ArrowUp' || (event.key === 'Tab' && event.shiftKey) ? -1 : 1;
-      let index = (selected + direction + visible.length) % visible.length;
+      let index = selected < 0 && direction < 0 ? visible.length - 1 : (selected + direction + visible.length) % visible.length;
       if (event.key === 'Tab') {
-        while (index !== selected && visible[index].section === visible[selected].section) index = (index + direction + visible.length) % visible.length;
+        while (index !== selected && visible[index].section === visible[selected]?.section) index = (index + direction + visible.length) % visible.length;
       }
       openFirst = false;
       select(index);
       input.focus();
     } else if (event.key === 'Enter') {
       event.preventDefault();
-      if (loading && !selected) openFirst = true;
+      if (loading && selected < 1 && !isSure()) openFirst = true;
       else choose(selected);
     }
     event.stopPropagation();
@@ -383,6 +382,7 @@ function createPalette() {
     if (dialog.open) return;
     input.value = query;
     results = [];
+    onPage = undefined; // the page may have changed since
     loading = false;
     failed = false;
     dialog.showModal();

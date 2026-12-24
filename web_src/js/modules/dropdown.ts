@@ -460,6 +460,16 @@ export function initDropdown(el: HTMLElement, opts?: DropdownOptions): Dropdown 
   return dropdown;
 }
 
+// opens the menu with this item ready for Enter
+export function showDropdownItem(item: HTMLElement) {
+  const el = item.parentElement!.closest<HTMLElement>('.ui.dropdown')!;
+  const dropdown = initDropdown(el);
+  dropdown.show();
+  if (dropdown.trigger) return item.focus();
+  el.classList.add('keyboard-nav');
+  dropdown.highlight(item);
+}
+
 // At the moment, "label dropdown items" use scopes, a sample case is:
 // * a-label
 // * divider
