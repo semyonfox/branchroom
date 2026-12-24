@@ -222,6 +222,10 @@ func (s *Service) FetchTask(
 			log.Debug("task pick throttled for runner %q (id %d); it will retry on its next poll", freshRunner.Name, freshRunner.ID)
 		} else if ok {
 			task = t
+			if freshRunner.RepoID == 0 {
+				// finishing this job only wakes runners if its own repository still has work
+				latestVersion = tasksVersion
+			}
 		}
 	}
 	res := &runnerv1.FetchTaskResponse{

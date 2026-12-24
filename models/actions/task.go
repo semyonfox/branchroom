@@ -277,6 +277,13 @@ func CreateTaskForRunner(ctx context.Context, runner *ActionRunner) (task *Actio
 			return nil, cancelledJobs, err
 		}
 
+		if len(jobs) == 0 {
+			return nil, cancelledJobs, nil
+		}
+		last := jobs[len(jobs)-1]
+		if err := preferOtherRepository(ctx, runner, jobs); err != nil {
+			return nil, cancelledJobs, err
+		}
 		for _, v := range jobs {
 			if !runner.matchesRunsOnLabels(v.RunsOnGroup, v.RunsOn) { // groupCond already matched the group
 				continue
@@ -295,7 +302,6 @@ func CreateTaskForRunner(ctx context.Context, runner *ActionRunner) (task *Actio
 		if len(jobs) < pickTaskBatchSize {
 			return nil, cancelledJobs, nil
 		}
-		last := jobs[len(jobs)-1]
 		cursorAttemptID, cursorID = last.RunAttemptID, last.ID
 	}
 }

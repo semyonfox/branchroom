@@ -4,6 +4,7 @@
 package runner
 
 import (
+	"context"
 	"errors"
 	"net/http/httptest"
 	"testing"
@@ -11,6 +12,11 @@ import (
 	runnerv1 "gitea.dev/actionslib/runner/v1"
 	"gitea.dev/actionslib/runner/v1/runnerv1connect"
 	actions_model "gitea.dev/models/actions"
+	"gitea.dev/models/db"
+	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unittest"
+	"gitea.dev/modules/test"
+	actions_service "gitea.dev/services/actions"
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
@@ -73,4 +79,38 @@ func TestApplyDeclareRequestToRunnerUnchangedCapabilityOmitsColumn(t *testing.T)
 	cols := applyDeclareRequestToRunner(runner, req)
 	assert.Equal(t, []string{"agent_labels", "version"}, cols)
 	assert.True(t, runner.HasCancellingSupport)
+}
+
+func TestMain(m *testing.M) {
+	unittest.MainTest(m)
+}
+
+func TestSharedRunnerFetchTask(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	defer test.MockVariableValue(&actions_service.EmitJobsIfReadyByRun, func(int64) error { return nil })()
+	runner := &actions_model.ActionRunner{UUID: "shared", Name: "shared", AgentLabels: []string{"probe"}}
+	ctx := context.WithValue(t.Context(), runnerCtxKey{}, runner)
+	require.NoError(t, db.Insert(ctx, runner))
+	service := &Service{}
+	const workflow = "on: workflow_dispatch\njobs: {check: {runs-on: probe, steps: [{run: echo done}]}}"
+	for _, repoID := range []int64{1, 1, 1, 3} {
+		repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: repoID})
+		run := &actions_model.ActionRun{RepoID: repoID, OwnerID: repo.OwnerID, WorkflowRepoID: repoID, TriggerUserID: 2, WorkflowID: "ci.yml", Ref: "refs/heads/main", EventPayload: "{}", TriggerEvent: "workflow_dispatch", CommitSHA: "c2d72f548424103f01ee1dc02889c1e2bff816b0"}
+		require.NoError(t, actions_service.PrepareRunAndInsert(ctx, []byte(workflow), run, nil))
+	}
+	var version int64
+	var order []int64
+	for range 4 {
+		resp, err := service.FetchTask(ctx, &runnerv1.FetchTaskRequest{TasksVersion: version})
+		require.NoError(t, err)
+		if resp.Task == nil {
+			break
+		}
+		version = resp.TasksVersion
+		task := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionTask{ID: resp.Task.Id})
+		order = append(order, task.RepoID)
+		_, err = service.UpdateTask(ctx, &runnerv1.UpdateTaskRequest{State: &runnerv1.TaskState{Id: task.ID, Result: runnerv1.Result_RESULT_SUCCESS}})
+		require.NoError(t, err)
+	}
+	assert.Equal(t, []int64{1, 3, 1, 1}, order)
 }

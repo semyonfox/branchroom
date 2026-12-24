@@ -6,6 +6,7 @@ package actions
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"gitea.dev/models/db"
 
@@ -49,7 +50,7 @@ func (opts JobQueueOptions) statusCond() builder.Cond {
 	}
 }
 
-// active jobs first by start time, then queued jobs in pickup order
+// active jobs first by start time, then queued jobs in run attempt order
 var jobQueueOrderBy = fmt.Sprintf(
 	"CASE WHEN `action_run_job`.status IN (%d, %d) THEN 0 ELSE 1 END ASC, CASE WHEN `action_run_job`.status IN (%d, %d) THEN `action_run_job`.started ELSE 0 END ASC, `action_run_job`.run_attempt_id ASC, `action_run_job`.id ASC",
 	StatusRunning, StatusCancelling, StatusRunning, StatusCancelling)
@@ -77,4 +78,24 @@ func FindJobQueueJobs(ctx context.Context, opts JobQueueOptions, page, pageSize 
 func JobQueueFilterRepoIDs(ctx context.Context, limit int) ([]int64, error) {
 	var ids []int64
 	return ids, JobQueueOptions{}.session(ctx).Distinct("`action_run_job`.repo_id").Limit(limit).Find(&ids)
+}
+
+// give another repository a turn within the current page, keeping attempt order in each repository
+func preferOtherRepository(ctx context.Context, runner *ActionRunner, jobs []*ActionRunJob) error {
+	if runner.RepoID != 0 || !slices.ContainsFunc(jobs, func(job *ActionRunJob) bool { return job.RepoID != jobs[0].RepoID }) {
+		return nil
+	}
+	var previous ActionTask
+	if _, err := db.GetEngine(ctx).Where("runner_id = ?", runner.ID).Desc("id").Cols("repo_id").Get(&previous); err != nil {
+		return err
+	}
+	i := slices.IndexFunc(jobs, func(job *ActionRunJob) bool {
+		return job.RepoID != previous.RepoID && runner.matchesRunsOnLabels(job.RunsOnGroup, job.RunsOn)
+	})
+	if i > 0 {
+		next := jobs[i]
+		copy(jobs[1:i+1], jobs[:i])
+		jobs[0] = next
+	}
+	return nil
 }
