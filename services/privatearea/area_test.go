@@ -141,3 +141,21 @@ func TestPrivateArea(t *testing.T) {
 	unittest.AssertNotExistsBean(t, &repo_model.Repository{ID: hidden.ID})
 	unittest.AssertNotExistsBean(t, &branchroom_model.Area{ID: area.ID})
 }
+
+func TestDeleteWithStaleAreaMapping(t *testing.T) {
+	unittest.PrepareTestEnv(t)
+	defer test.MockVariableValue(&setting.Branchroom.PrivateAreas, true)()
+	ctx := t.Context()
+	parent := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 3})
+	owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	area, err := Create(ctx, parent, owner, CreateOptions{Name: "first", People: []*user_model.User{owner}, Role: branchroom_model.AreaRoleRead})
+	require.NoError(t, err)
+	// the restored ID of a second area now belongs to an ordinary repository
+	scope := &branchroom_model.Scope{Kind: branchroom_model.ScopeKindRepository, RepoID: 1, Name: "second", State: branchroom_model.ScopeStateActive, OwnerType: branchroom_model.ScopeOwnerTypeUser, OwnerID: owner.ID, CreatedByID: owner.ID}
+	require.NoError(t, branchroom_model.InsertScope(ctx, scope))
+	require.NoError(t, db.Insert(ctx, &branchroom_model.Area{RepoID: parent.ID, ScopeID: scope.ID, HiddenRepoID: 1, Name: "second"}))
+	require.Error(t, repo_service.DeleteRepositoryDirectly(ctx, parent.ID))
+	for _, id := range []int64{parent.ID, area.HiddenRepoID, 1} {
+		unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: id})
+	}
+}
