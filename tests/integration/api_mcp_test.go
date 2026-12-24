@@ -261,6 +261,16 @@ func testMCPReadAndCommitWithoutClone(t *testing.T, _ *url.URL) {
 	assert.Contains(t, call("read_path", with(map[string]any{"path": "docs/notes.md", "ref": "agent/notes"})), "written by an agent")
 	assert.Contains(t, call("compare", with(map[string]any{"base": "master", "head": "agent/notes"})), "+written by an agent")
 
+	var entries []api.ContentsResponse
+	require.NoError(t, json.Unmarshal([]byte(call("read_path", with(map[string]any{"path": "docs", "ref": "agent/notes"}))), &entries))
+	require.Len(t, entries, 1)
+	textMissing, missing := callMCPTool(t, token, "commit_files", with(map[string]any{"branch": "agent/notes", "message": "update notes", "files": []map[string]any{{"operation": "update", "path": "docs/notes.md", "sha": entries[0].SHA}}}))
+	assert.True(t, missing)
+	if missing {
+		assert.Contains(t, textMissing, "content")
+	}
+	assert.Contains(t, call("read_path", with(map[string]any{"path": "docs/notes.md", "ref": "agent/notes"})), "written by an agent")
+
 	args := with(map[string]any{"head": "agent/notes", "base": "master", "title": "Add notes", "body": "Describe the workflow"})
 	reader := getUserToken(t, "user2", auth_model.AccessTokenScopeReadRepository)
 	text, failed := callMCPTool(t, reader, "create_pr", args)

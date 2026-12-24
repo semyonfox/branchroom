@@ -435,31 +435,7 @@ func newServer(c *client) *mcp.Server {
 		text, err := c.json(ctx, "GET", path+"/compare/"+util.PathEscapeSegments(a.Base+"..."+a.Head)+"?output=diff", nil)
 		return result(text, err)
 	})
-	mcp.AddTool(s, &mcp.Tool{Name: "commit_files", Description: "Commit text files."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
-		repository
-		Branch    string `json:"branch,omitempty"`
-		NewBranch string `json:"new_branch,omitempty"`
-		Message   string `json:"message"`
-		Files     []struct {
-			Operation string `json:"operation" jsonschema:"create,update,rename,delete"`
-			Path      string `json:"path"`
-			Content   string `json:"content,omitempty"`
-			SHA       string `json:"sha,omitempty"`
-			FromPath  string `json:"from_path,omitempty"`
-		} `json:"files"`
-	},
-	) (*mcp.CallToolResult, any, error) {
-		path, err := a.path()
-		if err != nil {
-			return result("", err)
-		}
-		opts := api.ChangeFilesOptions{FileOptions: api.FileOptions{Message: a.Message, BranchName: a.Branch, NewBranchName: a.NewBranch}}
-		for _, f := range a.Files {
-			opts.Files = append(opts.Files, &api.ChangeFileOperation{Operation: f.Operation, Path: f.Path, ContentBase64: base64.StdEncoding.EncodeToString([]byte(f.Content)), SHA: f.SHA, FromPath: f.FromPath})
-		}
-		text, err := c.json(ctx, "POST", path+"/contents", opts)
-		return result(text, err)
-	})
+	addCommitTool(s, c)
 	mcp.AddTool(s, &mcp.Tool{Name: "upload_attachment", Description: "Attach base64."}, func(ctx context.Context, _ *mcp.CallToolRequest, a struct {
 		pullInput
 		Name    string `json:"name"`
