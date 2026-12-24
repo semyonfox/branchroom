@@ -118,15 +118,20 @@ func (im *importer) updateReview(ctx context.Context, item *repo_model.GitHubSyn
 		if !edited {
 			return nil
 		}
-		if _, err := db.GetEngine(ctx).ID(review.ID).Cols("content").NoAutoTime().Update(&issues_model.Review{Content: body}); err != nil {
-			return err
-		}
-		if _, err := db.GetEngine(ctx).Where("review_id = ? AND type = ?", review.ID, issues_model.CommentTypeReview).Cols("content").NoAutoTime().Update(&issues_model.Comment{Content: body}); err != nil {
+		if err := setReviewText(ctx, review.ID, body); err != nil {
 			return err
 		}
 		item.Hash = contentHash(body)
 		return repo_model.UpdateGitHubSyncItem(ctx, item)
 	})
+}
+
+func setReviewText(ctx context.Context, id int64, body string) error {
+	if _, err := db.GetEngine(ctx).ID(id).Cols("content").NoAutoTime().Update(&issues_model.Review{Content: body}); err != nil {
+		return err
+	}
+	_, err := db.GetEngine(ctx).Where("review_id = ? AND type = ?", id, issues_model.CommentTypeReview).Cols("content").NoAutoTime().Update(&issues_model.Comment{Content: body})
+	return err
 }
 
 // migratedReview finds the copy an earlier migration made of a GitHub review, by its author and time

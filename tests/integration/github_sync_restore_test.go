@@ -81,6 +81,36 @@ func testGitHubSyncRestore(t *testing.T) {
 		assert.Equal(t, item.LocalID, found.LocalID, item.Kind)
 	}
 
+	// the restored rows predate the mapping, but GitHub still has the exported version
+	pull := importedPull(t, repo, 1)
+	old := timeutil.TimeStampNow().Add(-3 * 3600)
+	_, err := db.GetEngine(ctx).ID(pull.IssueID).Cols("name", "updated_unix").NoAutoTime().Update(&issues_model.Issue{Title: "Old title", UpdatedUnix: old})
+	require.NoError(t, err)
+	for _, item := range sent {
+		switch item.Kind {
+		case repo_model.GitHubItemComment, repo_model.GitHubItemCode:
+			_, err = db.GetEngine(ctx).ID(item.LocalID).Cols("content", "updated_unix").NoAutoTime().Update(&issues_model.Comment{Content: "Old comment", UpdatedUnix: old})
+		case repo_model.GitHubItemReview:
+			_, err = db.GetEngine(ctx).ID(item.LocalID).Cols("content", "updated_unix").NoAutoTime().Update(&issues_model.Review{Content: "Old review", UpdatedUnix: old})
+		}
+		require.NoError(t, err)
+	}
+	require.NoError(t, repo_model.UpdateGitHubSyncCols(ctx, before, "cursor", "local_cursor"))
+	require.Empty(t, runGitHubSync(t, repo).LastError)
+	assert.Equal(t, writes, f.writes)
+	assert.Equal(t, "Sent here", f.issues[1].Title)
+	assert.Equal(t, "Sent here", unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: pull.IssueID}).Title)
+	unittest.AssertCount(t, &issues_model.Comment{IssueID: pull.IssueID, Content: "Old comment"}, 0)
+	unittest.AssertCount(t, &issues_model.Review{IssueID: pull.IssueID, Content: "Same review"}, 1)
+
+	// a genuine local edit after the mapping still goes out
+	_, err = db.GetEngine(ctx).ID(pull.IssueID).Cols("name", "updated_unix").NoAutoTime().Update(&issues_model.Issue{Title: "After recovery", UpdatedUnix: timeutil.TimeStampNow().Add(1)})
+	require.NoError(t, err)
+	require.Empty(t, runGitHubSync(t, repo).LastError)
+	assert.Equal(t, "After recovery", f.issues[1].Title)
+	writes++
+	assert.Equal(t, writes, f.writes)
+
 	// number 2 was issued on both sites before the restored site next polled
 	before = runGitHubSync(t, repo)
 	before.PausedUntil = timeutil.TimeStampNow().Add(3600)

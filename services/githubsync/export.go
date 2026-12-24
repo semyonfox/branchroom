@@ -76,7 +76,7 @@ func (ex *exporter) run(ctx context.Context) error {
 				ex.problem("#%d: %v", issue.Index, err)
 				held = true // the cursor stays before it for the next run, everybody else's changes still go out
 			}
-			if cursor := min(issue.UpdatedUnix, now); !held && cursor > ex.s.LocalCursor { // an imported time may be ahead of this clock
+			if cursor := min(after, now); !held && cursor > ex.s.LocalCursor { // an imported time may be ahead of this clock
 				ex.s.LocalCursor = cursor
 				if err := repo_model.UpdateGitHubSyncCols(ctx, ex.s, "local_cursor"); err != nil {
 					return err
@@ -242,6 +242,14 @@ func (ex *exporter) updateIssue(ctx context.Context, issue *issues_model.Issue, 
 	}
 	text, _, _ := splitMarker(ex.s, gi.GetBody())
 	here, there := textOf(issue), issueText{title: util.TruncateRunes(gi.GetTitle(), 255), body: text, closed: gi.GetState() == "closed"}
+	// a locally closed issue is created open on GitHub until the second request succeeds
+	closing := !item.FromGitHub && here.closed && !there.closed && here.title == there.title && here.body == there.body
+	if issue.UpdatedUnix < item.CreatedUnix && !closing {
+		if !there.matches(item.Hash) {
+			return errRestored
+		}
+		return applyIssue(ctx, item, issue, gi, there, false)
+	}
 	local, remote, agreed := here.hashes(), there.hashes(), agreedHashes(item.Hash, here, there)
 	// a part that is the same here as before is GitHub's to change, the import brings it
 	changed := func(local, remote, agreed string) bool { return local != agreed && local != remote }
@@ -421,8 +429,17 @@ func (ex *exporter) exportComment(ctx context.Context, c *issues_model.Comment, 
 		}
 	}
 	hash := contentHash(c.Content)
-	if item != nil && item.RemoteID != 0 && item.Hash == hash {
-		return nil
+	if item != nil && item.RemoteID != 0 {
+		if item.Hash == hash {
+			return nil
+		}
+		if c.UpdatedUnix < item.CreatedUnix {
+			gc, _, err := ex.client.Issues.GetComment(ctx, ex.s.Owner, ex.s.Name, item.RemoteID)
+			if err != nil {
+				return classify(err)
+			}
+			return ex.restoreComment(ctx, item, c, gc.GetBody())
+		}
 	}
 	if c.OriginalAuthorID != 0 && (item == nil || item.RemoteID == 0) {
 		return nil

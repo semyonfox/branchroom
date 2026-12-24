@@ -6,6 +6,7 @@ package githubsync
 import (
 	"cmp"
 	"context"
+	"errors"
 
 	"gitea.dev/models/db"
 	issues_model "gitea.dev/models/issues"
@@ -92,4 +93,21 @@ func (im *importer) matchLocal(ctx context.Context, kind string, id int64, hash 
 		}
 		return comment.PosterID, nil
 	}
+}
+
+var errRestored = errors.New("the local copy predates its sync record and the GitHub version has also changed")
+
+// a local edit cannot predate the first export. Recover only the version the mapping confirms
+func (ex *exporter) restoreComment(ctx context.Context, item *repo_model.GitHubSyncItem, c *issues_model.Comment, rawBody string) error {
+	body, _, _ := splitMarker(ex.s, rawBody)
+	if contentHash(body) != item.Hash {
+		return errRestored
+	}
+	return db.WithTx(ctx, func(ctx context.Context) error {
+		if err := saveHistory(ctx, c.PosterID, c.IssueID, c.ID, c.Content, body); err != nil {
+			return err
+		}
+		_, err := db.GetEngine(ctx).ID(c.ID).Cols("content").NoAutoTime().Update(&issues_model.Comment{Content: body})
+		return err
+	})
 }

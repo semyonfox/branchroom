@@ -129,7 +129,7 @@ func (im *importer) importIssue(ctx context.Context, gi *github.Issue) error {
 		return err
 	}
 	if item.Hash != there.hash() {
-		if err := im.updateIssue(ctx, item, issue, gi, there); err != nil {
+		if err := applyIssue(ctx, item, issue, gi, there, im.s.Mode.WritesDiscussions()); err != nil {
 			return err
 		}
 	}
@@ -284,9 +284,9 @@ func (im *importer) createIssue(ctx context.Context, gi *github.Issue, body, has
 	return item, im.notify(ctx, issue, 0, issue.PosterID, body)
 }
 
-func (im *importer) updateIssue(ctx context.Context, item *repo_model.GitHubSyncItem, issue *issues_model.Issue, gi *github.Issue, there issueText) error {
+func applyIssue(ctx context.Context, item *repo_model.GitHubSyncItem, issue *issues_model.Issue, gi *github.Issue, there issueText, keepLocalEdits bool) error {
 	title, body, closed, closedAt := there.title, there.body, there.closed, closedUnix(gi)
-	if im.s.Mode.WritesDiscussions() {
+	if keepLocalEdits {
 		here := textOf(issue)
 		local, remote, agreed := here.hashes(), there.hashes(), agreedHashes(item.Hash, here, there)
 		// what only changed here stays, export sends it. When both changed the newer one wins and GitHub keeps its own edit history.

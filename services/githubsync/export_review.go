@@ -144,6 +144,19 @@ func (ex *exporter) updateReview(ctx context.Context, r *issues_model.Review, li
 	if item.FromGitHub || item.Hash == hash {
 		return nil
 	}
+	if r.UpdatedUnix < item.CreatedUnix {
+		gr, _, err := ex.client.PullRequests.GetReview(ctx, ex.s.Owner, ex.s.Name, int(parent.RemoteID), item.RemoteID)
+		if err != nil {
+			return classify(err)
+		}
+		body, _, _ := splitMarker(ex.s, gr.GetBody())
+		if contentHash(body) != item.Hash {
+			return errRestored
+		}
+		return db.WithTx(ctx, func(ctx context.Context) error {
+			return setReviewText(ctx, r.ID, body)
+		})
+	}
 	_, attribution, err := ex.reviewVerdict(ctx, r)
 	if err != nil {
 		return err
@@ -246,6 +259,16 @@ func (ex *exporter) exportLines(ctx context.Context, lines []*issues_model.Comme
 				roots[key] = item.RemoteID
 			}
 			if item.Hash == hash {
+				continue
+			}
+			if c.UpdatedUnix < item.CreatedUnix {
+				gc, _, err := ex.client.PullRequests.GetComment(ctx, ex.s.Owner, ex.s.Name, item.RemoteID)
+				if err != nil {
+					return classify(err)
+				}
+				if err := ex.restoreComment(ctx, item, c, gc.GetBody()); err != nil {
+					return err
+				}
 				continue
 			}
 		} else if roots[key] == 0 || ex.staysHere(parent, c.ID) {

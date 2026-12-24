@@ -289,6 +289,14 @@ func (f *fakeGitHub) api(w http.ResponseWriter, r *http.Request) {
 		case parts[0] == "issues" && sub == "comments" && r.Method == http.MethodPost:
 			out, status = f.noteJSON(f.addNote(number, str("body"), me)), http.StatusCreated
 			f.writes++
+		case parts[0] == "pulls" && sub == "reviews" && r.Method == http.MethodGet && len(parts) == 4:
+			id, _ := strconv.ParseInt(parts[3], 10, 64)
+			at := slices.IndexFunc(f.reviews[number], func(rv *fakeReview) bool { return rv.ID == id })
+			if at < 0 {
+				status = http.StatusNotFound
+				break
+			}
+			out = f.reviews[number][at]
 		case parts[0] == "pulls" && sub == "reviews" && r.Method == http.MethodGet:
 			out = f.page(w, r, list(f.reviews[number]))
 		case parts[0] == "pulls" && sub == "reviews" && r.Method == http.MethodPost:
