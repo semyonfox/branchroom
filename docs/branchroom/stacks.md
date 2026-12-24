@@ -40,11 +40,13 @@ After a squash or rebase merge, the next layer still holds the original commits.
 
 Nothing is pushed unless every layer can be pushed. Pushes check the exact commit on the server, so a push from someone else is never overwritten. `submit` stops and names the branch. Fetch their commits, build your layer on them and submit again.
 
-If a rebase hits a conflict, the command stops with the checkout in the middle of the rebase:
+If a rebase hits a conflict:
 
-- Git: resolve, run `git rebase --continue` and run the command again, or `git rebase --abort`.
+- Git: no branch moves and your checkout stays as it was. Rebase the named branch yourself, then run the command again.
 - jj: resolve with `jj resolve` and run the command again, or `jj undo`.
 - Sapling: resolve, run `sl rebase --continue` and run the command again, or `sl rebase --abort`.
+
+Deleting the branch of a merged layer moves the next pull request to the branch it merged into. Deleting the branch of an unmerged layer closes the pull request on top of it, because its commits never landed. Restore the branch and reopen the pull request to carry on.
 
 Protected branches, write access and fork rules apply as for any push. Pull requests from forks are never part of a stack.
 

@@ -319,7 +319,7 @@ func SyncPushedPullRequests(ctx context.Context, repo *repo_model.Repository, gi
 func pushDeleteBranch(ctx context.Context, repo *repo_model.Repository, pusher *user_model.User, opts *repo_module.PushUpdateOptions) {
 	notify_service.DeleteRef(ctx, pusher, repo, opts.RefFullName)
 
-	if err := pull_service.AdjustPullsCausedByBranchDeleted(ctx, pusher, repo, opts.RefFullName.BranchName()); err != nil {
+	if err := pull_service.AdjustPullsCausedByBranchDeleted(ctx, pusher, repo, opts.RefFullName.BranchName(), opts.OldCommitID); err != nil {
 		// close all related pulls
 		log.Error("close related pull request failed: %v", err)
 	}

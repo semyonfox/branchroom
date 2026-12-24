@@ -762,6 +762,17 @@ func TestPullRetargetChildOnBranchDelete(t *testing.T) {
 
 		assert.Equal(t, "master", targetBranch)
 		assert.Equal(t, "Open", prStatus)
+
+		// nothing merged the commits below this one, moving it to master would put them behind its approvals
+		testEditFileToNewBranch(t, session, "user2", "repo1", "master", "unmerged-base", "README.md", "unmerged base\n")
+		testEditFileToNewBranch(t, session, "user2", "repo1", "unmerged-base", "unmerged-child", "README.md", "unmerged base\nchild\n")
+		testPullCreate(t, session, "user2", "repo1", true, "unmerged-base", "unmerged-child", "Child of unmerged work")
+		child := unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{BaseRepoID: repo1.ID, HeadBranch: "unmerged-child"})
+		token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteRepository)
+		MakeRequest(t, NewRequest(t, "DELETE", "/api/v1/repos/user2/repo1/branches/unmerged-base").AddTokenAuth(token), http.StatusNoContent)
+		child = unittest.AssertExistsAndLoadBean(t, &issues_model.PullRequest{ID: child.ID})
+		assert.Equal(t, "unmerged-base", child.BaseBranch)
+		assert.True(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: child.IssueID}).IsClosed)
 	})
 }
 

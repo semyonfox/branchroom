@@ -901,9 +901,8 @@ func retargetBranchPulls(ctx context.Context, doer *user_model.User, repoID int6
 }
 
 // AdjustPullsCausedByBranchDeleted close all the pull requests who's head branch is the branch
-// Or Close all the plls who's base branch is the branch if setting.Repository.PullRequest.RetargetChildrenOnMerge is false.
-// If it's true, Retarget all these pulls to the default branch.
-func AdjustPullsCausedByBranchDeleted(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, branch string) error {
+// Pulls whose base branch is the branch move to where its commits landed, or close if they didn't or RetargetChildrenOnMerge is false.
+func AdjustPullsCausedByBranchDeleted(ctx context.Context, doer *user_model.User, repo *repo_model.Repository, branch, commitID string) error {
 	// branch as head branch
 	prs, err := issues_model.GetUnmergedPullRequestsByHeadInfo(ctx, repo.ID, branch)
 	if err != nil {
@@ -931,8 +930,18 @@ func AdjustPullsCausedByBranchDeleted(ctx context.Context, doer *user_model.User
 		}
 	}
 
-	if setting.Repository.PullRequest.RetargetChildrenOnMerge {
-		if err := retargetBranchPulls(ctx, doer, repo.ID, branch, repo.DefaultBranch); err != nil {
+	// GitHub decides what happens to these pulls when it owns the merges
+	if err := repo_model.CheckLocalMergeAllowed(ctx, repo.ID); errors.Is(err, repo_model.ErrGitHubMerges) {
+		return errors.Join(errs...)
+	} else if err != nil {
+		return errors.Join(append(errs, err)...)
+	}
+	target, err := targetAfterBranchDeletion(ctx, repo, branch, commitID)
+	if err != nil {
+		return errors.Join(append(errs, err)...)
+	}
+	if target != "" {
+		if err := retargetBranchPulls(ctx, doer, repo.ID, branch, target); err != nil {
 			log.Error("retargetBranchPulls failed: %v", err)
 			errs = append(errs, err)
 		}
