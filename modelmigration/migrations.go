@@ -518,6 +518,8 @@ func prepareBranchroomMigrationTasks() []*migration {
 		newMigration(32, "Add questions", v29.AddQuestions),
 		newMigration(33, "Add dev environment links", v29.AddRepositoryDevLinks),
 		newMigration(34, "Track merge queue check requests", v29.AddMergeQueueCheckRequests),
+		newMigration(35, "Keep projects reachable when their owner is gone", v29.KeepProjectsReachable),
+		newMigration(36, "Add account successors", v29.AddAccountSuccessor),
 	}
 }
 

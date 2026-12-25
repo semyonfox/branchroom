@@ -32,19 +32,44 @@
 			</div>
 		{{end}}
 	</div>
+	{{if not .Holdings.IsEmpty}}
+		<h4 class="ui top attached header" id="handover">{{ctx.Locale.Tr "admin.users.handover"}}</h4>
+		<div class="ui attached segment">
+			<p>{{ctx.Locale.Tr "admin.users.handover.desc"}}</p>
+			{{template "admin/user/holdings" .Holdings}}
+			{{if .Holdings.Organizations}}<p>{{ctx.Locale.Tr "admin.users.handover.organizations"}}</p>{{end}}
+			{{if .Holdings.Packages}}<p>{{ctx.Locale.Tr "admin.users.handover.packages"}}</p>{{end}}
+			{{if .Holdings.Repos}}
+				<form class="ui form form-fetch-action" method="post" action="{{.Link}}/handover">
+					<div class="required field">
+						<label for="handover-to">{{ctx.Locale.Tr "admin.users.handover.to"}}</label>
+						<input id="handover-to" name="to" required maxlength="40">
+					</div>
+					<div class="field">
+						<label class="gt-checkbox"><input type="checkbox" name="include_private"> {{ctx.Locale.Tr "admin.users.handover.include_private"}}</label>
+					</div>
+					{{if .Holdings.Workspaces}}
+						<div class="field">
+							<label class="gt-checkbox"><input type="checkbox" name="retire_workspaces"> {{ctx.Locale.Tr "admin.users.handover.retire_workspaces"}}</label>
+						</div>
+					{{end}}
+					<button type="submit" class="ui primary button">{{ctx.Locale.Tr "admin.users.handover.do"}}</button>
+				</form>
+			{{end}}
+		</div>
+	{{end}}
 	<h4 class="ui top attached header">{{ctx.Locale.Tr "admin.users.leaving.by_hand"}}</h4>
 	<div class="ui attached segment">
 		<ul>
 			<li>{{ctx.Locale.Tr "admin.users.leaving.by_hand_copies"}}</li>
 			<li>{{ctx.Locale.Tr "admin.users.leaving.by_hand_deploy_keys"}}</li>
-			<li>{{ctx.Locale.Tr "admin.users.leaving.by_hand_repos"}}</li>
 			{{if .ResponsibleTokens}}
 				<li>
 					{{ctx.Locale.Tr "admin.users.leaving.by_hand_agents"}}
 					<ul>
 						{{range .ResponsibleTokens}}
 							{{$owner := index $.TokenOwners .UID}}
-							<li>{{if $owner}}<a href="{{AppSubUrl}}/-/admin/users/{{$owner.ID}}">{{$owner.Name}}</a>: {{end}}{{.Name}}</li>
+							<li>{{if $owner}}<a href="{{AppSubUrl}}/-/admin/users/{{$owner.ID}}#access-token-panel">{{$owner.Name}}</a>: {{end}}{{.Name}}</li>
 						{{end}}
 					</ul>
 				</li>

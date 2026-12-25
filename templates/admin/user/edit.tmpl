@@ -136,6 +136,13 @@
 						<input name="prohibit_login" type="checkbox" {{if .User.ProhibitLogin}}checked{{end}} {{if (eq .User.ID .SignedUserID)}}disabled{{end}}>
 					</div>
 				</div>
+				<div class="inline field">
+					<div class="ui checkbox">
+						<label><strong>{{ctx.Locale.Tr "admin.users.git_blocked"}}</strong></label>
+						<input name="git_blocked" type="checkbox" {{if .GitBlocked}}checked{{end}}>
+					</div>
+					<p class="help">{{ctx.Locale.Tr "admin.users.git_blocked_help"}}</p>
+				</div>
 				{{if not .User.IsTypeBot}}
 					<div class="inline js-non-bot field">
 						<div class="ui checkbox">
@@ -261,6 +268,13 @@
 				</div>
 				<p class="help">{{ctx.Locale.Tr "admin.users.purge_help"}}</p>
 			</div>
+			{{if not .Holdings.IsEmpty}}
+				<div class="ui warning message tw-block">
+					<p>{{ctx.Locale.Tr "admin.users.purge_deletes"}}</p>
+					{{template "admin/user/holdings" .Holdings}}
+					{{if .Holdings.Repos}}<p><a href="{{AppSubUrl}}/-/admin/users/{{.User.ID}}/leaving#handover">{{ctx.Locale.Tr "admin.users.purge_hand_over"}}</a></p>{{end}}
+				</div>
+			{{end}}
 		</div>
 		{{template "base/modal_actions_confirm" .}}
 	</form>

@@ -12,6 +12,7 @@ import (
 	audit_model "gitea.dev/models/audit"
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/db"
+	handover_model "gitea.dev/models/handover"
 	issues_model "gitea.dev/models/issues"
 	org_model "gitea.dev/models/organization"
 	packages_model "gitea.dev/models/packages"
@@ -41,6 +42,9 @@ func deleteOrganization(ctx context.Context, org *org_model.Organization) error 
 		return fmt.Errorf("deleteOrganization: delete team review requests: %w", err)
 	}
 
+	if err := handover_model.DeleteOfAccount(ctx, org.ID); err != nil {
+		return err
+	}
 	if err := db.DeleteBeans(ctx,
 		&org_model.Team{OrgID: org.ID},
 		&org_model.OrgUser{OrgID: org.ID},

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	audit_model "gitea.dev/models/audit"
+	branchroom_model "gitea.dev/models/branchroom"
 	"gitea.dev/models/db"
 	"gitea.dev/models/organization"
 	packages_model "gitea.dev/models/packages"
@@ -61,6 +62,9 @@ func RenameUser(ctx context.Context, u *user_model.User, newUserName string, doe
 		if err := repo_model.UpdateRepositoryOwnerNames(ctx, u.ID, newUserName); err != nil {
 			return err
 		}
+		if err := branchroom_model.UpdateSponsorName(ctx, u.ID, newUserName); err != nil {
+			return err
+		}
 
 		recordNameChange(ctx, u, oldUserName)
 
@@ -95,6 +99,9 @@ func RenameUser(ctx context.Context, u *user_model.User, newUserName string, doe
 		return err
 	}
 	if err := container_service.UpdateRepositoryNames(ctx, u, newUserName); err != nil {
+		return err
+	}
+	if err := branchroom_model.UpdateSponsorName(ctx, u.ID, newUserName); err != nil {
 		return err
 	}
 

@@ -498,7 +498,9 @@ account, its repositories and its history.
 
 If something can't be ended, the page says what, and you can press the button again. The last owner
 of an organisation stays until someone else owns it. The page also lists what is left for you to do,
-such as changing secrets the person has read and moving agents they were responsible for.
+such as changing secrets the person has read. Tokens of agents they were responsible for stop until
+you name someone else. **Hand over the repositories** on the same page gives their repositories to
+another person or organisation, see [handing over repositories](handover.md).
 
 ## Who can see a repository, and why
 

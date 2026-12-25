@@ -34,4 +34,7 @@ const (
 
 	// SettingsKeySessionsEnded is set once an administrator ended every session of the account
 	SettingsKeySessionsEnded = "auth.sessions_ended"
+
+	// SettingsKeyGitBlocked is set while an administrator keeps everyone's Git away from the account's repositories
+	SettingsKeyGitBlocked = "git.blocked"
 )

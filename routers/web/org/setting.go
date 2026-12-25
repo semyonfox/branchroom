@@ -27,6 +27,7 @@ import (
 	"gitea.dev/services/audit"
 	"gitea.dev/services/context"
 	"gitea.dev/services/forms"
+	"gitea.dev/services/handover"
 	org_service "gitea.dev/services/org"
 	user_service "gitea.dev/services/user"
 )
@@ -47,6 +48,12 @@ func Settings(ctx *context.Context) {
 	ctx.Data["PageIsSettingsOptions"] = true
 	ctx.Data["CurrentVisibility"] = ctx.Org.Organization.Visibility
 	ctx.Data["RepoAdminChangeTeamAccess"] = ctx.Org.Organization.RepoAdminChangeTeamAccess
+	owners, err := handover.CountUsableOwners(ctx, ctx.Org.Organization.ID, 0)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	ctx.Data["DependsOnOnePerson"] = owners <= 1
 	ctx.Data["ContextUser"] = ctx.ContextUser
 
 	if _, err := shared_user.RenderUserOrgHeader(ctx); err != nil {

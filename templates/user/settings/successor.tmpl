@@ -1,0 +1,94 @@
+{{template "user/settings/layout_head" (dict "pageClass" "user settings successor")}}
+	<div class="user-setting-content">
+		<h4 class="ui top attached header">{{ctx.Locale.Tr "settings.successor"}}</h4>
+		<div class="ui attached segment">
+			<p>{{ctx.Locale.Tr "settings.successor.desc"}}</p>
+			{{with .Own}}
+				<div class="flex-left-right tw-flex-wrap tw-mb-2">
+					<span class="flex-text-inline tw-break-anywhere">
+						{{ctx.AvatarUtils.Avatar .To 24}} <a href="{{.To.HomeLink}}">{{.To.Name}}</a>
+						<span class="forge-chip">{{if .IsClaimed}}{{ctx.Locale.Tr "settings.successor.state_claimed"}}{{else if .IsAccepted}}{{ctx.Locale.Tr "settings.successor.state_accepted"}}{{else}}{{ctx.Locale.Tr "settings.successor.state_waiting"}}{{end}}</span>
+					</span>
+					<button type="button" class="ui small red button link-action" data-url="{{$.Link}}/remove" data-modal-confirm="{{ctx.Locale.Tr "settings.successor.remove_confirm" .To.Name}}">{{ctx.Locale.Tr "settings.successor.remove"}}</button>
+				</div>
+				{{if .IsClaimed}}
+					<div class="ui warning message tw-block">
+						<p>{{ctx.Locale.Tr "handover.banner" .To.Name (DateUtils.AbsoluteShort .ReadyUnix)}}</p>
+						{{if .Reason}}<p class="tw-whitespace-pre-line tw-break-anywhere">{{ctx.Locale.Tr "handover.reason"}}: {{.Reason}}</p>{{end}}
+						<button type="button" class="ui small primary button link-action" data-url="{{$.Link}}/object">{{ctx.Locale.Tr "handover.object"}}</button>
+					</div>
+				{{end}}
+				<form class="ui form form-fetch-action" action="{{$.Link}}/private" method="post">
+					<div class="field">
+						<label class="gt-checkbox"><input type="checkbox" name="include_private" {{if .IncludePrivate}}checked{{end}}> {{ctx.Locale.Tr "settings.successor.include_private"}}</label>
+						<p class="help">{{ctx.Locale.Tr "settings.successor.include_private_help"}}</p>
+					</div>
+					<button type="submit" class="ui small button">{{ctx.Locale.Tr "save"}}</button>
+				</form>
+				<div class="divider"></div>
+			{{end}}
+			{{if .Own}}<details><summary class="ui small button tw-mb-4">{{ctx.Locale.Tr "settings.successor.replace"}}</summary>{{end}}
+			<form class="ui form form-fetch-action" action="{{.Link}}" method="post">
+				<div class="required field">
+					<label for="successor-name">{{ctx.Locale.Tr "settings.successor.name"}}</label>
+					<input id="successor-name" name="successor" required maxlength="40" autocomplete="off">
+				</div>
+				<div class="field">
+					<label class="gt-checkbox"><input type="checkbox" name="include_private"> {{ctx.Locale.Tr "settings.successor.include_private"}}</label>
+					<p class="help">{{ctx.Locale.Tr "settings.successor.include_private_help"}}</p>
+				</div>
+				<p>{{ctx.Locale.Tr "settings.successor.gets"}}</p>
+				<button type="submit" class="ui primary button">{{ctx.Locale.Tr "settings.successor.ask"}}</button>
+			</form>
+			{{if .Own}}</details>{{end}}
+		</div>
+
+		<h4 class="ui top attached header">{{ctx.Locale.Tr "settings.successor.named_by"}}</h4>
+		<div class="ui attached segment">
+			<div class="flex-divided-list items-with-main">
+				{{range .NamedBy}}
+					{{$ask := printf "claim-%d" .OwnerID}}
+					<div class="item" data-owner="{{.Owner.Name}}">
+						<div class="item-leading">{{ctx.AvatarUtils.Avatar .Owner 32}}</div>
+						<div class="item-main">
+							<div class="item-title"><a href="{{.Owner.HomeLink}}">{{.Owner.Name}}</a></div>
+							<div class="item-body tw-block">
+								{{if ne .To.ID $.SignedUserID}}<p class="tw-my-1">{{ctx.Locale.Tr "settings.successor.for_organization" .To.Name}}</p>{{end}}
+								<p class="tw-my-1">{{if .IncludePrivate}}{{ctx.Locale.Tr "settings.successor.scope_all"}}{{else}}{{ctx.Locale.Tr "settings.successor.scope_public"}}{{end}}</p>
+								{{if .IsApproved}}
+									<p class="tw-my-1">{{ctx.Locale.Tr "settings.successor.claim_approved"}}</p>
+								{{else if .IsReady}}
+									<p class="tw-my-1">{{ctx.Locale.Tr "settings.successor.claim_ready"}}</p>
+								{{else if .IsClaimed}}
+									<p class="tw-my-1">{{ctx.Locale.Tr "settings.successor.claim_open" (DateUtils.AbsoluteShort .ReadyUnix)}}</p>
+								{{else if and .IsAccepted .IsBlocked}}
+									<p class="tw-my-1">{{ctx.Locale.Tr "settings.successor.claim_blocked" (DateUtils.AbsoluteShort .BlockedUntilUnix)}}</p>
+								{{else if and .IsAccepted (ne .OwnerID $.SignedUserID)}}
+									<details>
+										<summary class="ui tiny button">{{ctx.Locale.Tr "settings.successor.claim"}}</summary>
+										<form class="ui form form-fetch-action tw-mt-2" action="{{$.Link}}/claim" method="post">
+											<input type="hidden" name="owner" value="{{.OwnerID}}">
+											<p>{{ctx.Locale.Tr "settings.successor.claim_help" .Owner.Name}}</p>
+											<div class="required field">
+												<label for="{{$ask}}">{{ctx.Locale.Tr "handover.reason"}}</label>
+												<textarea id="{{$ask}}" name="reason" rows="2" required maxlength="2000"></textarea>
+											</div>
+											<button type="submit" class="ui small primary button">{{ctx.Locale.Tr "settings.successor.claim_do"}}</button>
+										</form>
+									</details>
+								{{end}}
+							</div>
+						</div>
+						<div class="item-trailing">
+							{{if .IsClaimed}}<button type="button" class="ui tiny button link-action" data-url="{{$.Link}}/claim/withdraw?owner={{.OwnerID}}">{{ctx.Locale.Tr "settings.successor.claim_withdraw"}}</button>{{end}}
+							{{if not .IsAccepted}}<button type="button" class="ui tiny primary button link-action" data-url="{{$.Link}}/accept?owner={{.OwnerID}}">{{ctx.Locale.Tr "settings.successor.accept"}}</button>{{end}}
+							<button type="button" class="ui tiny red button link-action" data-url="{{$.Link}}/decline?owner={{.OwnerID}}" data-modal-confirm="{{ctx.Locale.Tr "settings.successor.decline_confirm" .Owner.Name}}">{{if .IsAccepted}}{{ctx.Locale.Tr "settings.successor.step_down"}}{{else}}{{ctx.Locale.Tr "settings.successor.decline"}}{{end}}</button>
+						</div>
+					</div>
+				{{else}}
+					<div class="item">{{ctx.Locale.Tr "settings.successor.named_by_nobody"}}</div>
+				{{end}}
+			</div>
+		</div>
+	</div>
+{{template "user/settings/layout_footer" .}}

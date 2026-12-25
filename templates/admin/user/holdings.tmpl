@@ -1,0 +1,15 @@
+{{/* the dot is handover.Holdings */}}
+<ul class="tw-max-h-[240px] tw-overflow-y-auto tw-my-2">
+	{{range .Repos}}
+		{{$workspaces := index $.Workspaces .ID}}
+		<li>
+			<a href="{{.Link}}">{{.FullName}}</a>
+			{{if .IsPrivate}}<span class="forge-chip">{{ctx.Locale.Tr "repo.desc.private"}}</span>{{end}}
+			{{if $workspaces}}<span class="forge-chip">{{ctx.Locale.TrN $workspaces "admin.users.holdings.workspaces_1" "admin.users.holdings.workspaces_n" $workspaces}}</span>{{end}}
+		</li>
+	{{end}}
+	{{range .Organizations}}
+		<li><a href="{{.HomeLink}}">{{.Name}}</a>: {{ctx.Locale.TrN .NumRepos "admin.users.holdings.organization_1" "admin.users.holdings.organization_n" .NumRepos}}</li>
+	{{end}}
+	{{if .Packages}}<li>{{ctx.Locale.TrN .Packages "admin.users.holdings.packages_1" "admin.users.holdings.packages_n" .Packages}}</li>{{end}}
+</ul>

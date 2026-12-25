@@ -1,0 +1,21 @@
+{{template "admin/layout_head" (dict "pageClass" "admin handover")}}
+<div class="admin-setting-content">
+	<h4 class="ui top attached header">{{ctx.Locale.Tr "admin.handover"}}</h4>
+	<div class="ui attached segment">
+		<p>{{ctx.Locale.Tr "admin.handover.desc"}}</p>
+		<div class="flex-divided-list items-with-main">
+			{{range .Claims}}
+				<div class="item">
+					<div class="item-main">
+						<div class="item-title"><a href="{{AppSubUrl}}/-/admin/handover/{{.OwnerID}}">{{.Owner.Name}} {{svg "octicon-arrow-right"}} {{.To.Name}}</a></div>
+						<div class="item-body">{{if .IsReady}}{{ctx.Locale.Tr "admin.handover.ready"}}{{else}}{{ctx.Locale.Tr "admin.handover.waits" (DateUtils.AbsoluteShort .ReadyUnix)}}{{end}}</div>
+					</div>
+				</div>
+			{{else}}
+				<div class="item">{{ctx.Locale.Tr "admin.handover.none"}}</div>
+			{{end}}
+		</div>
+		<p class="help">{{ctx.Locale.Tr "admin.handover.past" (print AppSubUrl "/-/admin/monitor/audit_logs")}}</p>
+	</div>
+</div>
+{{template "admin/layout_footer" .}}

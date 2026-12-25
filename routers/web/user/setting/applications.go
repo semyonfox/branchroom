@@ -53,6 +53,7 @@ type AccessTokensPanel struct {
 	ScopeProposeOnly  auth_model.AccessTokenScope
 	Link              string
 	IsBot             bool
+	UnansweredTokens  map[int64]bool
 	NewTokenValue     string
 }
 
@@ -79,7 +80,22 @@ func NewAccessTokensPanel(ctx *context.Context, owner *user_model.User, link str
 	if limit := setting.Security.MaxTokenDuration; limit > 0 {
 		ctx.Data["ExpiresFieldMax"] = timeutil.TimeStampNow().AddDuration(limit)
 	}
+	unanswered := make(map[int64]bool)
+	if owner.IsTypeBot() && len(tokens) > 0 {
+		ids := make([]int64, 0, len(tokens))
+		for _, token := range tokens {
+			ids = append(ids, token.ID)
+		}
+		if ids, err = branchroom_model.FindUnansweredTokens(ctx, ids...); err != nil {
+			ctx.ServerErrorAuto(err)
+			return nil
+		}
+		for _, id := range ids {
+			unanswered[id] = true
+		}
+	}
 	panel := &AccessTokensPanel{
+		UnansweredTokens:  unanswered,
 		TokenRepositories: names,
 		TokenAgents:       agents,
 		Tokens:            tokens,

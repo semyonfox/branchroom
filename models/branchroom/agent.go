@@ -24,11 +24,16 @@ type TokenIdentity struct {
 	Agent   string `xorm:"VARCHAR(255) NOT NULL"`
 	TaskURL string `xorm:"TEXT"`
 	Sponsor string `xorm:"VARCHAR(255)"`
-	Model   string `xorm:"VARCHAR(255)"`
-	Harness string `xorm:"VARCHAR(255)"`
+	// 0 on tokens from before a responsible person was required, SponsorGone once the account is deleted
+	SponsorID int64  `xorm:"INDEX NOT NULL DEFAULT 0"`
+	Model     string `xorm:"VARCHAR(255)"`
+	Harness   string `xorm:"VARCHAR(255)"`
 	// the owner lets this agent approve and request changes as them
 	ApprovesAsOwner bool `xorm:"NOT NULL DEFAULT false"`
 }
+
+// SponsorGone keeps a reused account ID from inheriting responsibility
+const SponsorGone = -1
 
 func (TokenIdentity) TableName() string { return "branchroom_token_identity" }
 
@@ -53,26 +58,46 @@ func ValidateAgentIdentity(identity *api.AgentIdentity) error {
 	return nil
 }
 
+// persisted user types, without importing user and creating an auth cycle
+const (
+	individualUserType = 0
+	botUserType        = 4
+)
+
+type identityAccount struct {
+	ID            int64
+	Name          string
+	IsActive      bool
+	ProhibitLogin bool
+	Type          int
+}
+
+func (a *identityAccount) canAnswer() bool {
+	return a.IsActive && !a.ProhibitLogin && a.Type == individualUserType
+}
+
+var errInvalidSponsor = util.NewInvalidArgumentErrorf("responsible person must be an existing active user")
+
+func getSponsor(ctx context.Context, name string) (sponsor identityAccount, err error) {
+	has, err := db.GetEngine(ctx).Table("user").Where("lower_name = ?", strings.ToLower(name)).Get(&sponsor)
+	if err != nil {
+		return sponsor, fmt.Errorf("getSponsor: %w", err)
+	}
+	if !has || !sponsor.canAnswer() {
+		return sponsor, errInvalidSponsor
+	}
+	return sponsor, nil
+}
+
 func PrepareTokenIdentity(ctx context.Context, ownerID int64, identity *api.AgentIdentity) error {
 	if err := ValidateAgentIdentity(identity); err != nil {
 		return err
 	}
-	const (
-		individualUserType = 0
-		botUserType        = 4
-	) // persisted user types, without importing user and creating an auth cycle
-	type account struct {
-		Name          string
-		IsActive      bool
-		ProhibitLogin bool
-		Type          int
-	}
-	var owner account
+	var owner identityAccount
 	has, err := db.GetEngine(ctx).Table("user").Where("id = ?", ownerID).Get(&owner)
 	if err != nil {
 		return fmt.Errorf("PrepareTokenIdentity: %w", err)
 	}
-	invalidSponsor := util.NewInvalidArgumentErrorf("responsible person must be an existing active user")
 	if identity == nil {
 		if has && owner.Type == botUserType {
 			return util.NewInvalidArgumentErrorf("a token for a bot account must name the agent and the person responsible for it")
@@ -80,20 +105,15 @@ func PrepareTokenIdentity(ctx context.Context, ownerID int64, identity *api.Agen
 		return nil
 	}
 	if !has {
-		return invalidSponsor
+		return errInvalidSponsor
 	}
 	if owner.Type == botUserType && identity.Sponsor != "" {
-		owner = account{}
-		has, err = db.GetEngine(ctx).Table("user").Where("lower_name = ?", strings.ToLower(identity.Sponsor)).Get(&owner)
-		if err != nil {
-			return fmt.Errorf("PrepareTokenIdentity: %w", err)
-		}
-		if !has {
-			return invalidSponsor
+		if owner, err = getSponsor(ctx, identity.Sponsor); err != nil {
+			return err
 		}
 	}
-	if !owner.IsActive || owner.ProhibitLogin || owner.Type != individualUserType {
-		return invalidSponsor
+	if !owner.canAnswer() {
+		return errInvalidSponsor
 	}
 	if identity.Sponsor != "" && !strings.EqualFold(identity.Sponsor, owner.Name) {
 		return util.NewInvalidArgumentErrorf("responsible person must be the token owner or be named by a bot account")
@@ -106,7 +126,11 @@ func InsertTokenIdentity(ctx context.Context, id, ownerID int64, identity *api.A
 	if err := PrepareTokenIdentity(ctx, ownerID, identity); err != nil || identity == nil {
 		return err
 	}
-	return db.Insert(ctx, &TokenIdentity{TokenID: id, Agent: identity.Agent, TaskURL: identity.TaskURL, Sponsor: identity.Sponsor, Model: identity.Model, Harness: identity.Harness, ApprovesAsOwner: identity.ApprovesAsOwner})
+	sponsor, err := getSponsor(ctx, identity.Sponsor)
+	if err != nil {
+		return err
+	}
+	return db.Insert(ctx, &TokenIdentity{TokenID: id, Agent: identity.Agent, TaskURL: identity.TaskURL, Sponsor: identity.Sponsor, SponsorID: sponsor.ID, Model: identity.Model, Harness: identity.Harness, ApprovesAsOwner: identity.ApprovesAsOwner})
 }
 
 func GetTokenIdentity(ctx context.Context, id int64) (*api.AgentIdentity, error) {
@@ -116,6 +140,46 @@ func GetTokenIdentity(ctx context.Context, id int64) (*api.AgentIdentity, error)
 		return nil, err
 	}
 	return &api.AgentIdentity{Agent: identity.Agent, TaskURL: identity.TaskURL, Sponsor: identity.Sponsor, Model: identity.Model, Harness: identity.Harness, ApprovesAsOwner: identity.ApprovesAsOwner}, nil // legacy sponsors may not name an existing user
+}
+
+// FindUnansweredTokens returns the tokens of bots whose responsible person can't sign in any more
+func FindUnansweredTokens(ctx context.Context, tokenIDs ...int64) (ids []int64, err error) {
+	err = db.GetEngine(ctx).Table("branchroom_token_identity").Cols("branchroom_token_identity.token_id").
+		Join("INNER", "access_token", "access_token.id = branchroom_token_identity.token_id").
+		Join("INNER", []string{"user", "bot"}, "bot.id = access_token.uid").
+		Join("LEFT", []string{"user", "sponsor"}, "sponsor.id = branchroom_token_identity.sponsor_id").
+		In("branchroom_token_identity.token_id", tokenIDs).
+		And("bot.type = ? AND branchroom_token_identity.sponsor_id <> 0", botUserType).
+		And("(sponsor.id IS NULL OR sponsor.is_active = ? OR sponsor.prohibit_login = ? OR sponsor.type <> ?)", false, true, individualUserType).
+		Find(&ids)
+	return ids, err
+}
+
+// SetTokenSponsor makes someone else responsible for the token of a bot
+func SetTokenSponsor(ctx context.Context, tokenID int64, name string) (string, error) {
+	sponsor, err := getSponsor(ctx, name)
+	if err != nil {
+		return "", err
+	}
+	affected, err := db.GetEngine(ctx).ID(tokenID).Cols("sponsor", "sponsor_id").Update(&TokenIdentity{Sponsor: sponsor.Name, SponsorID: sponsor.ID})
+	if err != nil || affected > 0 {
+		return sponsor.Name, err
+	}
+	if has, err := db.GetEngine(ctx).ID(tokenID).Exist(new(TokenIdentity)); err != nil || has {
+		return sponsor.Name, err // MySQL doesn't count a row that already had these values
+	}
+	return "", util.NewNotExistErrorf("the token names no agent")
+}
+
+// UpdateSponsorName follows a renamed account
+func UpdateSponsorName(ctx context.Context, userID int64, name string) error {
+	_, err := db.GetEngine(ctx).Where("sponsor_id = ?", userID).Cols("sponsor").Update(&TokenIdentity{Sponsor: name})
+	return err
+}
+
+func ForgetSponsor(ctx context.Context, userID int64) error {
+	_, err := db.GetEngine(ctx).Where("sponsor_id = ?", userID).Cols("sponsor_id").Update(&TokenIdentity{SponsorID: SponsorGone})
+	return err
 }
 
 type AgentAction struct {

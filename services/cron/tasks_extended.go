@@ -237,6 +237,7 @@ func initExtendedTasks() {
 	registerReinitMissingRepositories()
 	registerDeleteMissingRepositories()
 	registerPrivateAreaExpiry()
+	registerHandoverNotices()
 	registerRemoveRandomAvatars()
 	registerDeleteOldActions()
 	registerDeleteOldAuditEvents()
