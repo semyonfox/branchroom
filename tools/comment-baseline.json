@@ -281,7 +281,7 @@
   "services/githubsync/notify.go": 3,
   "services/githubsync/people.go": 14,
   "services/githubsync/pull.go": 12,
-  "services/githubsync/refs.go": 19,
+  "services/githubsync/refs.go": 20,
   "services/githubsync/repeats.go": 10,
   "services/githubsync/result.go": 12,
   "services/githubsync/stack.go": 3,
