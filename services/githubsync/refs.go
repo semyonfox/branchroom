@@ -155,7 +155,11 @@ func (rs *refSync) save(ctx context.Context, st *repo_model.GitHubSyncRef, base 
 		}
 		return repo_model.DeleteGitHubSyncRef(ctx, st)
 	}
+	before := *st
 	st.Base, st.LocalSHA, st.RemoteSHA, st.Problem = base, "", "", ""
+	if st.ID != 0 && *st == before {
+		return nil // a write per settled ref every round keeps SQLite busy for minutes
+	}
 	return repo_model.SaveGitHubSyncRef(ctx, st)
 }
 
