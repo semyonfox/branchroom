@@ -70,7 +70,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - run: make lint-go
+      - run: make generate-go lint-go
 
   trial-build:
     name: Build for a browser trial, once
@@ -79,6 +79,7 @@ jobs:
     env:
       CGO_ENABLED: "0"
       TAGS: bindata
+      LDFLAGS: -X gitea.dev/services/githubsync.APIBaseURL=http://localhost:3979/ -X gitea.dev/services/githubsync.GitBaseURL=http://localhost:3979/
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
