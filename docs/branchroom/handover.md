@@ -24,7 +24,7 @@ They can't ask again for 90 days. Opening pages also starts the 30 days again, b
 
 Open **Settings → Successor** and choose **Accept** or **Decline** under **People who named you**. You can step down later.
 
-When the person is gone, choose **They are gone** and say what happened. The owner has at least 30 days to object. After that an administrator decides, and you get an email when it is done. If you withdraw or an administrator refuses, you can ask again after 7 days.
+When the person is gone, choose **Ask for their repositories** and say what happened. The owner has at least 30 days to object. After that an administrator decides, and you get an email when it is done. If you withdraw or an administrator refuses, you can ask again after 7 days.
 
 For an organisation, any of its owners can do this.
 

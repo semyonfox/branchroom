@@ -27,18 +27,20 @@
 				</form>
 				<div class="divider"></div>
 			{{end}}
+			{{if .Own}}<details><summary class="ui small button tw-mb-4">{{ctx.Locale.Tr "settings.successor.replace"}}</summary>{{end}}
 			<form class="ui form form-fetch-action" action="{{.Link}}" method="post">
 				<div class="required field">
-					<label for="successor-name">{{if .Own}}{{ctx.Locale.Tr "settings.successor.replace"}}{{else}}{{ctx.Locale.Tr "settings.successor.name"}}{{end}}</label>
+					<label for="successor-name">{{ctx.Locale.Tr "settings.successor.name"}}</label>
 					<input id="successor-name" name="successor" required maxlength="40" autocomplete="off">
 				</div>
 				<div class="field">
 					<label class="gt-checkbox"><input type="checkbox" name="include_private"> {{ctx.Locale.Tr "settings.successor.include_private"}}</label>
-					{{if not .Own}}<p class="help">{{ctx.Locale.Tr "settings.successor.include_private_help"}}</p>{{end}}
+					<p class="help">{{ctx.Locale.Tr "settings.successor.include_private_help"}}</p>
 				</div>
 				<p>{{ctx.Locale.Tr "settings.successor.gets"}}</p>
 				<button type="submit" class="ui primary button">{{ctx.Locale.Tr "settings.successor.ask"}}</button>
 			</form>
+			{{if .Own}}</details>{{end}}
 		</div>
 
 		<h4 class="ui top attached header">{{ctx.Locale.Tr "settings.successor.named_by"}}</h4>

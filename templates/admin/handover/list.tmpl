@@ -15,6 +15,7 @@
 				<div class="item">{{ctx.Locale.Tr "admin.handover.none"}}</div>
 			{{end}}
 		</div>
+		<p class="help">{{ctx.Locale.Tr "admin.handover.past" (print AppSubUrl "/-/admin/monitor/audit_logs")}}</p>
 	</div>
 </div>
 {{template "admin/layout_footer" .}}

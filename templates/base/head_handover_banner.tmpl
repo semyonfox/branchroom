@@ -8,3 +8,12 @@
 	</div>
 </div>
 {{end}}
+{{if and .PageGlobalData (not .PageIsAdminHandover)}}{{with call .PageGlobalData.GetHandoversToDecide}}
+<div class="ui info message site-banner-container">
+	<div class="flex-text-block tw-flex-wrap site-banner-content">
+		{{svg "octicon-info"}}
+		<span class="tw-flex-1 tw-min-w-[240px]">{{ctx.Locale.TrN . "admin.handover.banner_1" "admin.handover.banner_n" .}}</span>
+		<a class="ui compact tiny primary button" href="{{AppSubUrl}}/-/admin/handover">{{ctx.Locale.Tr "admin.handover.decide"}}</a>
+	</div>
+</div>
+{{end}}{{end}}

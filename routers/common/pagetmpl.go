@@ -102,7 +102,30 @@ type pageGlobalDataType struct {
 	GetInboxNeedsCount         func() int
 	GetActiveStopwatch         func() *StopwatchTmplInfo
 
-	HandoverClaim *handover.Relation
+	HandoverClaim        *handover.Relation
+	GetHandoversToDecide func() int
+}
+
+func handoversToDecide(ctx *context.Context) (count int) {
+	if ctx.Doer == nil || !ctx.Doer.IsAdmin {
+		return 0
+	}
+	claims, err := handover.FindClaims(ctx)
+	if err != nil {
+		log.Error("handoversToDecide: %v", err)
+		return 0
+	}
+	for _, claim := range claims {
+		if !claim.IsReady() {
+			continue
+		}
+		if ok, err := handover.CanDecide(ctx, ctx.Doer, claim); err != nil {
+			log.Error("handoversToDecide: %v", err)
+		} else if ok {
+			count++
+		}
+	}
+	return count
 }
 
 // openHandoverClaim finds a claim on the visitor's own repositories. Opening a page also shows that the owner is still around
@@ -138,5 +161,6 @@ func PageGlobalData(ctx *context.Context) {
 	data.GetInboxNeedsCount = sync.OnceValue(func() int { return inboxNeedsCount(ctx) })
 	data.GetActiveStopwatch = sync.OnceValue(func() *StopwatchTmplInfo { return getActiveStopwatch(ctx) })
 	data.HandoverClaim = openHandoverClaim(ctx)
+	data.GetHandoversToDecide = sync.OnceValue(func() int { return handoversToDecide(ctx) })
 	ctx.Data["PageGlobalData"] = data
 }
