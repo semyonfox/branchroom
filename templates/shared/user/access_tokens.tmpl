@@ -26,7 +26,7 @@
 					<div class="item-main">
 						<details>
 							{{$agent := index $.TokenAgents $token.ID}}
-							<summary><span class="item-title">{{$token.Name}}</span>{{if $token.DisplayProposeOnly}} <span class="forge-chip">{{ctx.Locale.Tr "settings.token_propose_only_short"}}</span>{{end}}{{if and $.IsBot (or (not $agent) (not $agent.Sponsor))}} <span class="forge-chip">{{ctx.Locale.Tr "settings.token_no_responsible"}}</span>{{end}}{{if $agent}} <span class="forge-chip">{{$agent.Agent}} · {{ctx.Locale.Tr "repo.conversation.agent"}}</span>{{if $agent.ApprovesAsOwner}} <span class="forge-chip forge-chip-new">{{ctx.Locale.Tr "settings.token_approves_as_owner_short"}}</span>{{end}}{{end}}</summary>
+							<summary><span class="item-title">{{$token.Name}}</span>{{if $token.DisplayProposeOnly}} <span class="forge-chip">{{ctx.Locale.Tr "settings.token_propose_only_short"}}</span>{{end}}{{if and $.IsBot (or (not $agent) (not $agent.Sponsor))}} <span class="forge-chip">{{ctx.Locale.Tr "settings.token_no_responsible"}}</span>{{end}}{{if index $.UnansweredTokens $token.ID}} <span class="ui red label">{{ctx.Locale.Tr "settings.token_stopped"}}</span>{{end}}{{if $agent}} <span class="forge-chip">{{$agent.Agent}} · {{ctx.Locale.Tr "repo.conversation.agent"}}</span>{{if $agent.ApprovesAsOwner}} <span class="forge-chip forge-chip-new">{{ctx.Locale.Tr "settings.token_approves_as_owner_short"}}</span>{{end}}{{end}}</summary>
 							{{if $agent}}<p class="tw-my-1">{{if $agent.Model}}{{$agent.Model}}{{end}}{{if and $agent.Model $agent.Harness}} {{ctx.Locale.Tr "repo.conversation.agent_in"}} {{end}}{{if $agent.Harness}}{{$agent.Harness}}{{end}}{{if and $agent.Sponsor (or $agent.Model $agent.Harness)}} · {{end}}{{if $agent.Sponsor}}{{ctx.Locale.Tr "repo.conversation.agent_responsible"}}: {{$agent.Sponsor}}{{end}}</p>{{end}}
 							<p class="tw-my-1">
 								{{ctx.Locale.Tr "settings.repo_and_org_access"}}:
@@ -54,6 +54,18 @@
 						</details>
 						<div class="item-body tw-block">
 							{{template "shared/credential_state" $token}}
+							{{if and $.IsBot (index $.TokenAgents $token.ID)}}
+								{{$unanswered := index $.UnansweredTokens $token.ID}}
+								{{if $unanswered}}<p class="tw-my-1">{{ctx.Locale.Tr "settings.token_stopped_help"}}</p>{{end}}
+								<details {{if $unanswered}}open{{end}}>
+									<summary>{{ctx.Locale.Tr "settings.token_change_responsible"}}</summary>
+									<form class="form-fetch-action flex-text-block tw-flex-wrap tw-mt-2" action="{{$.Link}}/responsible" method="post">
+										<input type="hidden" name="id" value="{{$token.ID}}">
+										<input class="tw-min-w-0" type="text" name="sponsor" required maxlength="40" aria-label="{{ctx.Locale.Tr "settings.token_responsible_bot"}}" placeholder="{{ctx.Locale.Tr "username"}}">
+										<button type="submit" class="ui small primary button">{{ctx.Locale.Tr "save"}}</button>
+									</form>
+								</details>
+							{{end}}
 						</div>
 					</div>
 					<div class="item-trailing">

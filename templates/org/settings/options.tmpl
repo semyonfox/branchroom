@@ -1,6 +1,9 @@
 {{template "org/settings/layout_head" (dict "pageClass" "organization settings options")}}
 
 <div class="org-setting-content">
+	{{if .DependsOnOnePerson}}
+		<div class="ui info message">{{ctx.Locale.Tr "handover.warn_org"}} <a href="{{.OrgLink}}/teams/owners">{{ctx.Locale.Tr "handover.warn_org_link"}}</a></div>
+	{{end}}
 	<h4 class="ui top attached header">
 		{{ctx.Locale.Tr "org.settings.options"}}
 	</h4>

@@ -69,3 +69,10 @@ type swaggerResponseInboxStateResults struct {
 	// in:body
 	Body []api.InboxStateResult `json:"body"`
 }
+
+// SuccessorOverview
+// swagger:response SuccessorOverview
+type swaggerResponseSuccessorOverview struct {
+	// in:body
+	Body api.SuccessorOverview `json:"body"`
+}

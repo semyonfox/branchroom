@@ -730,6 +730,19 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware, limiter *common.R
 			m.Get("/list", user_setting.SavedRepliesList)
 			m.Post("/delete", user_setting.SavedRepliesDelete)
 		})
+		m.Group("/successor", func() {
+			m.Get("", user_setting.Successor)
+			m.Group("", func() {
+				m.Post("", user_setting.SuccessorPost)
+				m.Post("/private", user_setting.SuccessorPrivatePost)
+				m.Post("/remove", user_setting.SuccessorRemovePost)
+				m.Post("/object", user_setting.SuccessorObjectPost)
+				m.Post("/accept", user_setting.SuccessorAcceptPost)
+				m.Post("/decline", user_setting.SuccessorDeclinePost)
+				m.Post("/claim", user_setting.SuccessorClaimPost)
+				m.Post("/claim/withdraw", user_setting.SuccessorClaimWithdrawPost)
+			}, user_setting.PersonOnly)
+		})
 		m.Combo("/github").Get(user_setting.GitHubAccount).Post(user_setting.GitHubAccountPost)
 		m.Combo("/keys").Get(user_setting.Keys).
 			Post(web.Bind[*forms.AddKeyForm](), user_setting.KeysPost)
@@ -784,6 +797,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware, limiter *common.R
 		m.Get("/activate", auth.Activate)
 		m.Post("/activate", auth.ActivatePost)
 		m.Any("/activate_email", auth.ActivateEmail)
+		m.Combo("/handover/{token}").Get(user_setting.HandoverObject).Post(user_setting.HandoverObjectPost)
 		m.Get("/avatar/{username}/{size}", user.AvatarByUsernameSize)
 		m.Get("/recover_account", auth.ResetPasswd)
 		m.Post("/recover_account", auth.ResetPasswdPost)
@@ -847,6 +861,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware, limiter *common.R
 			m.Get("/{userid}", admin.ViewUser)
 			m.Post("/{userid}/branchroom/revoke", admin.RevokeBranchroomAccess)
 			m.Combo("/{userid}/leaving").Get(admin.UserLeaving).Post(admin.UserLeavingPost)
+			m.Post("/{userid}/leaving/handover", admin.UserHandoverPost)
 			m.Combo("/{userid}/edit").Get(admin.EditUser).Post(admin.EditUserPost)
 			m.Post("/{userid}/impersonate", admin.ImpersonateUser)
 			m.Post("/{userid}/delete", admin.DeleteUser)
@@ -855,10 +870,16 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware, limiter *common.R
 			m.Post("/{userid}/access_tokens", admin.NewBotTokenPost)
 			m.Post("/{userid}/access_tokens/delete", admin.DeleteBotToken)
 			m.Post("/{userid}/access_tokens/regenerate", admin.RegenerateBotToken)
+			m.Post("/{userid}/access_tokens/responsible", admin.SetBotTokenResponsible)
 			m.Post("/{userid}/ssh_keys", web.Bind[*forms.AddKeyForm](), admin.BotSSHKeysPost)
 			m.Post("/{userid}/ssh_keys/delete", admin.DeleteBotSSHKey)
 			m.Post("/{userid}/orgs/{org_id}/remove", admin.RemoveUserFromOrg)
 			m.Post("/{userid}/orgs/remove-all", admin.RemoveUserFromAllOrgs)
+		})
+
+		m.Group("/handover", func() {
+			m.Get("", admin.HandoverClaims)
+			m.Combo("/{ownerid}").Get(admin.HandoverClaim).Post(user_setting.PersonOnly, admin.HandoverDecidePost)
 		})
 
 		m.Group("/badges", func() {

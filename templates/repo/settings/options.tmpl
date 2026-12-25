@@ -1058,6 +1058,7 @@
 				{{ctx.Locale.Tr "repo.settings.transfer_notices_2"}} <br>
 				{{ctx.Locale.Tr "repo.settings.transfer_notices_3"}} <br>
 				{{ctx.Locale.Tr "repo.settings.transfer_notices_4"}}
+				{{if .LiveWorkspaces}}<br>{{ctx.Locale.TrN .LiveWorkspaces "repo.settings.transfer_workspaces_1" "repo.settings.transfer_workspaces_n" .LiveWorkspaces}}{{end}}
 			</div>
 			{{template "repo/settings/dangerous_operation_form" (dict
 				"RepoFullName" .Repository.FullName

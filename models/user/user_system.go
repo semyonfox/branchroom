@@ -54,6 +54,7 @@ const (
 	DeployKeyUserID  int64 = -3
 	CliUserID        int64 = -4
 	AuthSourceUserID int64 = -5
+	CronUserID       int64 = -6
 )
 
 // NewActionsUser creates and returns a fake user for running the actions.
@@ -103,6 +104,11 @@ func NewCliUser() *User {
 func NewAuthSourceUser() *User {
 	// for audit log only
 	return newSystemUser(AuthSourceUserID, "gitea:auth-source", "Gitea Auth Source")
+}
+
+func NewCronUser() *User {
+	// for audit log only
+	return newSystemUser(CronUserID, "gitea:cron", "Gitea Cron")
 }
 
 func GetSystemUserByName(name string) *User {

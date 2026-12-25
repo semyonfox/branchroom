@@ -252,6 +252,19 @@ func getWorkspaceByScopeID(ctx context.Context, scopeID int64, forUpdate bool) (
 	return workspace, nil
 }
 
+// CountLiveWorkspaces counts the workspaces a transfer would retire, by repository
+func CountLiveWorkspaces(ctx context.Context, repoIDs ...int64) (map[int64]int, error) {
+	counts := make(map[int64]int)
+	err := db.QueryAndProcessByChunk(repoIDs, func(chunk []int64) (ids []int64, err error) {
+		err = db.GetEngine(ctx).Table(new(Workspace)).In("repo_id", chunk).NotIn("state", WorkspaceStateRetired, WorkspaceStatePurged).Cols("repo_id").Find(&ids)
+		return ids, err
+	}, func(repoID int64) error {
+		counts[repoID]++
+		return nil
+	})
+	return counts, err
+}
+
 func FindWorkspacesByRepoID(ctx context.Context, repoID int64) ([]*Workspace, error) {
 	return findWorkspacesByRepoID(ctx, repoID, false)
 }

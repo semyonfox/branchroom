@@ -128,8 +128,11 @@ func httpBase(ctx *context.Context, gitService string) *serviceHandler {
 		}
 	}
 
-	if !owner.IsOrganization() && !owner.IsActive {
-		ctx.PlainText(http.StatusForbidden, "Repository cannot be accessed. You cannot push or open issues/pull-requests.")
+	if blocked, err := user_model.IsGitBlocked(ctx, owner); err != nil {
+		ctx.ServerErrorAuto(err)
+		return nil
+	} else if blocked {
+		ctx.PlainText(http.StatusForbidden, "An administrator blocked Git access to the repositories of this owner.")
 		return nil
 	}
 

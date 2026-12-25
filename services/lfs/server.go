@@ -476,6 +476,20 @@ func getAuthenticatedRepository(ctx *context.Context, rc *requestContext, requir
 		return nil
 	}
 
+	if err := repository.LoadOwner(ctx); err != nil {
+		log.Error("Unable to load the owner of %-v: %v", repository, err)
+		writeStatus(ctx, http.StatusInternalServerError)
+		return nil
+	}
+	if blocked, err := user_model.IsGitBlocked(ctx, repository.Owner); err != nil {
+		log.Error("Unable to check Git access of %-v: %v", repository, err)
+		writeStatus(ctx, http.StatusInternalServerError)
+		return nil
+	} else if blocked {
+		writeStatusMessage(ctx, http.StatusForbidden, "An administrator blocked Git access to the repositories of this owner.")
+		return nil
+	}
+
 	return repository
 }
 

@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html>
+<head>
+	{{template "mail/base/head" .Subject}}
+</head>
+<body>
+	{{range .Lines}}<p>{{.}}</p>
+	{{end}}
+	<p><a href="{{.Link}}">{{.LinkText}}</a></p>
+	<p>{{.locale.Tr "mail.link_not_working_do_paste"}}</p>
+	<p style="word-break: break-all;">{{.Link}}</p>
+
+	{{template "mail/base/footer"}}
+</body>
+</html>

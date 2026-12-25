@@ -4,6 +4,7 @@
 package integration
 
 import (
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -21,6 +22,8 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/lfs"
+	"gitea.dev/modules/private"
 	"gitea.dev/modules/setting"
 	api "gitea.dev/modules/structs"
 	"gitea.dev/modules/test"
@@ -81,7 +84,12 @@ func TestAdminUserLeaving(t *testing.T) {
 	))
 	bot := &user_model.User{Name: "leaving-bot", Email: "leaving-bot@example.com", Type: user_model.UserTypeBot}
 	require.NoError(t, user_model.CreateUser(ctx, bot, &user_model.Meta{}))
-	require.NoError(t, auth_model.NewAccessToken(ctx, &auth_model.AccessToken{UID: bot.ID, Name: "sponsored", Scope: auth_model.AccessTokenScopeAll, AgentIdentity: &api.AgentIdentity{Agent: "Helper", Sponsor: "user4"}}))
+	botToken := &auth_model.AccessToken{UID: bot.ID, Name: "sponsored", Scope: auth_model.AccessTokenScopeAll, AgentIdentity: &api.AgentIdentity{Agent: "Helper", Sponsor: "user4"}}
+	require.NoError(t, auth_model.NewAccessToken(ctx, botToken))
+	useBot := func(status int) {
+		MakeRequest(t, NewRequest(t, "GET", "/api/v1/user").AddTokenAuth(botToken.Token), status)
+	}
+	useBot(http.StatusOK)
 
 	counts := func() map[string]int {
 		doc := NewHTMLParser(t, admin.MakeRequest(t, NewRequest(t, "GET", page), http.StatusOK).Body)
@@ -118,6 +126,12 @@ func TestAdminUserLeaving(t *testing.T) {
 	require.Error(t, err)
 	MakeRequest(t, NewRequest(t, "GET", "/api/v1/user").AddTokenAuth(token), http.StatusUnauthorized)
 
+	useBot(http.StatusUnauthorized)
+	responsible := fmt.Sprintf("/-/admin/users/%d/access_tokens/responsible?id=%d", bot.ID, botToken.ID)
+	admin.MakeRequest(t, NewRequestWithValues(t, "POST", responsible, map[string]string{"sponsor": "user4"}), http.StatusBadRequest)
+	admin.MakeRequest(t, NewRequestWithValues(t, "POST", responsible, map[string]string{"sponsor": "user5"}), http.StatusOK)
+	useBot(http.StatusOK)
+
 	// letting the account sign in again must not bring an old session back
 	setUser(api.EditUserOption{ProhibitLogin: new(false)})
 	assert.False(t, unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: leaver.ID}).IsAdmin)
@@ -128,4 +142,24 @@ func TestAdminUserLeaving(t *testing.T) {
 	copied.jar.SetCookies(baseURL, []*http.Cookie{remembered})
 	copied.MakeRequest(t, NewRequest(t, "GET", "/user/login"), http.StatusOK)
 	loginUser(t, "user4").MakeRequest(t, NewRequest(t, "GET", "/user/settings"), http.StatusOK)
+}
+
+func TestInactiveOwnerKeepsGitAccess(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
+		admin := loginUser(t, "user1")
+		setOwner := func(opts api.EditUserOption) {
+			admin.MakeRequest(t, NewRequestWithJSON(t, "PATCH", "/api/v1/admin/users/user5", opts).AddBasicAuth("user1"), http.StatusOK)
+		}
+		fetch := func(status int) {
+			MakeRequest(t, NewRequest(t, "GET", "/user5/repo4.git/info/refs?service=git-upload-pack").AddBasicAuth("user2"), status)
+			MakeRequest(t, NewRequestWithJSON(t, "POST", "/user5/repo4.git/info/lfs/objects/batch", lfs.BatchRequest{Operation: "download"}).
+				SetHeader("Accept", lfs.AcceptHeader).AddBasicAuth("user2"), status)
+			_, ssh := private.ServCommand(t.Context(), 1, "user5", "repo4", perm.AccessModeRead, "git-upload-pack", "")
+			assert.Equal(t, status == http.StatusOK, ssh.Error == nil, "SSH: %v", ssh.Error)
+		}
+		setOwner(api.EditUserOption{Active: new(false)})
+		fetch(http.StatusOK)
+		setOwner(api.EditUserOption{GitBlocked: new(true)})
+		fetch(http.StatusForbidden)
+	})
 }

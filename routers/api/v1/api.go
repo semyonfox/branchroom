@@ -1239,6 +1239,7 @@ func Routes(limiter *common.RateLimiter) (rest, mcp *web.Router) {
 				addProjectRoutes(m, reqToken())
 			}, tokenRequiresScopes(auth_model.AccessTokenScopeCategoryIssue))
 			// Email addresses are always private account data.
+			m.Get("/successor", rejectPublicOnly(), user.GetSuccessor)
 			m.Combo("/emails", rejectPublicOnly()).
 				Get(user.ListEmails).
 				Post(bind(api.CreateEmailOption{}), user.AddEmail).

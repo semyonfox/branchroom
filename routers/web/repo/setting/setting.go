@@ -13,6 +13,7 @@ import (
 
 	actions_model "gitea.dev/models/actions"
 	audit_model "gitea.dev/models/audit"
+	branchroom_model "gitea.dev/models/branchroom"
 	"gitea.dev/models/db"
 	"gitea.dev/models/organization"
 	access_model "gitea.dev/models/perm/access"
@@ -84,6 +85,12 @@ func Settings(ctx *context.Context) {
 		return
 	}
 	ctx.Data["PreviewsLeft"] = previews
+	workspaces, err := branchroom_model.CountLiveWorkspaces(ctx, ctx.Repo.Repository.ID)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	ctx.Data["LiveWorkspaces"] = workspaces[ctx.Repo.Repository.ID]
 
 	signing, _ := git.GetSigningKey(ctx)
 	ctx.Data["SigningKeyAvailable"] = signing != nil

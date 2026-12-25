@@ -106,8 +106,8 @@ func resolveDirectUserRepositoryCeiling(ctx context.Context, repoID int64, actor
 	if err := repository.LoadOwner(ctx); err != nil {
 		return RepositoryCeiling{}, false, err
 	}
-	if repository.Owner == nil || (!repository.Owner.IsOrganization() && !repository.Owner.IsActive) {
-		return RepositoryCeiling{}, false, nil
+	if blocked, err := user_model.IsGitBlocked(ctx, repository.Owner); err != nil || blocked {
+		return RepositoryCeiling{}, false, err
 	}
 	permission, err := access_model.GetIndividualUserRepoPermission(ctx, repository, user)
 	if err != nil {

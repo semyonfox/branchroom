@@ -597,7 +597,7 @@ var globalVars = sync.OnceValue(func() *globalVarsStruct {
 		),
 	}
 
-	userFuncs := []func() *User{NewGhostUser, NewActionsUser, NewDeployKeyUser, NewCliUser, NewAuthSourceUser}
+	userFuncs := []func() *User{NewGhostUser, NewActionsUser, NewDeployKeyUser, NewCliUser, NewAuthSourceUser, NewCronUser}
 	ret.systemUserNewFuncs = map[int64]func() *User{}
 	ret.systemUserLowerNameIdMap = map[string]int64{}
 	for _, fn := range userFuncs {
@@ -1444,6 +1444,11 @@ func GetIndividualUserByLoginSource(ctx context.Context, loginType auth.Type, lo
 		user = nil
 	}
 	return user, has, err
+}
+
+func GetActiveAdmins(ctx context.Context) (admins []*User, err error) {
+	err = db.GetEngine(ctx).Where("is_admin = ? AND is_active = ? AND prohibit_login = ?", true, true, false).Asc("id").Find(&admins)
+	return admins, err
 }
 
 // GetAdminUser returns the first administrator

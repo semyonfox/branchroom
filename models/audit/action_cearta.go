@@ -9,6 +9,20 @@ var (
 	UserSignInFailPassword = define("user:authentication:fail:password", "Failed password sign-in for user {scope}. Repeats within a minute are left out.")
 	UserOffboard           = define("user:offboard", "Ended all access of user {scope}. Kinds of access that could not be ended: {failed}.")
 
+	UserGitBlocked = define("user:git_blocked", "Changed whether Git access to the repositories of user {scope} is blocked to {blocked}.")
+
+	UserSuccessorName     = define("user:successor:name", "User {scope} named {successor} as successor. Private repositories included: {include_private}.")
+	UserSuccessorPrivate  = define("user:successor:private", "User {scope} changed whether the successor also gets private repositories to {include_private}.")
+	UserSuccessorAccept   = define("user:successor:accept", "Accepted for {successor} to be the successor of user {scope}.")
+	UserSuccessorRemove   = define("user:successor:remove", "{successor} is no longer the successor of user {scope}.")
+	UserSuccessorClaim    = define("user:successor:claim", "Claimed the repositories of user {scope} for {successor}.")
+	UserSuccessorNotice   = define("user:successor:notice", "Sent notice {number} about the open claim to {addresses} addresses of user {scope}.")
+	UserSuccessorObject   = define("user:successor:object", "User {scope} objected to the claim of {successor}, through {via}.")
+	UserSuccessorWithdraw = define("user:successor:withdraw", "Withdrew the claim of {successor} on the repositories of user {scope}.")
+	UserSuccessorRefuse   = define("user:successor:refuse", "Refused the claim of {successor} on the repositories of user {scope}.")
+	UserSuccessorApprove  = define("user:successor:approve", "Approved the claim of {successor} on the repositories of user {scope}.")
+	UserSuccessorDone     = define("user:successor:done", "Finished handing the repositories of user {scope} to {successor}.")
+
 	RepositoryPublicAccess = define("repository:public_access:update", "Changed public access of repository {scope}: {access}.")
 
 	RepositoryReportReaderAdd    = define("repository:report_reader:add", "Let user {person} read the private reports of repository {scope}.")
@@ -22,6 +36,8 @@ var (
 	PrivateAreaPersonRemove = define("repository:private_area:person:remove", "Removed {person} from private area {area} of repository {repository}.")
 	PrivateAreaPublish      = define("repository:private_area:publish", "Published pull request {pull_request} of private area {area} to repository {repository} as {commit}.")
 	PrivateAreaDelete       = define("repository:private_area:delete", "Deleted private area {area} of repository {repository}.")
+
+	UserAccessTokenResponsible = define("user:accesstoken:responsible", "Made {person} responsible for access token {token} of user {scope}.")
 
 	UserPackageVisibility         = define("user:package:visibility", "Package {package} of user {scope} is now {visibility} to people who can't read its repository.")
 	OrganizationPackageVisibility = define("organization:package:visibility", "Package {package} of organization {scope} is now {visibility} to people who can't read its repository.")

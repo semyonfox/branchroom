@@ -20,6 +20,9 @@
 		<a class="{{if .PageIsSettingsSavedReplies}}active {{end}}item" href="{{AppSubUrl}}/user/settings/replies">
 			{{ctx.Locale.Tr "settings.saved_replies"}}
 		</a>
+		<a class="{{if .PageIsSettingsSuccessor}}active {{end}}item" href="{{AppSubUrl}}/user/settings/successor">
+			{{ctx.Locale.Tr "settings.successor"}}
+		</a>
 		<div class="header item">{{ctx.Locale.Tr "forge.access"}}</div>
 		{{if not ($.UserDisabledFeatures.Contains "manage_mfa" "manage_credentials")}}
 		<a class="{{if .PageIsSettingsSecurity}}active {{end}}item" href="{{AppSubUrl}}/user/settings/security">

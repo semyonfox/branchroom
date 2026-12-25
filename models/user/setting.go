@@ -207,6 +207,13 @@ func upsertUserSettingValue(ctx context.Context, userID int64, key, value string
 	})
 }
 
+// IsGitBlocked reports whether nobody may use Git on the account's repositories
+func IsGitBlocked(ctx context.Context, owner *User) (bool, error) {
+	value, err := GetUserSetting(ctx, owner.ID, SettingsKeyGitBlocked)
+	// the upgrade wrote "inactive" for accounts that were closed at the time, which ends when they come back
+	return value == "true" || value == "inactive" && !owner.IsActive, err
+}
+
 func GetUserSettingJSON[T any](ctx context.Context, userID int64, key string, def T) (ret T, _ error) {
 	ret = def
 	str, err := GetUserSetting(ctx, userID, key)

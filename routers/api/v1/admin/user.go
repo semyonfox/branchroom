@@ -233,6 +233,7 @@ func EditUser(ctx *context.APIContext) {
 		AllowCreateOrganization: optional.FromPtr(form.AllowCreateOrganization),
 		IsRestricted:            optional.FromPtr(form.Restricted),
 		UserType:                userType,
+		GitBlocked:              optional.FromPtr(form.GitBlocked),
 	}
 
 	if err := user_service.UpdateUser(ctx, ctx.ContextUser, opts); err != nil {

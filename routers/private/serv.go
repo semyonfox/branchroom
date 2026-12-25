@@ -150,8 +150,11 @@ func ServCommand(ctx *context.PrivateContext) {
 		}
 	}
 
-	if !owner.IsOrganization() && !owner.IsActive {
-		ctx.PrivateUserErrorf(http.StatusForbidden, "Repository cannot be accessed, the owner is inactive.")
+	if blocked, err := user_model.IsGitBlocked(ctx, owner); err != nil {
+		ctx.PrivateInternalErrorf("Unable to check Git access of owner %s: %v", results.OwnerName, err)
+		return
+	} else if blocked {
+		ctx.PrivateUserErrorf(http.StatusForbidden, "An administrator blocked Git access to the repositories of this owner.")
 		return
 	}
 
