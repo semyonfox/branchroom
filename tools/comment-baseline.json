@@ -1,6 +1,6 @@
 {
   ".githooks/pre-commit": 2,
-  ".github/workflows/branchroom-pr.yml": 4,
+  ".github/workflows/branchroom-pr.yml": 6,
   ".github/workflows/branchroom-preview-release.yml": 4,
   ".github/workflows/cearta-trial-merge.yml": 2,
   "cli/agent.go": 2,

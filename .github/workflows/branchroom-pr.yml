@@ -57,3 +57,17 @@ jobs:
       - uses: ./.github/actions/node-setup
       - uses: ./.github/actions/python-setup
       - run: make deps-frontend deps-py lint-css lint-templates
+
+  go-lint:
+    name: Go lint, once
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: make lint-go
