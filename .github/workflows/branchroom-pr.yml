@@ -70,7 +70,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - run: make generate-go lint-go
+      - run: TAGS=bindata make generate-go lint-go
 
   trial-build:
     name: Build for a browser trial, once
