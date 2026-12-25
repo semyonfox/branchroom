@@ -37,6 +37,7 @@
 						{{range $ref := .StoppedRefs}}
 							<li><code>{{$ref.RefName}}</code> {{ctx.Locale.Tr (printf "repo.settings.github_sync.ref.%s" $ref.Problem)}}{{if $ref.LocalSHA}} {{ctx.Locale.Tr "repo.settings.github_sync.here"}} <span class="ui sha label">{{ShortSha $ref.LocalSHA}}</span>{{end}}{{if $ref.RemoteSHA}} {{ctx.Locale.Tr "repo.settings.github_sync.on_github"}} <span class="ui sha label">{{ShortSha $ref.RemoteSHA}}</span>{{end}}
 							{{if and $ref.CanDropLocal (not $sync.Mode.WritesCode)}}
+								{{if $ref.RemoteSHA}}<a href="{{$.RepoLink}}/compare/{{$ref.RemoteSHA}}...{{$ref.LocalSHA}}">{{ctx.Locale.Tr "repo.settings.github_sync.only_here"}}</a>{{end}}
 								<button type="button" class="ui tiny basic button show-modal" data-modal="#github-sync-drop-modal"
 									data-modal-ref="{{$ref.RefName}}" data-modal-commit="{{$ref.LocalSHA}}"
 									data-modal-drop-text="{{ctx.Locale.Tr "repo.settings.github_sync.drop_local_confirm" $ref.ShortName}}"

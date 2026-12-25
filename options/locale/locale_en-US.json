@@ -3699,6 +3699,7 @@
   "repo.settings.github_sync.ref.changed_here_deleted_there": "changed here and was deleted on GitHub.",
   "repo.settings.github_sync.resolve": "To resolve one, merge or rebase so one side contains the other and push it to either side. Sync then carries on.",
   "repo.settings.github_sync.resolve_there": "Nothing can be pushed here while GitHub is in charge. To keep commits that are only here, add them to the branch on GitHub.",
+  "repo.settings.github_sync.only_here": "See the commits only here",
   "repo.settings.github_sync.drop_local": "Use GitHub's version",
   "repo.settings.github_sync.drop_local_confirm": "%s will match GitHub after the next sync. The commits that are only here are lost. A branch rule here that forbids force pushes still stops it.",
   "repo.settings.github_sync.webhook": "Webhook",
