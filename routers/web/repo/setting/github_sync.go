@@ -164,6 +164,12 @@ func GitHubSyncPost(ctx *context.Context) {
 	case "sync":
 		githubsync.RequestSync(repo.ID)
 		ctx.Flash.Info(ctx.Tr("repo.settings.github_sync.queued"))
+	case "drop_local":
+		if err := githubsync.DropLocal(ctx, repo, ctx.FormString("ref"), ctx.FormString("commit")); err != nil {
+			gitHubSyncError(ctx, err)
+			return
+		}
+		ctx.Flash.Info(ctx.Tr("repo.settings.github_sync.queued"))
 	case "disconnect":
 		if err := githubsync.Disconnect(ctx, repo); err != nil {
 			gitHubSyncError(ctx, err)

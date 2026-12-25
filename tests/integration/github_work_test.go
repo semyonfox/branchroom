@@ -279,8 +279,11 @@ func testGitHubWorkChecks(t *testing.T) {
 	f.edit(func(f *fakeGitHub) { f.issues[1].Mergeable = "blocked" })
 	assert.Equal(t, []pull_service.ReadinessBlocker{pull_service.BlockerGitHubNotReady}, blockers())
 	f.edit(func(f *fakeGitHub) { f.issues[1].Mergeable, f.noRuns = "clean", true })
-	assert.Contains(t, runGitHubSync(t, repo).LastError, "can not read check runs")
+	assert.Contains(t, runGitHubSync(t, repo).LastError, "can not read check results")
 	unittest.AssertExistsAndLoadBean(t, &git_model.CommitStatus{RepoID: repo.ID, SHA: sha, State: commitstatus.CommitStatusPending, Context: "GitHub: GitHub check runs"})
+	f.edit(func(f *fakeGitHub) { f.noState = true })
+	assert.Equal(t, "The token can not read check results on GitHub, a classic token with the repo scope can", runGitHubSync(t, repo).LastError)
+	f.edit(func(f *fakeGitHub) { f.noState = false })
 
 	// a batch result goes to the commits that were tested and no others
 	pull := importedPull(t, repo, 1)

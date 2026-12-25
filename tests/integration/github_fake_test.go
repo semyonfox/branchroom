@@ -58,6 +58,7 @@ type fakeGitHub struct {
 	refuse  string // the reason GitHub gives for not merging
 	stacks  []*fakeStack
 	noRuns  bool             // the token may not read check runs
+	noState bool             // the token may not read commit statuses
 	runs    []map[string]any // workflow runs, the newest first, each with its jobs
 	posts   []string
 	id      int64          // GitHub's own id of the repository, a new one after it was deleted and made again
