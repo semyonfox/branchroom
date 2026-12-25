@@ -41,6 +41,7 @@ import (
 func TestBranchroomGitHubSync(t *testing.T) {
 	onGiteaRun(t, func(t *testing.T, _ *url.URL) {
 		t.Run("Follow", testGitHubSyncFollow)
+		t.Run("Stopped", testGitHubSyncStopped)
 		t.Run("Numbers", testGitHubSyncNumbers)
 		t.Run("Mirror", testGitHubSyncMirror)
 		t.Run("Code", testGitHubSyncCode)

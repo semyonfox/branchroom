@@ -68,7 +68,7 @@ To rehearse, import the repository a second time under another name and work in 
 A branch moves forward on whichever side is behind. A push to GitHub is never forced, and nothing is ever deleted on GitHub.
 
 - While GitHub owns the merges, a branch that was force-pushed on GitHub follows it when nothing was added here and branch protection here allows it. While both sides take work, a rewound branch is left as it is on each side and the settings page names it.
-- A branch with new commits on both sides stops. Each side keeps its commits, and the settings page shows both. Merge or rebase so one side contains the other, push it to either side, and sync carries on.
+- A branch with new commits on both sides stops. Each side keeps its commits, and the settings page shows both. Merge or rebase so one side contains the other, push it to either side, and sync carries on. While only GitHub takes code, nothing can be pushed here. Add the commits to the branch on GitHub, or press **Use GitHub's version** to drop them.
 - A branch deleted here stays on GitHub. A branch deleted on GitHub is deleted here too, unless it has new commits here, is protected here, is the default branch or an open pull request still needs it. In the last case it goes when the pull request closes.
 - A tag that differs between the sides stops and is never moved.
 - Git LFS files are not copied, only the pointers to them.
@@ -99,7 +99,7 @@ Use a fine-grained token for the one repository. It is stored encrypted and neve
 
 | Who is in charge | Repository permissions |
 | --- | --- |
-| Read only | Metadata: read, Contents: read, Issues: read, Pull requests: read |
+| Read only | Metadata: read, Contents: read, Issues: read, Pull requests: read, Commit statuses: read |
 | Work here | The same. People write with their own tokens |
 | Code both ways | Also Contents: read and write, and Workflows: read and write if workflow files change |
 | Both sides | Also Issues: read and write, Pull requests: read and write |

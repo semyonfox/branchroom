@@ -28,7 +28,7 @@ jobs:
           go test -run '^(TestSecretScanningPatterns|TestLoadSecurityFrom|TestEnvironmentValueHistory|TestFillInstallConfig|TestAdminUserCreate)$' \
             ./modules/setting ./models/actions ./routers/install ./cmd
       - name: Test workspaces, reviews, agent access and deployments
-        run: make 'test-integration#^Test(Cearta.*|GitPush.*|MCP.*|APIRateLimit|APITokenRepositoryBoundaries|Pull(RetargetChildOnBranchDelete|MergeQueue|AutoMerge.*)|PathReviewers|ActionsEnvironmentDeploys|APIEnvironmentValues|Environment.*)$'
+        run: make 'test-integration#^Test(Cearta.*|BranchroomGitHub.*|GitPush.*|MCP.*|APIRateLimit|APITokenRepositoryBoundaries|Pull(RetargetChildOnBranchDelete|MergeQueue|AutoMerge.*)|PathReviewers|ActionsEnvironmentDeploys|APIEnvironmentValues|Environment.*)$'
 
   rules:
     name: PR rules
