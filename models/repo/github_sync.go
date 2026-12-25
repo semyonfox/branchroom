@@ -118,6 +118,11 @@ func (r *GitHubSyncRef) CanDropLocal() bool {
 	return strings.HasPrefix(r.RefName, "refs/heads/") && (r.Problem == GitHubRefDiverged || r.Problem == GitHubRefChangedAndGone)
 }
 
+// DroppingLocal is between giving the commits here up and the sync that replaces them
+func (r *GitHubSyncRef) DroppingLocal() bool {
+	return r.CanDropLocal() && r.Base == r.LocalSHA
+}
+
 func init() {
 	db.RegisterModel(new(GitHubSync))
 	db.RegisterModel(new(GitHubSyncItem))

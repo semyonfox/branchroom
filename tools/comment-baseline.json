@@ -101,7 +101,7 @@
   "models/perm/access/read_only.go": 3,
   "models/repo/dev_link.go": 3,
   "models/repo/github_guard.go": 6,
-  "models/repo/github_sync.go": 30,
+  "models/repo/github_sync.go": 31,
   "models/repo/github_work.go": 17,
   "models/repo/migration_report.go": 4,
   "models/repo/private_area.go": 9,
