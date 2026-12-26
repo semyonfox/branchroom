@@ -219,7 +219,7 @@ func (rs *refSync) follow(ctx context.Context, st *repo_model.GitHubSyncRef, l, 
 		return err
 	}
 	if rule != nil && !rule.CanUserForcePush(ctx, rs.doer, rs.perm) {
-		return rs.stop(ctx, st, repo_model.GitHubRefDiverged, l, r)
+		return rs.stop(ctx, st, repo_model.GitHubRefRefused, l, r)
 	}
 	before := len(rs.pulled)
 	if err := rs.pull(ctx, st, l, r); err != nil {

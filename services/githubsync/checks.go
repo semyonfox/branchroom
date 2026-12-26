@@ -62,12 +62,12 @@ func (im *importer) importChecks(ctx context.Context) error {
 		}
 	}
 	if !readable {
-		im.problem("The token can not read check runs on GitHub, a classic token with the repo scope can")
+		im.problem("The token can not read check results on GitHub, a classic token with the repo scope can")
 	}
 	return nil
 }
 
-// importResults keeps the results of one commit as commit statuses here, and reports whether check runs can be read
+// importResults keeps the results of one commit as commit statuses here, and reports whether the token can read them all
 func (im *importer) importResults(ctx context.Context, sha string, readable bool) (bool, error) {
 	latest, err := git_model.GetLatestCommitStatus(ctx, im.repo.ID, sha, db.ListOptionsAll)
 	if err != nil {
@@ -92,8 +92,12 @@ func (im *importer) importResults(ctx context.Context, sha string, readable bool
 	statusOpts := &github.ListOptions{PerPage: perPage}
 	for {
 		combined, resp, err := im.client.Repositories.GetCombinedStatus(ctx, im.s.Owner, im.s.Name, sha, statusOpts)
+		if err = classify(err); errors.Is(err, ErrForbidden) {
+			readable = false
+			break
+		}
 		if err != nil {
-			return readable, classify(err)
+			return readable, err
 		}
 		for _, st := range combined.Statuses {
 			if st.GetContext() == BatchContext {
@@ -140,10 +144,10 @@ func (im *importer) importResults(ctx context.Context, sha string, readable bool
 		runOpts.Page = resp.NextPage
 	}
 	if !readable {
-		return readable, store(checksUnreadable, "sync", commitstatus.CommitStatusPending, "", "The token can not read check runs")
+		return readable, store(checksUnreadable, "sync", commitstatus.CommitStatusPending, "", "The token can not read check results")
 	}
 	if unreadable != nil {
-		return readable, store(checksUnreadable, "sync", commitstatus.CommitStatusSkipped, "", "The token can read check runs")
+		return readable, store(checksUnreadable, "sync", commitstatus.CommitStatusSkipped, "", "The token can read check results")
 	}
 	return readable, nil
 }

@@ -113,6 +113,10 @@ func (f *fakeGitHub) api(w http.ResponseWriter, r *http.Request) {
 	case len(parts) == 3 && parts[0] == "commits" && parts[2] == "statuses":
 		out = f.page(w, r, list(f.results[parts[1]]))
 	case len(parts) == 3 && parts[0] == "commits" && parts[2] == "status":
+		if f.noState {
+			fail(http.StatusForbidden, "Resource not accessible by personal access token")
+			break
+		}
 		latest, seen := []any{}, map[any]bool{}
 		for _, result := range f.results[parts[1]] {
 			if !seen[result["context"]] {

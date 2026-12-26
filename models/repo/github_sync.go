@@ -5,6 +5,7 @@ package repo
 
 import (
 	"context"
+	"strings"
 
 	"gitea.dev/models/db"
 	"gitea.dev/modules/timeutil"
@@ -107,6 +108,20 @@ const (
 	GitHubRefDeletedRemote  = "deleted_on_github"
 	GitHubRefChangedAndGone = "changed_here_deleted_there"
 )
+
+func (r *GitHubSyncRef) ShortName() string {
+	return strings.TrimPrefix(strings.TrimPrefix(r.RefName, "refs/heads/"), "refs/tags/")
+}
+
+// CanDropLocal is for a branch with commits only here. A tag never moves, and the other problems are solved elsewhere.
+func (r *GitHubSyncRef) CanDropLocal() bool {
+	return strings.HasPrefix(r.RefName, "refs/heads/") && (r.Problem == GitHubRefDiverged || r.Problem == GitHubRefChangedAndGone)
+}
+
+// DroppingLocal is between giving the commits here up and the sync that replaces them
+func (r *GitHubSyncRef) DroppingLocal() bool {
+	return r.CanDropLocal() && r.Base == r.LocalSHA
+}
 
 func init() {
 	db.RegisterModel(new(GitHubSync))
@@ -211,6 +226,14 @@ func SaveGitHubSyncRef(ctx context.Context, ref *GitHubSyncRef) error {
 	}
 	_, err := db.GetEngine(ctx).ID(ref.ID).AllCols().Update(ref)
 	return err
+}
+
+// AgreeGitHubSyncRef lets the next sync treat a stopped branch as unchanged here. It only does so for the commit the
+// person saw, so anything that arrives meanwhile stays.
+func AgreeGitHubSyncRef(ctx context.Context, repoID int64, refName, localSHA string) (bool, error) {
+	n, err := db.GetEngine(ctx).Where("repo_id = ? AND ref_name = ? AND local_sha = ?", repoID, refName, localSHA).
+		In("problem", GitHubRefDiverged, GitHubRefChangedAndGone).Cols("base").Update(&GitHubSyncRef{Base: localSHA})
+	return n > 0, err
 }
 
 func DeleteGitHubSyncRef(ctx context.Context, ref *GitHubSyncRef) error {

@@ -14,6 +14,7 @@ import (
 	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/git"
 	"gitea.dev/modules/setting"
 	"gitea.dev/modules/util"
 	"gitea.dev/services/audit"
@@ -240,6 +241,27 @@ func setMode(ctx context.Context, repo *repo_model.Repository, mode repo_model.G
 	}
 	audit.Record(ctx, audit_model.RepositoryGitHubSyncMode, repo, "mode", string(mode))
 	return applyMode(ctx, repo, mode)
+}
+
+// DropLocal lets GitHub's version replace a stopped branch at the next sync. The commits that are only here are lost.
+func DropLocal(ctx context.Context, repo *repo_model.Repository, refName, localSHA string) error {
+	s, err := repo_model.GetGitHubSync(ctx, repo.ID)
+	if err != nil {
+		return err
+	}
+	if !s.Connected() || s.Mode.WritesCode() {
+		return util.NewInvalidArgumentErrorf("GitHub is not in charge of the branches here")
+	}
+	agreed, err := repo_model.AgreeGitHubSyncRef(ctx, repo.ID, refName, localSHA)
+	if err != nil {
+		return err
+	}
+	if !agreed {
+		return util.NewInvalidArgumentErrorf("the branch has changed since this page was opened")
+	}
+	audit.Record(ctx, audit_model.RepositoryGitHubSyncDropLocal, repo, "branch", git.RefName(refName).ShortName(), "commit", localSHA)
+	RequestSync(repo.ID)
+	return nil
 }
 
 // Disconnect stops syncing and forgets the credentials. Nothing on GitHub is changed and nothing here is removed,

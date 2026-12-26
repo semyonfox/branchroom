@@ -35,10 +35,30 @@
 					<p>{{ctx.Locale.Tr "repo.settings.github_sync.stopped_refs"}}</p>
 					<ul>
 						{{range $ref := .StoppedRefs}}
-							<li><code>{{$ref.RefName}}</code> {{ctx.Locale.Tr (printf "repo.settings.github_sync.ref.%s" $ref.Problem)}}{{if $ref.LocalSHA}} {{ctx.Locale.Tr "repo.settings.github_sync.here"}} <span class="ui sha label">{{ShortSha $ref.LocalSHA}}</span>{{end}}{{if $ref.RemoteSHA}} {{ctx.Locale.Tr "repo.settings.github_sync.on_github"}} <span class="ui sha label">{{ShortSha $ref.RemoteSHA}}</span>{{end}}</li>
+							<li><code>{{$ref.RefName}}</code> {{ctx.Locale.Tr (printf "repo.settings.github_sync.ref.%s" $ref.Problem)}}{{if $ref.LocalSHA}} {{ctx.Locale.Tr "repo.settings.github_sync.here"}} <span class="ui sha label">{{ShortSha $ref.LocalSHA}}</span>{{end}}{{if $ref.RemoteSHA}} {{ctx.Locale.Tr "repo.settings.github_sync.on_github"}} <span class="ui sha label">{{ShortSha $ref.RemoteSHA}}</span>{{end}}
+							{{if and $ref.DroppingLocal (not $sync.Mode.WritesCode)}}
+								<strong>{{ctx.Locale.Tr "repo.settings.github_sync.dropping_local"}}</strong>
+							{{else if and $ref.CanDropLocal (not $sync.Mode.WritesCode)}}
+								{{if $ref.RemoteSHA}}<a href="{{$.RepoLink}}/compare/{{ShortSha $ref.RemoteSHA}}...{{ShortSha $ref.LocalSHA}}">{{ctx.Locale.Tr "repo.settings.github_sync.only_here"}}</a>{{end}}
+								<button type="button" class="ui tiny basic button show-modal" data-modal="#github-sync-drop-modal"
+									data-modal-ref="{{$ref.RefName}}" data-modal-commit="{{$ref.LocalSHA}}"
+									data-modal-drop-text="{{ctx.Locale.Tr "repo.settings.github_sync.drop_local_confirm" $ref.ShortName}}"
+									aria-label="{{ctx.Locale.Tr "repo.settings.github_sync.drop_local"}}: {{$ref.ShortName}}"
+								>{{ctx.Locale.Tr "repo.settings.github_sync.drop_local"}}</button>
+							{{end}}</li>
 						{{end}}
 					</ul>
-					<p class="help">{{ctx.Locale.Tr "repo.settings.github_sync.resolve"}}</p>
+					<dialog class="modal-dialog" id="github-sync-drop-modal">
+						<div class="header">{{ctx.Locale.Tr "repo.settings.github_sync.drop_local"}}</div>
+						<div class="content"><p class="drop-text"></p></div>
+						<form method="post" action="{{.RepoLink}}/settings/github_sync">
+							<input type="hidden" name="action" value="drop_local">
+							<input type="hidden" name="ref">
+							<input type="hidden" name="commit">
+							{{template "base/modal_actions_confirm" (dict "ModalButtonDangerText" (ctx.Locale.Tr "repo.settings.github_sync.drop_local"))}}
+						</form>
+					</dialog>
+					<p class="help">{{if $sync.Mode.WritesCode}}{{ctx.Locale.Tr "repo.settings.github_sync.resolve"}}{{else}}{{ctx.Locale.Tr "repo.settings.github_sync.resolve_there"}}{{end}}</p>
 				{{end}}
 				<form method="post" action="{{.RepoLink}}/settings/github_sync">
 					<input type="hidden" name="action" value="sync">

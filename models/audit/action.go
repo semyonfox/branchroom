@@ -180,6 +180,7 @@ var (
 	RepositoryMirrorPullUpdate       = define("repository:mirror:pull:update", "Changed pull mirror address of repository {scope} to {remote_address}.")
 	RepositoryGitHubSyncConnect      = define("repository:github_sync:connect", "Connected repository {scope} to GitHub repository {github_repository} to sync {mode}.")
 	RepositoryGitHubSyncMode         = define("repository:github_sync:mode", "Changed GitHub sync of repository {scope} to {mode}.")
+	RepositoryGitHubSyncDropLocal    = define("repository:github_sync:drop_local", "Gave up branch {branch} of repository {scope} at {commit} for the version on GitHub.")
 	RepositoryGitHubSyncDisconnect   = define("repository:github_sync:disconnect", "Disconnected repository {scope} from GitHub.")
 	RepositoryGitHubSyncSwitch       = define("repository:github_sync:switch", "Moved the work on repository {scope} from GitHub repository {github_repository} to this site.")
 	RepositoryGitHubSyncSwitchBack   = define("repository:github_sync:switch_back", "Moved the work on repository {scope} back to GitHub repository {github_repository}.")
